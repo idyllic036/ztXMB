@@ -3,6 +3,10 @@
 
   zrn-proton run EXE [ARGS...]    zrn-proton list | status
   zrn-proton add EXE [NAME]       zrn-proton remove EXE | kill EXE
+  zrn-proton programs EXE         zrn-proton program EXE [OTHER]
+
+EXE stands for the game. "program" makes it start OTHER from the same folder;
+name, prefix and settings stay. Without OTHER: EXE itself again.
 """
 import fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile
 from contextlib import contextmanager
@@ -40,9 +44,10 @@ def proton():
 def load():
     try:
         d = json.loads(DB.read_text())
-        return {"added": dict(d.get("added", {})), "hidden": list(d.get("hidden", []))}
+        return {"added": dict(d.get("added", {})), "hidden": list(d.get("hidden", [])),
+                "program": dict(d.get("program", {}))}
     except (OSError, ValueError, TypeError, AttributeError):
-        return {"added": {}, "hidden": []}
+        return {"added": {}, "hidden": [], "program": {}}
 
 
 @contextmanager
@@ -133,6 +138,33 @@ def entries():
             yield name, exe
 
 
+def folder_of(exe):
+    """The game's folder: above bin, x64 and the like"""
+    d = exe.parent
+    tops = {HOME, GAMES, MEDIA, drive(exe)}
+    while d.name.lower() in BINDIRS and d.parent not in tops and d.parent != d.parent.parent:
+        d = d.parent
+    return d
+
+
+def programs(exe):
+    """Every program in the game's folder, those at the top first"""
+    top, found = folder_of(exe), []
+    for root, dirs, files in os.walk(top):
+        deep = len(Path(root).relative_to(top).parts)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".")) if deep < 5 else []
+        found += [(deep, f.lower(), Path(root, f)) for f in files if f.lower().endswith(".exe")]
+        if len(found) >= 200:
+            break
+    return top, [p for _, _, p in sorted(found)[:200]]
+
+
+def chosen(exe):
+    """What is started for this game"""
+    other = load()["program"].get(str(exe))
+    return Path(other) if isinstance(other, str) and Path(other).is_file() else exe
+
+
 def environment(exe):
     p = proton()
     if not p:
@@ -156,11 +188,13 @@ def run(exe, args):
     if not exe.is_file():
         sys.exit(f"zrn-proton: not found: {exe}")
     env = environment(exe)
-    cmd = ["umu-run"] + (["msiexec", "/i", str(exe)] if exe.suffix.lower() == ".msi" else [str(exe)]) + args
-    if shutil.which("gamemoderun"):
-        cmd.insert(0, "gamemoderun")
+    it = chosen(exe)
+    cmd = ["umu-run"] + (["msiexec", "/i", str(it)] if it.suffix.lower() == ".msi" else [str(it)]) + args
     RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
-    child = subprocess.Popen(cmd, env=env, cwd=exe.parent, start_new_session=True)
+    child = subprocess.Popen(cmd, env=env, cwd=it.parent, start_new_session=True)
+    if shutil.which("gamemoded"):  # not gamemoderun: its library is missing in umu's container
+        subprocess.Popen(["gamemoded", f"-r{child.pid}"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     stop = lambda *_: kill(exe)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
@@ -212,10 +246,26 @@ def main(a):
         with edit() as db:
             db["added"][str(exe)] = a[2] if len(a) == 3 else exe.stem
             db["hidden"] = [h for h in db["hidden"] if h != str(exe)]
+    elif cmd == "programs" and len(a) == 2:
+        exe = norm(a[1])
+        top, all_ = programs(exe)
+        now = chosen(exe)
+        for p in all_ if exe in all_ else [exe] + all_:
+            name = str(p.relative_to(top)) if p.is_relative_to(top) else p.name
+            print(json.dumps({"path": str(p), "name": name, "chosen": p == now}))
+    elif cmd == "program" and len(a) in (2, 3):
+        exe, other = norm(a[1]), norm(a[-1])
+        if other != exe and other not in programs(exe)[1]:
+            sys.exit(f"zrn-proton: not a program in the folder of this game: {other}")
+        with edit() as db:
+            db["program"].pop(str(exe), None)
+            if other != exe:
+                db["program"][str(exe)] = str(other)
     elif cmd == "remove" and len(a) == 2:
         exe = str(norm(a[1]))
         with edit() as db:
             db["added"].pop(exe, None)
+            db["program"].pop(exe, None)
             if exe not in db["hidden"]:
                 db["hidden"].append(exe)
     else:

@@ -1,3 +1,4 @@
+#include "notify.h"
 #include "boot.h"
 #include "gameboot.h"
 #include "pages.h"
@@ -695,8 +696,15 @@ void ui_step(float dt)
         step_level(ui.stack->pdata[i], dt);
     if (spring_done(&ui.depth_pos) && (int)ui.stack->len > ui.depth)
         g_ptr_array_set_size(ui.stack, ui.depth);
-    if (ui.launching && app.now > ui.launch_until)
+    if (ui.launching && app.now > ui.launch_until) {
+        if (app.have_manager) { /* say why the menu is back */
+            char *text = g_strdup_printf("%s has not opened a window yet. It may still be starting; "
+                                         "the first time can take several minutes.", ui.launching);
+            notify("info", text);
+            g_free(text);
+        }
         ui_launch_done();
+    }
 }
 
 void ui_mode_changed(Mode mode)

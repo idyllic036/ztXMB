@@ -212,6 +212,47 @@ static void choose_profile(const char *id, int n)
     padmap_choose_for_game(id, g ? S(g, "profile") : "");
 }
 
+/* ---- which program of a Windows game is started ---- */
+
+static char *program_game;
+
+static void set_program(const char *path, int n)
+{
+    (void)n;
+    proc_change(ARGV(TOOL, "program", program_game, path), 60000, after_change, NULL);
+}
+
+static void got_programs(bool ok, const char *out, void *u)
+{
+    (void)u;
+    if (!dialog_is_busy())
+        return; /* closed meanwhile */
+    dialog_close();
+    Json *list = ok ? json_records(out) : NULL;
+    if (!list || !list->kids->len) {
+        dialog_message(NULL, proc_error(out, "The folder could not be read."));
+        json_free(list);
+        return;
+    }
+    const Json *g = find(games, "id", program_game);
+    panel_begin(g ? S(g, "name") : NULL);
+    for (unsigned i = 0; i < list->kids->len; i++) {
+        const Json *p = list->kids->pdata[i];
+        panel_add(S(p, "name"), json_true(p, "chosen"), set_program, S(p, "path"), 0);
+    }
+    panel_show();
+    json_free(list);
+}
+
+static void choose_program(const char *id, int n)
+{
+    (void)n;
+    g_free(program_game);
+    program_game = g_strdup(id);
+    dialog_busy(tr("explore_plugin_full/msg_wait", "Please wait..."));
+    proc_run(ARGV(TOOL, "programs", id), 60000, got_programs, NULL);
+}
+
 static void game_options(Item *it)
 {
     panel_add(tr("explore_category_game/msg_game_start", "Start"), false, start, it->arg, 0);
@@ -219,6 +260,9 @@ static void game_options(Item *it)
         panel_add("Close", false, kill_game, it->arg, 0);
     if (padmap_available())
         panel_add("Keyboard Controller Profile", false, choose_profile, it->arg, 0);
+    const Json *g = find(games, "id", it->arg);
+    if (g && !strcmp(S(g, "system"), "windows"))
+        panel_add("Select Executable from Game Folder", false, choose_program, it->arg, 0);
     panel_add("Remove from List", false, ask_remove, it->arg, 0);
     panel_add(tr("explore_plugin_full/msg_info", "Information"), false, info, it->arg, 0);
 }

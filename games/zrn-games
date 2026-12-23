@@ -4,6 +4,8 @@
   zrn-games list                    games, one JSON object per line
   zrn-games run ID | kill ID        start (stays until it ends) / stop
   zrn-games add PATH [NAME]         zrn-games remove ID
+  zrn-games programs ID             the programs in the folder of a Windows game
+  zrn-games program ID PATH         start this one of them from now on
   zrn-games systems                 the systems and what they still need
   zrn-games open SYSTEM             the emulator's own window
   zrn-games setup SYSTEM [FILE]     ps3: firmware (PUP) or a PKG; ps1, ps2: a BIOS
@@ -1869,6 +1871,20 @@ def add(path, name=None):
     print(json.dumps({"ok": True, "id": f"{system}-{digest(path)}", "system": system}))
 
 
+def programs(gid, choice=None):
+    """The programs in the folder of a Windows game, or which of them to start"""
+    game = find(gid)
+    if game["system"] != "windows":
+        raise Problem("Only Windows games have several programs.")
+    if unplugged(game["path"]):
+        raise Problem(f"Connect the drive {clean(drive_of(game['path']))}.")
+    cmd = ["zrn-proton", "program" if choice else "programs", str(game["path"])] + ([choice] if choice else [])
+    r = subprocess.run(cmd, env=proton_env(), capture_output=True, timeout=60)
+    if r.returncode:
+        raise Problem("This program cannot be used for the game." if choice else "The folder could not be read.")
+    print(json.dumps({"ok": True}) if choice else r.stdout.decode("utf-8", "replace"), end="\n" if choice else "")
+
+
 def remove(gid):
     game = find(gid)
     if game["system"] == "windows":
@@ -2375,6 +2391,7 @@ def list_systems():
 def main(a):
     commands = {"list": (list_games, 0, 0), "systems": (list_systems, 0, 0), "run": (run, 1, 1),
                 "kill": (kill, 1, 1), "add": (add, 1, 2), "remove": (remove, 1, 1),
+                "programs": (programs, 1, 1), "program": (programs, 2, 2),
                 "open": (open_system, 1, 1), "setup": (setup, 1, 2), "bios": (bios_command, 0, 2),
                 "scan": (search, 1, 1), "choose": (choose, 0, 0)}
     do, least, most = commands.get(a[0] if a else "", (None, 0, 0))

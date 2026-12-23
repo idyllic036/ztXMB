@@ -181,6 +181,8 @@ wraps `zrn-proton` for Windows:
   "path","icon"|null,"profile","ready":bool,"why":string|null}
 - `run ID`: starts the game with its key profile; stays until it ends
 - `kill ID`, `add PATH [NAME]`, `remove ID`
+- `programs ID`: JSON lines {"path","name","chosen":bool}, every .exe in the folder of a
+  Windows game; `program ID PATH`: start this one from now on. ID, profile and prefix stay.
 - `systems`: JSON lines {"system","name","installed","ready","why","folder"}
 - `open SYSTEM`: starts the emulator's own window (settings)
 - `setup SYSTEM [FILE]`: e.g. install PS3 firmware from a PUP, or a BIOS file
