@@ -7,3 +7,6 @@ endif
 if fs.exists('src/shell/meson.build')
   subdir('src/shell')
 endif
+if fs.exists('src/padmap/meson.build')
+  subdir('src/padmap')
+endif

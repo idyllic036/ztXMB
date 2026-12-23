@@ -15,6 +15,7 @@ RTX 3050 Mobile (nvidia-open), 1920x1080@144 internal panel, optional HDMI TV.
 - firmware agent: tools/, docs/xmb-spec.md, docs/firmware-notes.md
 - compositor agent: src/comp/, protocol/, docs/compositor.md
 - shell agent: src/shell/, docs/shell.md
+- games agent: src/padmap/, games/, docs/games.md
 - lead: everything else (top-level meson.build, install/, this file).
   Each src dir has its own meson.build, reached by `subdir()`.
 
@@ -73,6 +74,30 @@ Nothing extracted from Sony firmware, and no key material, goes into git.
 `/usr/bin/zrn-proton` (install/zrn-proton, lead) runs games with umu-launcher
 and GE-Proton, no Steam: `run EXE [args]`, `list` (JSON lines), `add`,
 `remove`, `kill`, `status`.
+
+## Emulators and keyboard-as-gamepad (user decision, 2026-12-23)
+Systems: PS3 (RPCS3), PS2 (PCSX2), PS1 (DuckStation), GameCube/Wii (Dolphin).
+`/usr/bin/zrn-games` (games/zrn-games) is what the shell uses for ALL games; it
+wraps `zrn-proton` for Windows:
+- `list`: JSON lines {"id","name","system":"ps3|ps2|ps1|gc|wii|windows",
+  "path","icon"|null,"profile","ready":bool,"why":string|null}
+- `run ID`: starts the game with its key profile; stays until it ends
+- `kill ID`, `add PATH [NAME]`, `remove ID`
+- `systems`: JSON lines {"system","name","installed","ready","why","folder"}
+- `open SYSTEM`: starts the emulator's own window (settings)
+- `setup SYSTEM [FILE]`: e.g. install PS3 firmware from a PUP, or a BIOS file
+Folders: ~/Games/{PS3,PS2,PS1,GameCube,Wii,Windows}, BIOS files in ~/Games/BIOS.
+
+`zrn-padmap` (src/padmap, C) is a virtual gamepad (uinput) driven by the
+keyboard, with profiles made of actions. Default racing profile: W throttle,
+S brake/reverse, A/D steer, Left Shift nitrous, Space handbrake; for NFS Most
+Wanted also Up = gear up, Down = gear down. Everything can be changed per game.
+- `zrn-padmap profiles | show P | actions` (JSON); `set P ACTION KEY`;
+  `reset P`; `copy P NEW`; `assign GAME_ID P`; `capture` (prints the next key)
+- `zrn-padmap run P -- CMD...`: active while CMD runs
+- `zrn-padmap pause | resume`: the shell calls these when the menu opens and
+  closes over a game, so the keyboard is a keyboard again in the menu
+Super, Alt+F4, Ctrl+Alt+Fn and media keys always reach the compositor.
 
 ## Building
 Source of truth is ~/zrn-xmb on the Mac. Build on the Linux laptop
