@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <wlr/render/swapchain.h>
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_output_power_management_v1.h>
 
@@ -107,7 +108,8 @@ static void on_commit(struct wl_listener *l, void *data) {
 	struct output *o = wl_container_of(l, o, commit);
 	const struct wlr_output_event_commit *e = data;
 	o->direct += (e->state->committed & WLR_OUTPUT_STATE_BUFFER) &&
-		e->state->buffer && wlr_client_buffer_get(e->state->buffer);
+		e->state->buffer && o->wlr->swapchain &&
+		!wlr_swapchain_has_buffer(o->wlr->swapchain, e->state->buffer);
 }
 
 /* Every 10 s in the first two minutes: a black screen explains itself. */

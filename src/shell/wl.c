@@ -196,6 +196,29 @@ static void on_mode(Mode mode)
         zrn_xmb_manager_v1_focus_app(C.manager);
 }
 
+/* egl_start() makes the context current without a surface. A context that is
+ * first used that way draws the default framebuffer into GL_NONE. Mesa changes
+ * that to the back buffer when a window comes, NVIDIA's driver does not, and
+ * then every frame stays black without any error. */
+static void draw_to_window(void)
+{
+    static const GLenum back = GL_BACK;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (gfx_desktop()) {
+        void (*draw_buffer)(GLenum) = (void (*)(GLenum))eglGetProcAddress("glDrawBuffer");
+        void (*read_buffer)(GLenum) = (void (*)(GLenum))eglGetProcAddress("glReadBuffer");
+        if (draw_buffer)
+            draw_buffer(GL_BACK);
+        if (read_buffer)
+            read_buffer(GL_BACK);
+    } else if (strncmp((const char *)glGetString(GL_VERSION), "OpenGL ES 2", 11)) {
+        void (*draw_buffers)(GLsizei, const GLenum *) =
+            (void (*)(GLsizei, const GLenum *))eglGetProcAddress("glDrawBuffers");
+        if (draw_buffers)
+            draw_buffers(1, &back);
+    }
+}
+
 /* ---- surfaces --------------------------------------------------------- */
 
 static void out_unsurface(Out *o)
@@ -247,6 +270,7 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *l, uint32_
             out_unsurface(o);
             return;
         }
+        draw_to_window();
         eglSwapInterval(C.egl, 0); /* frame callbacks do the pacing */
     }
     if (o->frame)

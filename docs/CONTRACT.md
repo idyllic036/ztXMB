@@ -123,6 +123,56 @@ Nothing extracted from Sony firmware, and no key material, goes into git.
 and GE-Proton, no Steam: `run EXE [args]`, `list` (JSON lines), `add`,
 `remove`, `kill`, `status`.
 
+## Drives, finding games, files (user decision, 2026-12-23)
+A drive that is plugged in is mounted by itself and searched for games; the user
+ticks which of them to add. There is also a file manager. All three programs
+answer in JSON, one object per line, texts in English, and exit 0 if it worked;
+a failed command prints `{"ok": false, "why": TEXT}`. They are never run as root.
+
+`/usr/bin/zrn-drives` (games/zrn-drives, lead), over udisks2:
+- `watch`: mounts every external drive, now and later. First line and a new one
+  after every change: `{"event":"drives","drives":[DRIVE...]}`. Runs until its stdin closes.
+- `list`: the same line once. `eject ID`: unmounts all of the drive, powers it off.
+- `mount ID`: again after a failure.
+- DRIVE: `{"id","name","path"|null,"fs","size","free","readonly":bool,"why"|null}`;
+  one per file system, `id` stays the same for the same partition. `why` says why it
+  is not mounted, or why it is read-only.
+- Internal disks (macOS!), EFI and recovery partitions are never listed or mounted.
+
+`zrn-games`, new:
+- `scan PATH`: searches a folder or drive. Lines while it runs:
+  `{"event":"progress","folders":N,"found":N}` about 4 times a second,
+  `{"event":"game","path","name","system","size","sure":bool,"why","added":bool,"new":bool}`,
+  last `{"event":"done","games":N,"left_out":N}`. `sure`: known from the index or by
+  the disc itself: ticked at first. Not sure: listed, not ticked. `new`: never offered
+  before. SIGTERM ends it.
+- `choose`: reads `{"path","name","add":bool}` lines from stdin until its end; adds
+  or removes, remembers all of them as offered. Answers `{"ok":true,"added":N,"removed":N}`.
+  Nothing on the drive is ever changed.
+- `list` has `"drive"`: the name of the external drive, or null. A game on a drive that is not
+  connected stays in the list with `ready` false and `why` "Connect the drive ...".
+
+`/usr/bin/zrn-files` (games/zrn-files, lead):
+- `copy DEST SRC...`, `move DEST SRC...`, `delete SRC...`: lines
+  `{"event":"progress","done":BYTES,"total":BYTES,"name":NAME}` about 4 times a second,
+  last `{"ok":true}` or `{"ok":false,"why"}`. SIGTERM cancels: the file being written is
+  removed, and a move leaves the originals not yet moved. A name that exists already gets " (2)".
+- `rename SRC NAME`, `mkdir DIR NAME`: `{"ok":true,"path":NEW}`.
+- `delete` is final; the shell asks first. Drive roots, the home folder itself, and all outside
+  the home folder and mounted external drives are refused.
+
+Shell:
+- Connected drives are items "USB Device (NAME)" in Photo, Music, Video and Game, as on
+  the PS3. Triangle: Search for Games, Remove Device (eject), Information.
+- A new drive is searched in the background. Games never offered before: an on-screen
+  message, and, only if the menu is in front and nothing else is open, the selection
+  screen: the PS3's "Copy Multiple" list with check marks, Select All / Clear All and OK;
+  sure ones ticked. Never over a running game.
+- "File Manager" in the Game column, where the PS3 has its Memory Card Utility:
+  home folder and drives, every file type; Triangle: Copy, Move, Rename, Delete, Copy
+  Multiple, Delete Multiple, Create New Folder, Sort By, Information. Copying shows the
+  PS3's progress screen and can be cancelled.
+
 ## Emulators and keyboard-as-gamepad (user decision, 2026-12-23)
 Systems: PS3 (RPCS3), PS2 (PCSX2), PS1 (DuckStation), GameCube/Wii (Dolphin).
 `/usr/bin/zrn-games` (games/zrn-games) is what the shell uses for ALL games; it
