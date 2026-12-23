@@ -1203,7 +1203,12 @@ def main():
             import cryptography  # noqa: F401
         except ImportError:
             sys.exit("error: python-cryptography is needed to read a PUP")
-        files = unpack_pup(a.pup, load_keys(a.keys), wanted)
+        try:
+            files = unpack_pup(a.pup, load_keys(a.keys), wanted)
+        except OSError as e:
+            sys.exit("error: %s" % e)
+        except (tarfile.TarError, struct.error):
+            sys.exit("error: the update file is damaged or incomplete")
     else:
         files = read_dev_flash(a.dev_flash, wanted)
     if not any(n.startswith(RES) for n in files):

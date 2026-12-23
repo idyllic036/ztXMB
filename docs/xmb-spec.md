@@ -3,8 +3,8 @@
 Source: the user's own system software 4.92. Tags on every value:
 **[measured: file/how]** read from a firmware file or its code,
 **[published: URL]**, **[estimate]** not confirmed.
-All positions are for 1920x1080 unless stated. Sections marked OPEN are being
-measured; "not confirmed" lists what the firmware did not settle.
+All positions are for 1920x1080 unless stated. Section 7
+collects everything the firmware did not settle.
 
 ## 1. Coordinates and layout sets
 - Scene units are pixels; origin = centre of the parent, x right, y up.
@@ -15,6 +15,12 @@ measured; "not confirmed" lists what the firmware did not settle.
   `layout_factor_table_N.txt`, 143 entries). Resources refer to entries by
   index, so the same scene is laid out per resolution.
   [measured: vsh/etc, paths referenced in vsh.self]
+- 1366x768: the firmware has no set for a 768-line screen. Use the 720 set
+  times 768/720 = 1.0667 (1366/1280 = 1.0672, so width fits too). [estimate]
+  At 1920x1080 use the 1080 set as it is.
+- Depth: the camera stands 2.5 * H from the z = 0 plane (H = screen height), so
+  an object at z is drawn larger by 2.5H / (2.5H - z) around the screen centre.
+  [measured: vsh 0x3a2eec]
 
 ## 2. Home screen
 Addresses are in `vsh.self` unless a module is named. Its UI library (paf) holds
@@ -42,8 +48,10 @@ triples are the 1080 / 720 / 480 sets, y up.
   [measured: 0x3b2e04; grid 104, 116, 128 and 103, 115, 127, rows 142-147]
   At 1080 the home column is therefore at y 505 (selected), 680, 760, 840 ...
   below and 120, 40 ... above (from the top).
-  That the home columns use type 1 is inferred from the gap, not read from the
-  caller: [estimate].
+  The list builder of the menu handles types 1 and 0x10 and puts the origin at
+  grid 257-259. [measured: explore_plugin 0x594e0] That the first level uses
+  type 1 and deeper levels type 0 fits the gap; the value itself comes from a
+  caller that was not followed. [inferred]
 - Large rows: with big thumbnails U = L = 135 / 89 / 60; wide-gap variant
   U = 325 / 254 / 153; tall rows P = 144 / 96 / 64 with U = L = 0.
   [measured: 0x3b3afc]
@@ -73,7 +81,17 @@ From the top at 1080: icon centre y 280 (selected) or 290, label baseline 359.
 [measured: item skin 0x3fbc30, 0x3f39e4, 0x400da8]
 - Icon centre is on the column axis (x 565). Default box 90 / 59 / 40 square,
   used by the busy arrow (0x3b9edc, grid 100, 101); items may set their own box.
-  Boxes used by the real home items: OPEN.
+  Boxes of real items, 1080 / 720 / 480
+  [measured: explore_plugin, function in brackets]:
+  - fixed entries (settings, users, "search for media", ...): 194x128 /
+    128x85 / 85x85 (grid 271 x 277; 0x85320, 0x8b894). Their
+    textures are 128x128; draw them 128x128, not stretched. [inferred: no
+    stretched drawing makes sense, the fit code of the icon part was not read]
+  - album art, photos: fitted into 194x128, aspect kept (0xee618)
+  - games and videos with a wide picture: 320x176 / 214x117.5 / 142x79.5
+    (grid 274 x 280; 0x869f0, 0x9bac8)
+  - while the picture is loading: 90 / 59 / 40 square (grid 300, 301)
+  New pictures fade in: 400 ms (0x74230 doubles its 200 ms).
 - Per display state the scales change: state 2/3 selected 1.25, not selected
   0.42; state 4 selected 0.75. [measured: 0x3fbc30]
 - Text starts 187 / 124.5 / 83 right of the icon centre (x 752 at 1080), left
@@ -135,6 +153,15 @@ Mode 5 with T = 200 ms: k = 0.2206, i.e. 53 % after 50 ms, 78 % after 100 ms,
   choose 278 / 184 / 124 or 360 / 240 / 160 instead (factor 23, 24).
 - 200 ms, mode 5. The other categories fade to 0 and the label of the selected
   category fades to 0, same time; both return when leaving.
+- Inside explore_plugin (0x5adb0, base time T): D = depth distance to the
+  current level, D = d for d <= 1, d + 0.5 beyond.
+  - current list: icon and text alpha 1 (0.2 when dimmed), 0.9 T
+  - parent lists: x = -395 + D * factor 22; icon alpha 1 - 0.15 D (halved when
+    dimmed); text alpha 0 for D <= 1 and 0.1 / D beyond, in 1.8 T
+  - items beside the selected one in a parent list: x + 123 and z - 157 at
+    D = 1 (0.47 and 0.6 times factor 22), i.e. pushed back
+  - child list on leaving: alpha to 0 and back to the origin in 1.2 T, mode 4
+  - option panel open: whole list to alpha 0.4 in 2 T
 - Option panel open: d += 0.6 (level 0x30: 0.7) and the menu goes to alpha 0.4.
 - Hiding the menu (start of a program): fade out in 240 ms and move towards the
   viewer. With the long variant: 500 ms fade, 240 ms delayed. Showing it: 380 ms
@@ -226,9 +253,12 @@ noise() is the usual integer hash with a running seed:
 [0x4ab04]; any uniform -1..1 noise is equivalent.
 Start state: the module holds a ready table (x from 5.9 down to 0). The tool
 does not export it. Start instead with a flat sheet, `pos=((18-i)*LENGTH,
-END_Y/2, END_Z/2)`, vel 0, and run about 10000 steps before the first frame:
-the sheet swings along x at first and settles after roughly 4500 steps (seen in
-the simulation). [start by pre-run: own replacement, not the original]
+END_Y/2, END_Z/2)`, vel 0, and run 20000 steps before the first frame. With the
+day values (TIMESTEP 2) such a sheet folds over and leaves the right part of the
+screen empty until step 14800 at the latest; from there to step 24000 the right
+edge stayed beyond the screen. The original table is right from the first step.
+Self-check after the pre-run: the largest clip x/w is above 1; if not, run on.
+[seen in the simulation; the pre-run is an own replacement, not the original]
 
 **Step 2, thickness.** [0x4f814]
 ```
@@ -283,8 +313,11 @@ w = MIPMAP_BIAS * |dot(V,n)| / |P|
 s = clamp(frac(u*SPACING)-THINNESS,0,1)/(1-THINNESS)
 value = alpha * ( LUT.r(|dot(V,N)|*w) * FRESNEL*w
                 + LUT.g(|dot(V,N)|*w) * BRIGHTNESS*w * stripe(s, w) )
-light = 8 * clamp(value,0,1)
+L = min( sum of clamp(value,0,1) over all layers, 0.508 )
 ```
+There is no gain on L. The value is written through a table as frac(128v)/4 and
+floor(128v)/64 in two 8-bit channels, which the next step adds up to v again;
+the second channel is full at v = 0.5. [measured: 0x4b928, LinesController.fpo]
 LUT = `wave/TGA_freslut1.png` (512 x 1, clamp). [loaded at decompiled source line 49900, FresLUT]
 stripe is a texture with 4 rows, r = row/3, x = 0..1:
 `min(1, pow(1.01-4(x-0.5)^2, 20 r^3) * (0.5 r+0.5))`. [0x4bad0]
@@ -294,16 +327,25 @@ use s = 0, which gives a closed sheet instead of single lines.
 
 **Step 7, composite.** [LinesController.fpo/.vpo]
 ```
-colour = month_picture(uv) * mix(Colour1, Colour2, uv.y)
-       + light * mix(Colour3, Colour4, uv.x)
-colour = tone(colour) + noise/8
+c = month_picture(uv) * mix(Colour1, Colour2, uv.y)
+  + L * mix(Colour3, Colour4, uv.x)                      # per channel
+h = c * EXPOSURE
+out = h * (1 + h/WHITE_LEVEL^2) / (1 + h)                # then clamp to 0..1
 ```
+[curve measured: custom_render_plugin 0x71794, which fills the two exposure
+textures every frame] Day: EXPOSURE 1.05, WHITE LEVEL .899181 (out is close to c
+for c < 0.9); night: 1.41 and .999878.
+The shader multiplies c by 8 before the look-up. This belongs to the look-up,
+not to the brightness: the table has 128 entries for c = 16*i/127, so 8*c is the
+position in texels. That the coordinates count texels is [inferred]: with 0..1
+coordinates everything above c = 0.008 would be white. A picture computed this
+way with no tuned factor shows the known blue ribbon.
 Colour1..4 are BACKGROUND "1 RED".."4 BLUE". The month picture is enlarged
 bicubically from 64 x 32 (bg_copy.fpo). uv.y direction (top or bottom = 0) does
 not matter for the home presets, where Colour1 = Colour2.
-tone() is a lookup texture made elsewhere; parameters EXPOSURE and WHITE LEVEL
-and the shader names `_Exposure`, `_WhiteSqrRcp` point to
-`c*E*(1+c*E/W^2)/(1+c*E)`. [estimate]
+A little noise (32 x 32, new each frame, / 8) is added against banding.
+Glare source: g = (out/min(out,1)) * (out - GLARE THRESH) / 8, taken at the
+largest channel. [measured: 0x71794]
 Glare: bright pass with GLARE THRESH, blur, added with GLARE LEVEL.
 [structure measured: GlareSource/ApplyGlare/ToneApplyDisplay.fpo; amounts and
 blur widths not confirmed]
@@ -329,7 +371,8 @@ sequence. [measured: coldboot.raf script, custom_render_plugin.rco]
 | t | What |
 |---|---|
 | 0.0 | wave preset `coldboot2`; logo scene starts; everything of the menu hidden |
-| 1.5 | logo alpha 0 to 1 in 1.3 s while a point light moves from (-3, 0.5) to (0, 0.5) relative to the logo, colour 0 to 1, attenuation (1,0,0) to (.1,.1,.1): the logo is lit from left to right |
+| 0.0 | logo alpha 0 to 1 in 1.5 s; not visible yet because the light is black |
+| 1.5 | in 1.3 s a point light moves from (-3, 0.5) to (0, 0.5) relative to the logo, colour 0 to 1, attenuation (1,0,0) to (.1,.1,.1): the logo is lit from left to right |
 | 2.55 | soft (blurred) logo layer alpha 0 to 1 in 0.5 s, bezier (.1, 0, .1, 1) |
 | 3.3 | soft layer to 0 in 0.5 s (same curve); small "PlayStation 3" footer to 1 in 0.5 s |
 | 4.0 | wave goes to the normal background (event NormalBG2) |
@@ -350,3 +393,119 @@ sequence. [measured: coldboot.raf script, custom_render_plugin.rco]
 Start of a program (`anim_gameboot`): logo hidden and at scale 0.938; at 0.5 s
 alpha to 1 and scale to 1.0 in 0.863 s; at 1.6 s alpha to 0 and scale to 1.284
 in 0.174 s; finished at 2.8 s. [measured: custom_render_plugin.rco]
+The logo is `icons/custom_render_plugin.tex_ps3logo.png`, 1200x128 centred on
+the screen. Wave presets: `gameboot2` from 0 s (blend 0.25 s), `gameboot3` from
+0.5 s (blend 1.25 s). gameboot1, 4 and 5 have handlers but this timeline does not
+fire them. The sound is queued in the same step that starts the timeline, t = 0.
+[measured: custom_render_plugin 0x15330, 0xf440, 0xf210, event table 0x9cc14]
+
+## 7. Panels, dialogs, messages
+Triples are 1080 / 720 / 480. Text shadow everywhere: offset (4, -5), 25 % grey.
+[measured: RCO text records]
+
+### 7.1 Right panel: options and settings values
+Options (triangle) and the value list of a setting are the same panel with
+different lists. [measured: vsh 0x3499b8 / 0x3499f8 -> 0x34966c; settings call it
+from sysconf_plugin 0xcedd8]
+- Panel plate 600x1080 / 396x720 / 270x480 (`menu.option.base`), left edge at x,
+  full height, runs past the right edge of the screen. On it the background
+  536x1080 (`menu.option.background`) and a line 4x1080 at the left edge
+  (`menu.option.line`). [measured: 0x348938, 0x348b88; grid 1210-1215]
+- z = 384 / 256 / 192, so it is drawn 1.166 times larger around the screen
+  centre. [measured: 0x348010; grid 1209, camera in section 1]
+- x of the left edge, before that enlargement:
+  - options: min(360, 960 - content - 96) / min(240, 640 - content - 64) /
+    min(120, 320 - content - 64); content = right end of the longest row, plus
+    13 + 20 (10 + 13.2, 9 + 12) when a row has a submenu arrow
+    [measured: 0x348010, 0x347200; explore_plugin 0x4b0a0; grid 1204, 1206]
+  - settings: 396 - 96 = 300 / 220 / 10 [measured: grid 1108; sysconf_plugin
+    0xcc5d0]. A few pages use grid 1109 instead of 1108.
+  On screen at 1080 (from the left): options at most 1380, settings 1310.
+- Text starts 15 / 12 / 7 right of the edge, size 23 / 16 / 15 (grid 20), row
+  40 / 26.4 / 26 (grid 1207; that this is the row pitch is [inferred]).
+- Options: lower list, first row starting at the vertical centre, up to 7 rows
+  (6 in submenus); upper list, its bottom 60 / 60 / 0 above the centre, 6 rows.
+  Settings: one list, vertically centred, 7 below the centre, up to 21 rows.
+  [measured: explore_plugin_full.rco expage_menu, sysconf_plugin.rco MList]
+- Open: 300 ms alpha 0 to 1, mode 3. It does not slide: x is set at once.
+  Submenus: older panels move left by the width of the new one, 300 ms mode 5.
+  Close: 300 ms alpha to 0, mode 4; removed after 310 ms. [measured: 0x348010,
+  0x349c10]
+- Cancel plays sound.cancel. [measured: explore_plugin 0x5ea74]
+
+### 7.2 Full-screen dialog
+[measured: vsh 0x387550, 0x386d24, 0x387ba4, 0x384f20; style table 0x6fa9ac]
+- Behind it a full-screen plane fades in, 350 ms, mode 5: `dialog.background`,
+  colour (54, 56, 54) alpha 0.45; a variant is (43, 50, 60) alpha 0.87. A second
+  black plane is drawn with blend mode 9; what that does: not confirmed.
+- Two lines at y +340 and -340 / 227 / 151, full width, 2 thick
+  (`dialog.bar`, tinted white at alpha 0.7), fade in over 500 ms, mode 5. Their soft ends widen during
+  the first 250 ms.
+- Text, then buttons, stacked and centred together on the screen centre.
+  Text at most 1280 / 854 / 500 wide, size 23 / 16 / 15; it appears after
+  250 ms.
+- Buttons in one row: 50 / 33 / 40 below the text, 120 / 80 / 80 between two
+  buttons, text size 23. [measured: 0x386d24, 0x385cac]
+- Close: 200 ms fade. [measured: 0x384f20]
+- Dialogs may open with sound.system_ok or sound.system_ng; otherwise cursor,
+  decide and cancel sounds. [measured: 0x344bf0, 0x3446a0]
+- With a picture or list beside it (style 0x6faa0c): text 320 / 213 / 122 right
+  of the centre, 800 / 532 / 256 wide.
+
+### 7.3 Wizard pages
+Pages with left/right steps (network set-up and similar):
+lines at y +340 / -340, 1920x2, grey 0.8, alpha 0.5; arrows 120x30 at x -800 and
++800 with shadow 9 lower, animated strip, 33 ms per frame. Text area
+1280 / 854 / 500 wide; guide line at y -325 / -216 / -141, size 21 / 15 / 14.
+[measured: sysconf_plugin.rco page_wizard_base; 0x6a338, 0x62b48]
+
+### 7.4 Progress
+- In a dialog: bar 800x20 / 534x14 / 400x8, 60 / 40 / 35 below the text; label
+  above it size 21 / 15 / 14, 15 / 10 / 7 apart; status text size 19 / 14 / 13;
+  a second bar 95 / 64 / 50 lower. [measured: vsh 0x38535c, 0x386bb0, table
+  0x6fa9ac] Parts `progress.base`, `progress.slider`.
+- Settings pages: text bottom at y +60, bar 800x6 at y 0, percentage centred
+  with its top at y -15, "remaining time" label right aligned to x -20 and value
+  left aligned to x +20, both with their bottom at y +15.
+  [measured: sysconf_plugin.rco page_console_format_hdd_proceed_hdd]
+
+### 7.5 Button hints
+Bar 1920x200 with its top at y -340 / -227 / -151. Glyphs 30 / 20 / 20 square,
+32 / 21 / 18 below the top of the bar, at x from the left: square 133 / 80 / 55,
+cross 740 / 494 / 240, circle 1170 / 780 / 380, triangle 1787 / 1200 / 585.
+Glyph shadow 5 right and 5 below; label 20 right of the shadow, left aligned.
+Each hint fades in and out on its own: 100 ms, linear.
+[measured: system_plugin.rco page_btnnavi and anim_*_show/hide; grid 643-650]
+Info bar at the top: bottom at y +340, icon 46 square at x 130, title from
+x 163, right text ends at x 1815. [measured: page_infobar]
+
+### 7.6 On-screen messages
+Plate 540x110 / 360x73 / 351x72 with its top left corner at (320, 459) /
+(213, 306) / (-79, 204), i.e. from the top left at 1080: x 1280, y 81. Nine-patch
+`notification.background`; icon 80 square (shadow 100) centred 55 from the left
+edge and 55 from the top; text at most 410 wide, one text or up to three lines.
+[measured: system_plugin.rco page_notification; grid 3500-3510]
+How it appears and how long it stays: not confirmed.
+
+### 7.7 Busy sign
+36x36 at (830, 436) from the centre, shadow plane 46x46. [measured: page_busy]
+
+### 7.8 "Reassign Controller Buttons"
+This screen does not exist in 4.92: neither the 25 string tables nor the layouts
+of the XMB parts that were extracted hold it. What exists: "Reassign Controllers" (changes the controller number) and
+a hidden value list with "Enter" / "Back" (page_tool_key_assign).
+[measured: strings/en.json, sysconf_plugin.rco] So a screen for remapping has to
+be composed from parts above and cannot be 1:1. Suggested: wizard page (7.3)
+with one row per button, values chosen in the settings panel (7.1). [estimate]
+
+## 8. Not confirmed
+- Layout for 768 lines (section 1): no such set exists.
+- Layout type of the first level (2.1); drawing of 128x128 icons in the 194x128
+  box (2.3).
+- Softness and colour of the icon shadow; delay before the first key repeat.
+- 720 and 480 values of the status area and of other plain numbers in RCO files.
+- Panel: row pitch, highlight of the selected row and scrolling of long lists.
+- Message: animation and time on screen. The PUP has no sound of its own for it.
+- Wave: glare amount and blur, particles, stripe coordinate (5.1).
+- Pulse of the selected item: no period found.
+- Nothing here was compared with a running console.
