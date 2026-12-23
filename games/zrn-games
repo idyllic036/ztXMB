@@ -6,11 +6,13 @@
   zrn-games add PATH [NAME]         zrn-games remove ID
   zrn-games systems                 the systems and what they still need
   zrn-games open SYSTEM             the emulator's own window
-  zrn-games setup SYSTEM [FILE]     ps3: firmware (PUP) or a PKG; ps1, ps2: a BIOS file
+  zrn-games setup SYSTEM [FILE]     ps3: firmware (PUP) or a PKG; ps1, ps2: a BIOS
+                                    file, or a .zip or folder with several
+  zrn-games bios [SYSTEM CHOICE]    which BIOS ps1 and ps2 use: auto usa europe japan
 Systems: ps3 ps2 ps1 gc wii windows. Games: ~/Games/<System>, BIOS: ~/Games/BIOS.
 """
-import ctypes, fcntl, hashlib, json, os, re, resource, select, shutil, signal, socket, struct, \
-    subprocess, sys, tempfile, threading, time, zlib
+import ctypes, fcntl, gzip, hashlib, json, os, re, resource, select, shutil, signal, socket, struct, \
+    subprocess, sys, tempfile, threading, time, zipfile, zlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -140,7 +142,7 @@ class Iso:
 
     def __init__(self, f):
         self.f = f
-        for self.size, self.skip in ((2048, 0), (2352, 24), (2352, 16), (2336, 8)):
+        for self.size, self.skip in ((2048, 0), (2352, 24), (2352, 16), (2336, 8), (2352, 0)):
             pvd = self.sectors(16, 2048)
             if pvd[:6] == b"\x01CD001":
                 self.root = pvd[156:190]
@@ -204,20 +206,279 @@ def cue_files(path):
     return out
 
 
-def ps_serial(path):
-    """SLUS-21267 from SYSTEM.CNF of a PS1 or PS2 disc"""
+class Blocks:
+    """A packed image that reads like the plain one. Subclasses unpack block n."""
+    size, last = 2048, (-1, b"")
+
+    def __init__(self, f):
+        self.f, self.pos = f, 0
+
+    def seek(self, pos):
+        self.pos = pos
+
+    def read(self, n):
+        out = b""
+        while len(out) < n:
+            i, skip = divmod(self.pos, self.size)
+            if self.last[0] != i:
+                self.last = (i, self.block(i))
+            piece = self.last[1][skip:skip + n - len(out)]
+            if not piece:
+                break
+            out += piece
+            self.pos += len(piece)
+        return out
+
+
+def lz4(data, limit):
+    """One raw LZ4 block"""
+    out, i = bytearray(), 0
+
+    def length(n):
+        nonlocal i
+        while n >= 15:
+            i += 1
+            n += data[i - 1]
+            if data[i - 1] < 255:
+                break
+        return n
+    while i < len(data) and len(out) < limit:
+        token = data[i]
+        i += 1
+        n = length(token >> 4)
+        out += data[i:i + n]
+        i += n
+        if i >= len(data) - 1:
+            break
+        back = data[i] | data[i + 1] << 8
+        i += 2
+        n = length(token & 15) + 4
+        if not 0 < back <= len(out) or n > limit:
+            raise ValueError("bad LZ4 data")
+        for _ in range(n):
+            out.append(out[-back])
+    return bytes(out[:limit])
+
+
+class Cso(Blocks):
+    """.cso (deflate) and .zso (LZ4)"""
+
+    def __init__(self, f):
+        super().__init__(f)
+        magic, _, self.total, self.size, _, self.shift = struct.unpack("<4sIQIBB", read_at(f, 0, 22))
+        if magic not in (b"CISO", b"ZISO") or not 512 <= self.size <= 1 << 20 or self.shift > 16:
+            raise ValueError("not a CSO")
+        self.lz4 = magic == b"ZISO"
+
+    def block(self, i):
+        if i * self.size >= self.total:
+            return b""
+        a, b = struct.unpack("<II", read_at(self.f, 24 + 4 * i, 8))
+        start, end = ((x & 0x7fffffff) << self.shift for x in (a, b))
+        data = read_at(self.f, start, min(max(end - start, 0), 2 * self.size))
+        if a >> 31:
+            return data[:self.size]
+        return lz4(data, self.size) if self.lz4 else zlib.decompressobj(-15).decompress(data, self.size)
+
+
+class Chd(Blocks):
+    """MAME's .chd, version 5, for CDs and DVDs"""
+
+    def __init__(self, f):
+        super().__init__(f)
+        h = read_at(f, 0, 124)
+        if h[:8] != b"MComprHD" or h[12:16] != b"\0\0\0\5":
+            raise ValueError("not a CHD of version 5")
+        self.codecs = [h[16 + 4 * i:20 + 4 * i] for i in range(4)]
+        total, self.map_at = struct.unpack(">QQ", h[32:48])
+        self.hunk, unit = struct.unpack(">II", h[56:64])
+        if not 512 <= self.hunk <= 1 << 20:
+            raise ValueError("strange CHD")
+        self.hunks = -(-total // self.hunk)
+        self.frames = self.hunk // 2448 if unit == 2448 else 0  # a CD: 2352 bytes and 96 of subcode
+        self.size = self.frames * 2352 or self.hunk
+        if self.hunks > 4 << 20:
+            raise ValueError("huge CHD")
+        if any(self.codecs[0]):
+            self.read_map()
+
+    def read_map(self):
+        """The kind of each hunk, Huffman and run-length coded; then their sizes"""
+        n, first, _, self.len_bits, self.self_bits, self.parent_bits = \
+            struct.unpack(">I6sHBBB", read_at(self.f, self.map_at, 15))
+        if max(self.len_bits, self.self_bits, self.parent_bits) > 32:
+            raise ValueError("strange CHD")
+        data = read_at(self.f, self.map_at + 16, min(n, 64 << 20)) + bytes(16)
+        pos = acc = have = 0
+
+        def bits(n):
+            nonlocal pos, acc, have
+            while have < n:
+                acc = (acc & (1 << have) - 1) << 32 | int.from_bytes(data[pos:pos + 4].ljust(4, b"\0"))
+                pos += 4
+                have += 32
+                if pos > len(data) + 64:
+                    raise ValueError("cut off CHD")
+            have -= n
+            return acc >> have & (1 << n) - 1
+        self.bits = bits
+        lengths = []
+        while len(lengths) < 16:
+            n = bits(4)
+            if n == 1:
+                n = bits(4)
+                if n != 1:
+                    lengths += [n] * (bits(4) + 3)
+                    continue
+            lengths.append(n)
+        start, starts = 0, {}
+        for n in range(8, 0, -1):
+            starts[n] = start
+            start = start + lengths[:16].count(n) >> 1
+        table = [(0, 1)] * 256
+        for symbol, n in enumerate(lengths[:16]):
+            if 0 < n <= 8:
+                code = starts[n]
+                starts[n] += 1
+                table[code << 8 - n:code + 1 << 8 - n] = [(symbol, n)] * (1 << 8 - n)
+
+        def symbol():
+            nonlocal have
+            s, n = table[bits(8) & 255]
+            have += 8 - n  # give back what the code did not use
+            return s
+        kinds, last = bytearray(), 0
+        while len(kinds) < self.hunks:
+            s = symbol()
+            if s == 7:
+                kinds += bytes([last]) * (3 + symbol())
+            elif s == 8:
+                kinds += bytes([last]) * (19 + (symbol() << 4) + symbol())
+            else:
+                kinds.append(s)
+                last = s
+        self.kinds, self.places = kinds, []
+        self.offset, self.same = int.from_bytes(first), 0
+
+    def place(self, i):
+        """(kind, offset, length) of hunk i; the map only tells them in order"""
+        while len(self.places) <= i:
+            kind, at, n = self.kinds[len(self.places)], self.offset, self.hunk
+            if kind <= 4:
+                n = self.bits(self.len_bits) if kind < 4 else n
+                self.bits(16)
+                self.offset += n
+            elif kind in (5, 9, 10):  # the same as an earlier hunk
+                self.same = self.bits(self.self_bits) if kind == 5 else self.same + (kind == 9)
+                kind, at = 5, self.same
+            else:
+                raise ValueError("CHD with a parent")
+            self.places.append((kind, at, n))
+        return self.places[i]
+
+    def block(self, i):
+        if i >= self.hunks:
+            return b""
+        if not any(self.codecs[0]):
+            kind, n = 4, self.hunk
+            at = int.from_bytes(read_at(self.f, self.map_at + 4 * i, 4)) * self.hunk
+        else:
+            kind, at, n = self.place(i)
+            if kind == 5:
+                kind, at, n = self.place(at) if at < i else (5, 0, 0)
+        if n > 2 * self.hunk or kind > 4:
+            raise ValueError("strange CHD")
+        data = read_at(self.f, at, n)
+        if kind == 4:
+            if self.frames:
+                data = b"".join(data[j * 2448:j * 2448 + 2352] for j in range(self.frames))
+            return data
+        codec = self.codecs[kind]
+        if codec[:2] == b"cd":  # one bit per sector whose checksums were left out, then the packed length
+            data = data[(self.frames + 7) // 8 + (2 if self.hunk < 65536 else 3):]
+        if codec in (b"zlib", b"cdzl"):
+            return zlib.decompressobj(-15).decompress(data, self.size)
+        if codec in (b"lzma", b"cdlz"):
+            import lzma
+            how = {"id": lzma.FILTER_LZMA1, "dict_size": 1 << 26, "lc": 3, "lp": 0, "pb": 2}
+            return lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[how]).decompress(data, self.size)
+        if codec in (b"zstd", b"cdzs"):
+            from compression import zstd
+            return zstd.ZstdDecompressor().decompress(data, self.size)
+        raise ValueError("unknown CHD codec")
+
+
+class Gz:
+    """A .gz can only be read from the start on, so not far"""
+
+    def __init__(self, f):
+        self.f = gzip.GzipFile(fileobj=f)
+
+    def seek(self, pos):
+        if pos > 256 << 20:
+            raise ValueError("too far into a .gz")
+        self.f.seek(pos)
+
+    def read(self, n):
+        return self.f.read(n)
+
+
+SLOW = {".chd": Chd, ".gz": Gz}  # not while listing
+
+
+@contextmanager
+def disc(path, slow=False):
+    """The file system of a disc image, whatever it is packed in"""
     ext = path.suffix.lower()
-    if ext in (".m3u", ".cue"):
-        files = cue_files(path)
-        if not files or not files[0].is_file() or files[0].suffix.lower() == ".m3u":
-            return None
-        return ps_serial(files[0])
-    if ext not in (".iso", ".img", ".bin", ".mdf"):
-        return None  # compressed: only the file name tells
+    for _ in range(2):  # a .m3u of .cue files
+        if ext in (".m3u", ".cue"):
+            path = (cue_files(path) or [Path("/nonexistent")])[0]
+            ext = path.suffix.lower()
+    if ext in (".ccd", ".mds"):
+        path = path.with_suffix(".img" if ext == ".ccd" else ".mdf")
+    if ext in (".ecm", ".m3u", ".cue", ".pbp") or ext in SLOW and not slow or not path.is_file():
+        raise ValueError("not readable")
     with open(path, "rb") as f:
-        cnf = Iso(f).read("SYSTEM.CNF", 65536)
-    m = re.search(rb"BOOT2?\s*=\s*cdrom0?:\\*(?:[^\\\r\n]*\\)*([A-Z]{4})[_-](\d{3})\.?(\d{2})", cnf or b"", re.I)
-    return f"{m[1].decode().upper()}-{m[2].decode()}{m[3].decode()}" if m else None
+        packed = Cso if ext in (".cso", ".zso") else SLOW.get(ext)
+        yield Iso(packed(f) if packed else f)
+
+
+UNREADABLE = (OSError, EOFError, ValueError, IndexError, struct.error, zlib.error, TypeError, ImportError)
+
+
+def ps_disc(path, slow=False):
+    """(serial such as SLUS-21267, region) of a PS1 or PS2 disc; None where unknown"""
+    with disc(path, slow) as iso:
+        cnf = iso.read("SYSTEM.CNF", 65536) or b""
+        licence = b" ".join(iso.sectors(4, 2048)[:128].split())
+    m = re.search(rb"BOOT2?\s*=\s*cdrom0?:\\*(?:[^\\\r\n]*\\)*([A-Z]{4})[_-](\d{3})\.?(\d{2})", cnf, re.I)
+    serial = f"{m[1].decode().upper()}-{m[2].decode()}{m[3].decode()}" if m else None
+    region = None
+    if licence.startswith(b"Licensed by Sony Computer Entertainment "):  # PS1; DuckStation asks it first, too
+        region = {b"Amer": "usa", b"Euro": "europe", b"Inc.": "japan"}.get(licence[40:44])
+    return serial, region or region_of(serial)
+
+
+REGIONS = {"usa": "USA", "europe": "Europe", "japan": "Japan"}
+SERIALS = {"usa": "SLUS SCUS", "europe": "SLES SCES SLED SCED",
+           # NTSC-J: also Korea, China and the rest of Asia
+           "japan": "SLPS SLPM SCPS SCPM SLAJ SCAJ SLKA SCKA SCCS SCZS PAPX PBPX PCPX SIPS TCPS"}
+REGION_WORDS = {"usa": "usa us u ntsc-u canada", "japan": "japan jp j ntsc-j asia korea china taiwan",
+                "europe": "europe eu e pal uk germany france spain italy australia russia netherlands scandinavia"}
+
+
+def region_of(serial):
+    return next((r for r, s in SERIALS.items() if serial and serial[:4] in s.split()), None)
+
+
+def region_in_name(path):
+    """'Game (USA) (En,Fr).chd' -> usa"""
+    for group in re.findall(r"[(\[]([^)\]]*)[)\]]", path.stem.lower()):
+        for word in re.split(r"[,/+ ]+", group):
+            for region, words in REGION_WORDS.items():
+                if word in words.split():
+                    return region
+    return None
 
 
 def pbp(path):
@@ -349,9 +610,15 @@ def inspect(system, path):
         elif path.suffix.lower() == ".pbp":
             info = pbp(path)
         else:
-            info = {"serial": ps_serial(path)}
-    except (OSError, ValueError, IndexError, struct.error, zlib.error, TypeError):
+            info = dict(zip(("serial", "region"), ps_disc(path)))
+    except UNREADABLE:
         pass
+    serial, region = info.get("serial") or "", info.get("region")
+    if system == "ps3":
+        region = {"U": "usa", "E": "europe", "J": "japan", "A": "japan"}.get(serial[2:3])
+    elif system in ("gc", "wii"):
+        region = {"E": "usa", "J": "japan", "K": "japan"}.get(serial[3:4], "europe" if serial else None)
+    region = region or region_of(serial) or region_in_name(path)
     if info.get("serial") and system in TITLES and not info.get("title"):
         t = title_of(system, info["serial"])
         disc = re.search(r" \(Disc \d\)$", from_file_name(path))
@@ -362,7 +629,7 @@ def inspect(system, path):
             info["icon"] = str(p)
     return {"title": clean(info.get("title") or "") or from_file_name(path),
             "serial": clean(info.get("serial") or ""), "icon": info.get("icon"),
-            "system": info.get("system") or system, "category": info.get("category")}
+            "system": info.get("system") or system, "category": info.get("category"), "region": region}
 
 
 def files_below(top, exts, depth=4):
@@ -444,7 +711,7 @@ def emulated():
             st = (ps3_folder(path) / "PARAM.SFO").stat() if path.is_dir() else path.stat()
         except (OSError, TypeError):
             continue
-        stamp = [st.st_mtime_ns, st.st_size, title_list(system)[1], 1]
+        stamp = [st.st_mtime_ns, st.st_size, title_list(system)[1], 2]
         e = old.get(k)
         if not (isinstance(e, dict) and e.get("stamp") == stamp and isinstance(e.get("info"), dict)
                 and (not e["info"].get("icon") or os.path.exists(e["info"]["icon"]))):
@@ -455,7 +722,7 @@ def emulated():
             continue
         name = clean(added.get(k, {}).get("name") or "")
         out.append({"id": f"{system}-{digest(path)}", "name": name or i["title"], "system": i["system"],
-                    "path": path, "icon": i["icon"], "serial": i["serial"]})
+                    "path": path, "icon": i["icon"], "serial": i["serial"], "region": i.get("region")})
     if new != old:
         try:
             write(cache_file, json.dumps(new))
@@ -540,38 +807,91 @@ def ps3_firmware(flash=None):
         return None
 
 
-def bios_kind(path):
-    """('ps1'|'ps2', version) if this is a dump of a console's BIOS"""
-    try:
-        size = path.stat().st_size
-        if size == 512 << 10:
-            data = path.read_bytes()
-            if b"Sony Computer Entertainment" in data and b"System ROM Version" in data:
-                m = re.search(rb"System ROM Version ([\d.]+ \d\d/\d\d/\d\d \w)", data)
-                return "ps1", m[1].decode() if m else "?"
-        elif 1 << 20 <= size <= 64 << 20 and size % 1024 == 0:
-            with open(path, "rb") as f:
-                data = f.read(4 << 20)
-            # The ROM directory: 16 byte entries, first RESET, then ROMDIR and ROMVER
-            i = data[:1 << 20].find(b"RESET\0\0\0\0\0")
-            if i >= 0 and b"ROMVER" in data[i:i + 4096]:
-                m = re.search(rb"\d{4}[A-Z][CDTZ]\d{8}", data)
-                return "ps2", m[0].decode() if m else "?"
-    except OSError:
-        pass
+def romver(data):
+    """0160AC20020207 from the ROM directory of a PS2 BIOS: version, region, kind, date"""
+    at = next((i for i in range(0, min(len(data), 1 << 19), 16) if data[i:i + 10] == b"RESET".ljust(10, b"\0")), None)
+    offset = 0
+    while at is not None and data[at:at + 1] not in (b"\0", b""):
+        size, = struct.unpack_from("<I", data, at + 12)
+        if data[at:at + 10] == b"ROMVER".ljust(10, b"\0"):
+            m = re.match(rb"\d{4}[A-Z]{2}\d{8}", data[offset:offset + 14])
+            return m and m[0].decode()
+        offset += size + 15 & ~15
+        at += 16
     return None
 
 
-def bios(system):
-    try:
-        files = sorted(p for p in BIOS.iterdir() if p.is_file())
-    except OSError:
-        return None
-    for p in files[:200]:
-        k = bios_kind(p)
-        if k and k[0] == system:
-            return p
+def bios_kind(data):
+    """(system, version, region, rank) if this is a dump of a console's BIOS; the best has the highest rank"""
+    if len(data) == 512 << 10:
+        m = re.search(rb"System ROM Version (\d)\.(\d) (\d\d/\d\d/\d\d) (\w)", data)
+        if m and b"Sony Computer Entertainment" in data:
+            version = m[1] + m[2]
+            # 3.0 is the one most games were tested with; 1.x has bugs. DuckStation ranks them so too.
+            rank = 1000 if version == b"30" else int(version) if version >= b"20" else 0
+            region = {b"A": "usa", b"E": "europe"}.get(m[4], "japan")
+            return "ps1", f"{m[1].decode()}.{m[2].decode()}", region, rank
+    elif 1 << 20 <= len(data) <= 8 << 20:
+        v = romver(data)
+        region = {"A": "usa", "E": "europe", "J": "japan", "H": "japan", "C": "japan"}.get(v[4]) if v else None
+        if region:
+            rank = int(v[:4]) + (10000 if v[5] == "C" else 0) - (5000 if v[4] in "HC" else 0)  # not development ones
+            return "ps2", f"{int(v[:2])}.{v[2:4]}", region, rank
     return None
+
+
+def bios_files(system):
+    """[(path, version, region)] of all BIOS files we have, the best first"""
+    out = []
+    try:
+        files = sorted(p for p in BIOS.iterdir() if p.is_file())[:300]
+    except OSError:
+        return []
+    for p in files:
+        try:
+            size = p.stat().st_size
+            if size == 512 << 10 if system == "ps1" else 1 << 20 <= size <= 8 << 20:
+                k = bios_kind(p.read_bytes())
+                if k and k[0] == system:
+                    out.append((-k[3], p, k[1], k[2]))
+        except OSError:
+            continue
+    return [b[1:] for b in sorted(out)]
+
+
+def bios_of(system, region):
+    return next((b for b in bios_files(system) if b[2] == region), None)
+
+
+GAMES_CONF = CONFIG / "zrn-xmb/games.conf"
+
+
+def bios_setting(system):
+    try:
+        m = re.search(rf"(?m)^\s*bios\.{system}\s*=\s*(\w+)", GAMES_CONF.read_text("utf-8", "replace"))
+        return m[1] if m and m[1] in REGIONS else "auto"
+    except OSError:
+        return "auto"
+
+
+def bios_command(system=None, choice=None):
+    if system is not None:
+        if system not in ("ps1", "ps2") or choice not in {"auto", *REGIONS}:
+            raise Problem("Say: bios ps1|ps2 auto|usa|europe|japan.")
+        GAMES_CONF.parent.mkdir(parents=True, exist_ok=True)
+        with open(GAMES_CONF.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                lines = GAMES_CONF.read_text("utf-8", "surrogateescape").splitlines()
+            except OSError:
+                lines = []
+            lines = [s for s in lines if not re.match(rf"\s*bios\.{system}\s*=", s)]
+            write(GAMES_CONF, "\n".join(lines + [f"bios.{system} = {choice}"]) + "\n")
+    for s in [system] if system else ["ps1", "ps2"]:
+        have = {b[2] for b in bios_files(s)}
+        choices = [{"id": "auto", "name": "Automatic", "available": True}]
+        choices += [{"id": r, "name": n, "available": r in have} for r, n in REGIONS.items()]
+        print(json.dumps({"system": s, "name": SYSTEMS[s][0], "setting": bios_setting(s), "choices": choices}))
 
 
 def why_not(system):
@@ -590,7 +910,7 @@ def why_not(system):
     elif system == "ps3" and not ps3_firmware():
         return ("The PS3 system software is missing. Download the update file PS3UPDAT.PUP from "
                 "playstation.com and choose it here.")
-    elif system in ("ps1", "ps2") and not bios(system):
+    elif system in ("ps1", "ps2") and not bios_files(system):
         return (f"The BIOS of a {name} console is missing. Copy it from your own console with a "
                 f"dumping tool and put the file into {shown(BIOS)}.")
     return None
@@ -665,13 +985,12 @@ def ps_pad(kind, column):
 
 
 def pcsx2_ini():
-    b = bios("ps2")
     return ini([
         ("UI", [("SettingsVersion", 1), ("SetupWizardIncomplete", "false"), ("StartFullscreen", "true"),
                 ("ConfirmShutdown", "false"), ("HideMouseCursor", "true"), ("InhibitScreensaver", "true")]),
         ("AutoUpdater", [("CheckAtStartup", "false")]),
         ("Folders", [("Bios", BIOS)]),
-        ("Filenames", [("BIOS", b.name if b else "")]),
+        ("Filenames", [("BIOS", "")]),
         ("GameList", [("RecursivePaths", GAMES / "PS2")]),
         ("EmuCore/GS", [("Renderer", 14), ("upscale_multiplier", 3 if tall_screen() else 2)]),
         ("InputSources", [("Keyboard", "true"), ("Mouse", "true"), ("SDL", "true"),
@@ -828,13 +1147,208 @@ def write_pads(path, data):
             state[str(path)] = hashlib.sha256(data.encode()).hexdigest()
 
 
+def read_ini(text):
+    """{(section, key): [values]}"""
+    out, section = {}, ""
+    for line in text.splitlines():
+        m = re.match(r"\s*\[(.*)\]\s*$", line)
+        if m:
+            section = m[1]
+        elif "=" in line and line.lstrip()[:1] not in ("#", ";"):
+            k, _, v = line.partition("=")
+            out.setdefault((section, k.strip()), []).append(v.strip())
+    return out
+
+
+def edit_ini(text, changes):
+    """Set {(section, key): [values]} in the text of an INI file; all else stays"""
+    out, section, ends, places = [], "", {"": 0}, {}
+    for line in text.splitlines():
+        m = re.match(r"\s*\[(.*)\]\s*$", line)
+        key = (section, line.partition("=")[0].strip())
+        if m:
+            section = m[1]
+        elif "=" in line and key in changes:
+            places.setdefault(key, len(out))
+            continue
+        out.append(line)
+        if line.strip():
+            ends[section] = len(out)
+    new = []
+    for i, ((section, key), values) in enumerate(changes.items()):
+        if section not in ends:
+            out += ["", f"[{section}]"]
+            ends[section] = len(out)
+        new.append((places.get((section, key), ends[section]), i, [f"{key} = {v}" for v in values]))
+    for at, _, lines in sorted(new, reverse=True):
+        out[at:at] = lines
+    return "\n".join(out) + "\n"
+
+
+class Settings:
+    """Where an emulator keeps its settings, and how they name the BIOS"""
+
+    def __init__(self, system):
+        if system == "ps2":
+            self.root, self.file = CONFIG / "PCSX2", "inis/PCSX2.ini"
+            self.folder = ("Folders", "Bios")
+            self.keys = {r: ("Filenames", "BIOS") for r in REGIONS}
+            self.dirs = ("snaps sstates memcards logs cheats patches covers gamesettings resources cache textures "
+                         "inputprofiles videos inis/debuggerlayouts inis/debuggersettings").split()
+        else:
+            self.root, self.file = xdg("XDG_CONFIG_HOME", ".local/share") / "duckstation", "settings.ini"
+            self.folder = ("BIOS", "SearchDirectory")
+            self.keys = {"usa": ("BIOS", "PathNTSCU"), "europe": ("BIOS", "PathPAL"), "japan": ("BIOS", "PathNTSCJ")}
+            self.dirs = ("cache cheats covers gameicons gamesettings inputprofiles memcards resources patches "
+                         "savestates screenshots shaders subchannels textures videos").split()
+        self.ini = self.root / self.file
+
+    def text(self):
+        return self.ini.read_text("utf-8", "surrogateescape")
+
+
+def name_bios(system):
+    """Write BIOS names into the emulator's settings where there is none, or one that is gone"""
+    s, changes = Settings(system), {}
+    try:
+        text = s.text()
+    except OSError:
+        return
+    now = read_ini(text)
+    if now.get(s.folder) != [str(BIOS)]:
+        return  # the user has a folder of their own
+    for region, key in s.keys.items():
+        name = (now.get(key) or [""])[0]
+        b = bios_of(system, region)
+        if b and key not in changes and not (name and (BIOS / name).is_file()):
+            changes[key] = [b[0].name]
+    if changes:
+        write(s.ini, edit_ini(text, changes))
+
+
+class PrivateSettings:
+    """The emulator's settings folder for one start, with another BIOS chosen.
+    It consists of links to the real one; only the settings file is a copy, and
+    what the user changes in it while playing is taken over at the end. So the
+    user's own choice stays, and two starts do not disturb each other."""
+
+    def __init__(self, system, name):
+        s = Settings(system)
+        CACHE.mkdir(parents=True, exist_ok=True)
+        with self.alone():
+            self.base = Path(tempfile.mkdtemp(dir=CACHE, prefix="start-"))
+            self.lock = open(self.base / "lock", "w")
+            fcntl.flock(self.lock, fcntl.LOCK_EX)
+            root = self.base / s.root.name
+            for d in s.dirs:
+                (s.root / d).mkdir(parents=True, exist_ok=True)
+            for folder in {s.root, s.ini.parent}:
+                mine = root / folder.relative_to(s.root)
+                if mine.is_symlink():
+                    mine.unlink()
+                mine.mkdir(parents=True, exist_ok=True)
+                for e in folder.iterdir():
+                    if e != s.ini and not os.path.lexists(mine / e.name):
+                        (mine / e.name).symlink_to(e)
+            text = edit_ini(s.text(), {s.folder: [BIOS], **{k: [name] for k in s.keys.values()}})
+            write(root / s.file, text)
+            write(self.base / "before.ini", text)
+            write(self.base / "system", system)
+            if system == "ps1":  # the rest of the folder that XDG_CONFIG_HOME names
+                for e in CONFIG.iterdir() if CONFIG.is_dir() else []:
+                    if not os.path.lexists(self.base / e.name):
+                        (self.base / e.name).symlink_to(e)
+        self.args = ["-datapath", str(self.base)] if system == "ps2" else []
+        self.env = {"XDG_CONFIG_HOME": str(self.base)} if system == "ps1" else {}
+
+    @staticmethod
+    @contextmanager
+    def alone():
+        with open(CACHE / "settings.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    @staticmethod
+    def take_back(base):
+        """Bring what changed into the real settings"""
+        s = Settings((base / "system").read_text())
+        root = base / s.root.name
+        before = read_ini((base / "before.ini").read_text("utf-8", "surrogateescape"))
+        after = read_ini((root / s.file).read_text("utf-8", "surrogateescape"))
+        # Folders are told relative to the private one, so they stay as they are.
+        changes = {k: after.get(k, []) for k in {**before, **after}
+                   if before.get(k) != after.get(k) and k[0] != "Folders" and k != s.folder
+                   and k != ("MemoryCards", "Directory")}
+        if after and changes:
+            write(s.ini, edit_ini(s.text(), changes))
+        for folder in {root, (root / s.file).parent}:  # new files, and links that were replaced by files
+            for e in folder.iterdir():
+                real = s.root / e.relative_to(root)
+                if not e.is_symlink() and e != root / s.file and (e.is_file() or not real.exists()):
+                    shutil.move(e, real)
+
+    def finish(self):
+        with self.alone():
+            for base in [self.base, *CACHE.glob("start-*")]:  # others: left by a crash
+                try:
+                    with open(base / "lock") as lock:
+                        if base != self.base:
+                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        self.take_back(base)
+                except BlockingIOError:
+                    continue  # still in use
+                except (OSError, KeyError):
+                    pass
+                shutil.rmtree(base, ignore_errors=True)
+
+
+def choose_bios(game):
+    """(private settings or None, what to tell the log) so that a PS1 or PS2 game gets the BIOS of its region"""
+    system, region = game["system"], game["region"]
+    setting = bios_setting(system)
+    if setting == "auto" and (system == "ps1" or not region):  # packed images: only now, it can take seconds
+        try:
+            region = ps_disc(game["path"], slow=True)[1]  # not the file name: DuckStation does not go by it
+        except UNREADABLE:
+            pass
+    want = region if setting == "auto" else setting
+    have = bios_files(system)
+    if not want and system == "ps1":
+        return None, "The disc does not tell its region to us; DuckStation chooses the BIOS"
+    if not want:
+        want = next(r for r in REGIONS if any(b[2] == r for b in have))
+        why = f"The disc does not tell its region; BIOS of {REGIONS[want]}"
+    elif setting != "auto":
+        why = f"BIOS of {REGIONS[want]}, as set"
+    else:
+        why = f"Disc from {REGIONS[want]}, BIOS of {REGIONS[want]}"
+    b = next((b for b in have if b[2] == want), None)
+    if not b:
+        b = next(b for r in REGIONS for b in have if b[2] == r)
+        why = f"There is no BIOS of {REGIONS[want]}; using the one of {REGIONS[b[2]]}"
+    why += f": {b[0].name}, version {b[1]}"
+    s = Settings(system)
+    now = read_ini(s.text())
+    if now.get(s.folder) == [str(BIOS)]:
+        names = {now.get(k) and now[k][0] for r, k in s.keys.items()
+                 if system == "ps2" or setting != "auto" or r == region}
+        mine = names and next(iter(names))
+        # The user may have named one in the emulator: of the right region, it is as good as ours.
+        if len(names) == 1 and (mine == b[0].name or setting == "auto" and
+                                any(x[0].name == mine and x[2] == want for x in have)):
+            return None, why.replace(b[0].name + ", version " + b[1], mine)
+    return PrivateSettings(system, b[0].name), why
+
+
 def configure(system, profile="gamepad"):
     for d in [s[1] for s in SYSTEMS.values()] + ["BIOS"]:
         (GAMES / d).mkdir(parents=True, exist_ok=True)
     if system == "ps2":
         write_once(CONFIG / "PCSX2/inis/PCSX2.ini", pcsx2_ini())
+        name_bios("ps2")
     elif system == "ps1":
         write_once(xdg("XDG_CONFIG_HOME", ".local/share") / "duckstation/settings.ini", duckstation_ini())
+        name_bios("ps1")
     elif system == "ps3":
         root = CONFIG / "rpcs3"
         write_once(root / "config.yml", rpcs3_yml())
@@ -975,7 +1489,7 @@ class Log:
 
     def __init__(self, system, title):
         self.app, self.title, self.more = APPS[system], title, detailed()
-        self.args, self.env, self.files, self.own = [], {}, [], None
+        self.args, self.env, self.files, self.own, self.notes = [], {}, [], None, []
         # Lines per second, and at once. journald itself drops everything of the
         # whole session from 333 a second on.
         self.rate, self.burst = (200, 1000) if self.more else (20, 200)
@@ -1036,7 +1550,8 @@ class Log:
         return out
 
     def pump(self):
-        self.say(5, self.title.encode("utf-8", "replace"))
+        for text in [self.title] + self.notes:
+            self.say(5, text.encode("utf-8", "replace"))
         self.thread = threading.Thread(target=self.carry, daemon=True)
         self.thread.start()
 
@@ -1146,7 +1661,7 @@ class Stop(BaseException):
     pass
 
 
-def guard(parent, cmd, cwd, env, out, pidfile, windows_game, limit, log):
+def guard(parent, cmd, cwd, env, out, pidfile, windows_game, limit, log, after):
     """The guard process: starts cmd and outlives it. Whatever cmd starts stays
     below the guard, also when it detaches itself (subreaper), and ends with it."""
     libc = ctypes.CDLL(None)
@@ -1193,6 +1708,8 @@ def guard(parent, cmd, cwd, env, out, pidfile, windows_game, limit, log):
         except Stop:
             pass
         end_all(windows_game)
+        if after:
+            after()
         code = code if code >= 0 else 128 - code
         if log and hasattr(log, "thread"):
             log.finish(code)
@@ -1202,7 +1719,7 @@ def guard(parent, cmd, cwd, env, out, pidfile, windows_game, limit, log):
             pidfile.unlink(missing_ok=True)
 
 
-def guarded(cmd, cwd=None, env=None, out=None, pidfile=None, windows_game=None, limit=0, log=None):
+def guarded(cmd, cwd=None, env=None, out=None, pidfile=None, windows_game=None, limit=0, log=None, after=None):
     """Run cmd until it ends or we are told to; nothing of it is left behind."""
     sys.stdout.flush()
     me = os.getpid()
@@ -1211,7 +1728,7 @@ def guarded(cmd, cwd=None, env=None, out=None, pidfile=None, windows_game=None, 
     if pid == 0:
         code = 1
         try:
-            code = guard(me, cmd, cwd, env, out, pidfile, windows_game, limit, log)
+            code = guard(me, cmd, cwd, env, out, pidfile, windows_game, limit, log, after)
         except OSError as e:
             tell("An error occurred. " + clean(e))
             sys.stdout.flush()
@@ -1235,14 +1752,20 @@ def run(gid):
         raise Problem("This game is already running.")
     configure(game["system"], game["profile"])
     log = Log(game["system"], game["name"])
-    cmd = command(game, log.args)
+    private = None
+    if game["system"] in ("ps1", "ps2"):
+        private, note = choose_bios(game)
+        log.notes.append(note)
+        log.env.update(private.env if private else {})
+    cmd = command(game, log.args + (private.args if private else []))
     if game["system"] != "windows" and shutil.which("gamemoderun"):  # zrn-proton does this itself
         cmd.insert(0, "gamemoderun")
     if game["profile"] != "none" and shutil.which("zrn-padmap"):
         cmd = ["zrn-padmap", "run", "--system", game["system"], game["profile"], "--"] + cmd
     RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
     return guarded(cmd, cwd=game["path"].parent, pidfile=RUN / f"{gid}.pid",
-                   windows_game=game["path"] if game["system"] == "windows" else None, log=log)
+                   windows_game=game["path"] if game["system"] == "windows" else None, log=log,
+                   after=private.finish if private else None)
 
 
 def kill(gid):
@@ -1285,14 +1808,13 @@ def kind_of(path):
     try:
         if ext in GC_EXT and nintendo(path):
             return nintendo(path)["system"]
-        if ext in (".iso", ".img", ".bin", ".cue", ".mdf"):
-            with open(cue_files(path)[0] if ext == ".cue" else path, "rb") as f:
-                iso = Iso(f)
+        if ext in PS1_EXT | PS2_EXT:
+            with disc(path, slow=True) as iso:
                 if iso.read("PS3_GAME/PARAM.SFO"):
                     return "ps3"
                 cnf = (iso.read("SYSTEM.CNF", 65536) or b"").upper()
                 return "ps2" if b"BOOT2" in cnf else "ps1" if b"BOOT" in cnf else None
-    except (OSError, ValueError, IndexError, struct.error, zlib.error):
+    except UNREADABLE:
         pass
     return {".cso": "ps2", ".zso": "ps2", ".m3u": "ps1", ".pbp": "ps1"}.get(ext)
 
@@ -1390,25 +1912,74 @@ def setup_ps3(file):
     print(json.dumps({"ok": True, "firmware": ps3_firmware()}))
 
 
-def setup_bios(system, file):
-    k = bios_kind(file)
-    if not k:
+COMPANIONS = {".nvm": 1 << 20, ".mec": 4096, ".rom1": 4 << 20, ".rom2": 4 << 20, ".erom": 8 << 20}
+
+
+def pack(path):
+    """(folder and name, contents) of each small file in a .zip, a folder, or the one file"""
+    limit, total = 8 << 20, 256 << 20
+    if path.is_file() and zipfile.is_zipfile(path):
+        try:
+            with zipfile.ZipFile(path) as z:
+                for i in z.infolist()[:1000]:
+                    if i.is_dir() or i.file_size > limit or i.flag_bits & 1:
+                        continue
+                    with z.open(i) as f:  # the size it says may be a lie
+                        data = f.read(limit + 1)
+                    total -= len(data)
+                    if total < 0:
+                        raise Problem("This archive is too large for a BIOS pack.")
+                    if len(data) <= limit:
+                        yield i.filename.replace("\\", "/"), data
+        except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError):
+            raise Problem("This archive is damaged.") from None
+        return
+    files = [path] if path.is_file() else [p for p in sorted(path.rglob("*"))[:1000] if p.is_file()]
+    for p in files:
+        if p.stat().st_size <= limit and total > 0:
+            total -= p.stat().st_size
+            yield str(p), p.read_bytes()
+
+
+def setup_bios(system, source):
+    """Take over all BIOS files of a file, folder or .zip. Only names of our own
+    making are written, so a hostile archive cannot reach other places."""
+    files = dict(pack(source))
+    found = {n: k for n, k in ((n, bios_kind(d)) for n, d in files.items()) if k}
+    if not found:
         raise Problem("This is not a BIOS file of a PlayStation or PlayStation 2.")
-    if k[0] != system:
-        raise Problem(f"This is the BIOS of a {SYSTEMS[k[0]][0]}.")
-    target = BIOS / (re.sub(r"[^A-Za-z0-9._-]", "_", file.name).lstrip(".") or "bios.bin")
-    data = file.read_bytes()
-    if target.exists() and target.read_bytes() != data:
-        target = target.with_name(f"{target.stem}-{hashlib.sha256(data).hexdigest()[:6]}{target.suffix}")
-    if not target.exists():
-        write(target, data)
-    if system == "ps2":  # settings written before there was a BIOS do not name one
-        cfg = CONFIG / "PCSX2/inis/PCSX2.ini"
-        text = cfg.read_text("utf-8", "surrogateescape")
-        fixed = re.sub(r"(?m)^BIOS[ \t]*=[ \t]*$", lambda _: f"BIOS = {target.name}", text, count=1)
-        if fixed != text:
-            write(cfg, fixed)
-    print(json.dumps({"ok": True, "bios": target.name, "version": k[1]}))
+    if not any(k[0] == system for k in found.values()):
+        raise Problem(f"This is the BIOS of a {SYSTEMS[next(iter(found.values()))[0]][0]}.")
+    BIOS.mkdir(parents=True, exist_ok=True)
+    have = {}
+    for p in BIOS.iterdir():
+        if p.is_file() and p.stat().st_size <= 8 << 20:
+            have[hashlib.sha256(p.read_bytes()).digest()] = p
+    imported, used = [], set(found)
+    for name, (kind, version, region, _) in found.items():
+        data, stem = files[name], name.rpartition(".")[0] or name
+        target = have.get(hashlib.sha256(data).digest())
+        if not target:
+            base = re.sub(r"[^A-Za-z0-9._-]", "_", stem.rpartition("/")[2]).strip(".")[:80] or "bios"
+            target = BIOS / f"{base}.bin"
+            if any(p.stem.lower() == base.lower() for p in BIOS.iterdir()):
+                target = BIOS / f"{base}-{hashlib.sha256(data).hexdigest()[:6]}.bin"
+            write(target, data)
+        for other, part in files.items():  # NVM, MEC, ROM1 ... with the same name
+            s, dot, ext = other.rpartition(".")
+            ext = dot + ext.lower()
+            # Some dumps hold ROM1 again as ROM2, which only Chinese consoles have.
+            again = ext == ".rom2" and any(s + e in files and files[s + e] == part for e in (".rom1", ".ROM1"))
+            if s == stem and len(part) <= COMPANIONS.get(ext, 0) and not again:
+                used.add(other)
+                # PCSX2 only finds them in small letters. One that is there may hold the user's console settings.
+                if not target.with_suffix(ext).exists():
+                    write(target.with_suffix(ext), part)
+        imported.append({"file": target.name, "system": kind, "region": region, "version": version})
+    configure(system)
+    first = next(i for i in imported if i["system"] == system)
+    print(json.dumps({"ok": True, "bios": first["file"], "version": first["version"], "imported": imported,
+                      "left_out": sorted(clean(n.rpartition("/")[2]) for n in set(files) - used)}))
 
 
 def setup(system, file=None):
@@ -1418,7 +1989,7 @@ def setup(system, file=None):
         print(json.dumps({"ok": not why, "why": why}))
         return
     file = norm(file)
-    if not file.is_file():
+    if not (file.is_file() or system in ("ps1", "ps2") and file.is_dir()):
         raise Problem("This file does not exist.")
     if system == "ps3":
         setup_ps3(file)
@@ -1436,6 +2007,7 @@ def list_games():
         s = g["system"]
         print(json.dumps({"id": g["id"], "name": g["name"], "system": s, "path": shown(g["path"]),
                           "icon": shown(g["icon"]) if g["icon"] else None, "profile": g["profile"],
+                          "region": g.get("region"),
                           "ready": why[s] is None, "why": why[s]}))
 
 
@@ -1449,11 +2021,13 @@ def list_systems():
 def main(a):
     commands = {"list": (list_games, 0, 0), "systems": (list_systems, 0, 0), "run": (run, 1, 1),
                 "kill": (kill, 1, 1), "add": (add, 1, 2), "remove": (remove, 1, 1),
-                "open": (open_system, 1, 1), "setup": (setup, 1, 2)}
+                "open": (open_system, 1, 1), "setup": (setup, 1, 2), "bios": (bios_command, 0, 2)}
     do, least, most = commands.get(a[0] if a else "", (None, 0, 0))
     if not do or not least <= len(a) - 1 <= most:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    if a[0] == "bios" and len(a) == 2:
+        raise Problem("Say: bios ps1|ps2 auto|usa|europe|japan.")
     if a[0] in ("open", "setup") and a[1] not in SYSTEMS:
         raise Problem("No such system.")
     return do(*a[1:]) or 0

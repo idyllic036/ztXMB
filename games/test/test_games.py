@@ -7,7 +7,7 @@ Everything happens in a temporary home. The pretend emulators are scripts that
 write down how they were started. No real game, emulator or keyboard is used;
 with ZRN_PADMAP only its "match" command runs.
 """
-import json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, unittest, zlib
+import binascii, gzip, io, json, lzma, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile, zlib
 from pathlib import Path
 
 TOOL = Path(sys.argv[1]).resolve()
@@ -82,12 +82,110 @@ l = importlib.machinery.SourceFileLoader("g", sys.argv[1])
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("g", l)); l.exec_module(m)
 print(json.dumps(m.FIRMWARE))""", str(TOOL)]))
 
+def deflate(d):
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return c.compress(d) + c.flush()
+
+
+def cso(img, magic=b"CISO"):
+    blocks = [img[i:i + 2048] for i in range(0, len(img), 2048)]
+    out, index = b"", []
+    at = 24 + 4 * (len(blocks) + 1)
+    for i, b in enumerate(blocks):
+        if magic == b"ZISO":  # LZ4: only literals, or zeros as a match with itself
+            n = len(b) - 5
+            p = b"\x1f\0\1\0" + b"\xff" * ((n - 20) // 255) + bytes([(n - 20) % 255]) + b"\x50" + b[-5:] \
+                if not any(b) else b"\xf0" + b"\xff" * ((len(b) - 15) // 255) + bytes([(len(b) - 15) % 255]) + b
+            plain = 0
+        else:
+            p = b if i % 3 == 0 else deflate(b)
+            plain = (i % 3 == 0) << 31
+        index.append(at + len(out) | plain)
+        out += p
+    index.append(at + len(out))
+    return struct.pack("<4sIQIBBH", magic, 24, len(img), 2048, 1, 0, 0) + struct.pack(f"<{len(index)}I", *index) + out
+
+
+def chd(img, cd=False):
+    """A .chd as chdman makes it, with a simpler Huffman table: all codes have 4 bits"""
+    how = [{"id": lzma.FILTER_LZMA1, "dict_size": 1 << 16, "lc": 3, "lp": 0, "pb": 2}]
+    if cd:
+        img = b"".join(img[i:i + 2352] + bytes(96) for i in range(0, len(img), 2352))
+    size, unit = (19584, 2448) if cd else (4096, 2048)
+    hunks = [img[i:i + size].ljust(size, b"\0") for i in range(0, len(img), size)]
+    bits, out, seen, kinds = "", b"", {}, []
+    sizes, full = "", b""  # full: the unpacked map, only for its checksum
+    for i, h in enumerate(hunks):
+        if h in seen:
+            kinds.append(5)
+            sizes += f"{seen[h]:020b}"
+            full += bytes([5]) + size.to_bytes(3) + seen[h].to_bytes(6) + bytes(2)
+            continue
+        seen[h] = i
+        kind = [1, 0, 4][i % 3]
+        if kind == 4:
+            p = h
+        else:
+            data = b"".join(h[j:j + 2352] for j in range(0, size, 2448)) if cd else h
+            p = deflate(data) if kind == 0 else lzma.compress(data, lzma.FORMAT_RAW, filters=how)
+            if cd:
+                p = b"\0" + struct.pack(">H", len(p)) + p + deflate(bytes(96 * 8))
+            sizes += f"{len(p):020b}"
+        crc = binascii.crc_hqx(h, 0xffff)
+        sizes += f"{crc:016b}"
+        full += struct.pack(">B", kind) + len(p).to_bytes(3) + (124 + len(out)).to_bytes(6) + struct.pack(">H", crc)
+        kinds.append(kind)
+        out += p
+    codes, i = "", 0
+    while i < len(kinds):  # runs, as chdman packs them
+        n = 1
+        while i + n < len(kinds) and kinds[i + n] == kinds[i] and n < 200:
+            n += 1
+        codes += f"{kinds[i]:04b}"
+        n -= 1
+        i += 1
+        if n >= 19:
+            codes += f"{8:04b}{n - 19 >> 4:04b}{n - 19 & 15:04b}"
+            i += n
+        elif 3 <= n <= 18:
+            codes += f"{7:04b}{n - 3:04b}"
+            i += n
+    bits = f"{4:04b}" * 16 + codes + sizes
+    m = int(bits.ljust(-(-len(bits) // 8) * 8, "0"), 2).to_bytes(-(-len(bits) // 8))
+    m = struct.pack(">I", len(m)) + (124).to_bytes(6) + struct.pack(">H", binascii.crc_hqx(full, 0xffff)) + bytes([20, 20, 20, 0]) + m
+    tags = (b"cdzl", b"cdlz") if cd else (b"zlib", b"lzma")
+    return struct.pack(">8sII4s4s4s4sQQQII", b"MComprHD", 124, 5, *tags, bytes(4), bytes(4), len(img),
+                       124 + len(out), 0, size, unit).ljust(124, b"\0") + out + m
+
+
+def ps1_bios(letter="A", version="3.0"):
+    d = f"Sony Computer Entertainment Inc.\0System ROM Version {version} 12/16/97 {letter}\0".encode()
+    return d.ljust(512 << 10, b"\0")
+
+
+def ps2_bios(ver="0230AC20080220"):
+    entry = lambda n, size: n.ljust(10, b"\0") + struct.pack("<HI", 0, size)
+    d = b"\0" * 0x2700 + entry(b"RESET", 0x2700) + entry(b"ROMDIR", 80) + entry(b"EXTINFO", 20) + \
+        entry(b"ROMVER", 15) + bytes(16)
+    d += bytes(32)  # EXTINFO, padded
+    d += ver.encode() + b"\n\0"
+    return (d + b"9999ZC19990101").ljust(4 << 20, b"\0")  # something else that looks like a version
+
+
 FAKE = r"""#!/usr/bin/python3 -I
 import json, os, signal, sys, time
 me = os.path.basename(os.path.dirname(sys.argv[0])) if sys.argv[0].endswith("AppRun") else os.path.basename(sys.argv[0])
 log = open(os.environ["FAKE_LOG"], "a")
 def say(**k): log.write(json.dumps(dict(k, emu=me)) + "\n"); log.flush()
-say(argv=sys.argv[1:], cwd=os.getcwd(), path_env=os.environ.get("ZRN_GAMES_DIR"))
+def bios():
+    a, h, c = sys.argv, os.environ["HOME"], os.path.join(os.environ["HOME"], ".config")
+    f = {"pcsx2": (a[a.index("-datapath") + 1] if "-datapath" in a else c) + "/PCSX2/inis/PCSX2.ini",
+         "duckstation": os.environ.get("XDG_CONFIG_HOME", h + "/.local/share") + "/duckstation/settings.ini"}
+    global ini
+    ini = f.get(me)
+    keys = ("BIOS =", "PathNTSCU =", "PathPAL =", "PathNTSCJ =")
+    return [l.split(" = ")[1] for k in keys for l in open(ini).read().split("\n") if l.startswith(k)] if ini and os.path.exists(ini) else None
+say(bios=bios(), argv=sys.argv[1:], cwd=os.getcwd(), path_env=os.environ.get("ZRN_GAMES_DIR"))
 if "--installfw" in sys.argv:  # like RPCS3 0.0.44: unpacks, logs, aborts
     d = os.environ["XDG_CONFIG_HOME"] + "/rpcs3/dev_flash/"
     pup = open(sys.argv[-1], "rb").read()
@@ -198,12 +296,7 @@ if a[0] == "run":
         return self.put(base + "USRDIR/EBOOT.BIN", b"SCE\0").parents[2]
 
     def bios(self, system):
-        if system == "ps1":
-            d = b"Sony Computer Entertainment Inc.\0System ROM Version 4.1 12/16/97 A\0"
-            return d.ljust(512 << 10, b"\0")
-        d = b"\0" * 0x2700 + b"RESET\0\0\0\0\0" + b"\0" * 6 + b"ROMDIR\0\0\0\0" + b"\0" * 6 + b"ROMVER\0\0\0\0" + \
-            b"\0" * 6 + b"0230EC20080220\n"
-        return d.ljust(4 << 20, b"\0")
+        return ps1_bios() if system == "ps1" else ps2_bios()
 
     # ---- finding ----
 
@@ -256,7 +349,7 @@ if a[0] == "run":
                 "Pbp Game": "ps1", "Need for Speed Most Wanted": "gc", "Super Test": "gc", "Wii Test": "wii",
                 "Ciso Test": "wii", "Gcz Test": "gc", "NFS Most Wanted": "windows"}
         self.assertEqual({k: v["system"] for k, v in g.items()}, want)
-        self.assertEqual(set(g["Iso Game"]), {"id", "name", "system", "path", "icon", "profile", "ready", "why"})
+        self.assertEqual(set(g["Iso Game"]), {"id", "name", "system", "path", "icon", "profile", "ready", "why", "region"})
         self.assertEqual(Path(g["NEED FOR SPEED™: Most Wanted"]["icon"]).name, "ICON0.PNG")
         for n in ("Iso Game", "Pbp Game"):
             self.assertEqual(Path(g[n]["icon"]).read_bytes()[:8], PNG[:8])
@@ -369,6 +462,148 @@ if a[0] == "run":
         (self.home / ".local/share/zrn-xmb/emu-games.json").write_text('{"added": 5, "hidden": [1, {}]}')
         self.list()
         self.call("add", p)
+
+    # ---- BIOS and regions ----
+
+    def ps2_disc(self, serial):
+        return iso({"SYSTEM.CNF": f"BOOT2 = cdrom0:\\{serial};1\r\n".encode(), "X.BIN": bytes(range(256)) * 40})
+
+    def many(self):
+        """All regions; the worse one of a region comes first in the alphabet"""
+        self.emulators()
+        for name, data in {"a1.bin": ps1_bios("A", "2.2"), "b1.bin": ps1_bios("A"), "e1.bin": ps1_bios("E", "4.1"),
+                           "j1.bin": ps1_bios("I"), "a2.bin": ps2_bios("0160AC20020207"),
+                           "b2.bin": ps2_bios("0200AC20040614"), "c2.bin": ps2_bios("0220AD20060905"),
+                           "e2.bin": ps2_bios("0160EC20011004"), "j2.bin": ps2_bios("0100JC20000117")}.items():
+            self.put("BIOS/" + name, data)
+
+    def used(self, gid, emu, **env):
+        self.call("run", gid, **env)
+        return next(r["bios"] for r in reversed(self.logged(emu)) if "bios" in r)
+
+    def test_region_of_every_kind_of_image(self):
+        self.many()
+        usa, eur, jap = map(self.ps2_disc, ("SLUS_212.67", "SCES_535.57", "SLPM_660.01"))
+        raw = lambda s: iso({"SYSTEM.CNF": f"BOOT = cdrom:\\{s};1\r\n".encode()}, raw=True)
+        bare = bytearray(iso({"PSX.EXE": b"x"}, raw=True))  # no SYSTEM.CNF, only the licence text
+        bare[4 * 2352 + 24:4 * 2352 + 24 + 71] = b"          Licensed  by          Sony Computer Entertainment Euro pe   ".ljust(71)
+        files = {"PS2/a.iso": (usa, "usa"), "PS2/b.cso": (cso(eur), "europe"), "PS2/c.zso": (cso(jap, b"ZISO"), "japan"),
+                 "PS2/d (USA, Canada) (En,Fr).chd": (b"broken", "usa"), "PS2/e (Germany).gz": (b"broken", "europe"),
+                 "PS2/f.chd": (chd(eur), None), "PS2/g.gz": (gzip.compress(jap), None), "PS2/h.iso": (b"", None),
+                 "PS1/i.bin": (raw("SLES_000.01"), "europe"), "PS1/k.bin": (bytes(bare), "europe"),
+                 "PS1/l.chd": (chd(raw("SCPS_100.01"), cd=True), None), "PS1/m.pbp": (self.pbp(), "usa"),
+                 "GameCube/n.iso": (nintendo(b"GOWP69", b"n", False), "europe"),
+                 "Wii/o.iso": (nintendo(b"RSBJ01", b"o", True), "japan")}
+        for name, (data, _) in files.items():
+            self.put(name, data)
+        self.put("PS1/p.cue", b'FILE "p1.bin" BINARY\n')
+        self.put("PS1/p1.bin", raw("SLUS_000.02"))
+        self.put("PS1/q.m3u", b"p.cue\n")
+        self.ps3(title="r")
+        g = {Path(v["path"]).name: v for v in self.list().values()}
+        want = {Path(n).name: r for n, (_, r) in files.items()} | {"q.m3u": "usa", "Weird Folder": "usa"}
+        self.assertEqual({n: v["region"] for n, v in g.items()}, want)
+        # a packed image is only read at the start
+        for n, b in {"a.iso": "b2", "b.cso": "e2", "c.zso": "j2", "f.chd": "e2", "g.gz": "j2", "h.iso": "b2",
+                     "e (Germany).gz": "e2"}.items():
+            self.assertEqual(self.used(g[n]["id"], "pcsx2"), [b + ".bin"], n)
+        # DuckStation has a setting for each region and picks by itself
+        self.assertEqual(self.used(g["l.chd"]["id"], "duckstation"), ["b1.bin", "e1.bin", "j1.bin"])
+        self.assertEqual(list((self.home / ".cache/zrn-xmb").glob("start-*")), [])
+
+    def test_bios_choice(self):
+        self.many()
+        got = self.journal()
+        ini = self.home / ".config/PCSX2/inis/PCSX2.ini"
+        self.put("PS2/u.iso", self.ps2_disc("SLUS_212.67"))
+        self.put("PS2/e.iso", self.ps2_disc("SLES_535.57"))
+        self.put("PS1/j.iso", iso({"SYSTEM.CNF": b"BOOT = cdrom:\\SLPS_000.01;1"}))
+        g = {Path(v["path"]).name: v["id"] for v in self.list().values()}
+        rows = {r["system"]: r for r in map(json.loads, self.call("bios").splitlines())}
+        self.assertEqual(rows["ps2"]["setting"], "auto")
+        self.assertEqual([(c["id"], c["available"]) for c in rows["ps1"]["choices"]],
+                         [("auto", True), ("usa", True), ("europe", True), ("japan", True)])
+        r = self.used(g["u.iso"], "pcsx2")
+        self.assertEqual(r, ["b2.bin"])
+        self.assertNotIn("-datapath", self.logged("pcsx2")[-1]["argv"])
+        # what is changed during a European game is kept, but not its BIOS
+        change = r"""
+t = open(ini).read().replace("HideMouseCursor = true", "HideMouseCursor = false").replace("[UI]", "[UI]\nNew = 1")
+os.unlink(ini); open(ini, "w").write(t + "[Extra]\nk = 1\nk = 2\n")
+d = os.path.dirname(os.path.dirname(ini))
+open(d + "/memcards/Mcd001.ps2", "w").write("save"); open(d + "/new.txt", "w").write("new"); open(d + "/inis/secrets.ini", "w").write("s")
+"""
+        self.assertEqual(self.used(g["e.iso"], "pcsx2", FAKE_EXEC=change), ["e2.bin"])
+        text = ini.read_text()
+        for part in ("BIOS = b2.bin\n", "HideMouseCursor = false\n", "New = 1\n", "[Extra]\nk = 1\nk = 2\n"):
+            self.assertIn(part, text)
+        self.assertEqual(text.count("Cross = "), 3)
+        self.assertEqual((ini.parents[1] / "memcards/Mcd001.ps2").read_text(), "save")
+        self.assertEqual((ini.parents[1] / "new.txt").read_text(), "new")
+        self.assertEqual((ini.parent / "secrets.ini").read_text(), "s")
+        self.assertEqual(list((self.home / ".cache/zrn-xmb").glob("start-*")), [])
+        self.assertIn((5, "Disc from Europe, BIOS of Europe: e2.bin, version 1.60"), self.ended(got, "zrn-app-pcsx2"))
+        # two at once, and a killed one whose changes are found later
+        env = dict(self.env, FAKE_STAY="1", FAKE_EXEC='open(ini, "a").write("[Late]\\nz = 1\\n")')
+        p = subprocess.Popen([str(TOOL), "run", g["e.iso"]], env=env)
+        while not any("ready" in r for r in self.logged("pcsx2")):
+            time.sleep(0.05)
+        self.assertEqual(self.used(g["u.iso"], "pcsx2"), ["b2.bin"])
+        self.assertEqual(len(list((self.home / ".cache/zrn-xmb").glob("start-*"))), 1)
+        for pid in self.tree():
+            os.kill(pid, signal.SIGKILL)
+        p.wait()
+        # the setting; also for a system whose emulator would choose by itself
+        self.assertEqual(json.loads(self.call("bios", "ps2", "japan"))["setting"], "japan")
+        self.call("bios", "ps1", "europe")
+        self.assertEqual(self.used(g["u.iso"], "pcsx2"), ["j2.bin"])
+        self.assertIn("[Late]\nz = 1\n", ini.read_text())
+        self.assertEqual(self.used(g["j.iso"], "duckstation"), ["e1.bin"] * 3)
+        self.call("bios", "ps2", "auto")
+        (self.games / "BIOS/e2.bin").unlink()
+        self.assertEqual(self.used(g["e.iso"], "pcsx2"), ["b2.bin"])
+        time.sleep(0.2)
+        self.assertTrue(any("There is no BIOS of Europe; using the one of USA" in t for _, t in got["zrn-app-pcsx2"]))
+        # one the user named in the emulator stays, if it fits
+        ini.write_text(ini.read_text().replace("BIOS = b2.bin", "BIOS = a2.bin"))
+        self.assertEqual(self.used(g["u.iso"], "pcsx2"), ["a2.bin"])
+        for bad in (("ps2",), ("ps2", "mars"), ("gc", "usa")):
+            self.call("bios", *bad, ok=False)
+
+    def test_bios_pack(self):
+        self.emulators()
+        z = self.tmp / "pack.zip"
+        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
+            f.writestr("pack/", b"")
+            f.writestr("pack/My PS2 v1.BIN", ps2_bios("0160EC20011004"))
+            for ext in ("NVM", "MEC", "ROM1", "EROM"):
+                f.writestr("pack/My PS2 v1." + ext, ext.encode())
+            f.writestr("pack/My PS2 v1.ROM2", b"ROM1")
+            f.writestr("../../../evil.bin", ps2_bios("0100JC20000117"))
+            f.writestr("/tmp/zrn-evil/../abs.nvm", b"x")
+            f.writestr("rom1.bin", b"stray")
+            f.writestr("bomb.bin", bytes(9 << 20))
+            f.writestr("one.bin", ps1_bios())
+        r = json.loads(self.call("setup", "ps2", z))
+        self.assertEqual({(i["file"], i["region"]) for i in r["imported"]},
+                         {("My_PS2_v1.bin", "europe"), ("evil.bin", "japan"), ("one.bin", "usa")})
+        self.assertEqual(r["left_out"], ["My PS2 v1.ROM2", "abs.nvm", "rom1.bin"])
+        self.assertEqual(sorted(p.name for p in (self.games / "BIOS").iterdir()),
+                         ["My_PS2_v1.bin", "My_PS2_v1.erom", "My_PS2_v1.mec", "My_PS2_v1.nvm", "My_PS2_v1.rom1",
+                          "evil.bin", "one.bin"])
+        s = self.systems()
+        self.assertTrue(s["ps1"]["ready"] and s["ps2"]["ready"])
+        (self.games / "BIOS/My_PS2_v1.nvm").write_text("clock set")
+        self.call("setup", "ps2", z)  # again: nothing twice, nothing lost
+        self.assertEqual(len(list((self.games / "BIOS").iterdir())), 7)
+        self.assertEqual((self.games / "BIOS/My_PS2_v1.nvm").read_text(), "clock set")
+        d = self.tmp / "folder"
+        d.mkdir()
+        (d / "x.bin").write_bytes(ps1_bios("E"))
+        self.assertEqual(json.loads(self.call("setup", "ps1", d))["bios"], "x.bin")
+        self.assertIn("PlayStation.", self.call("setup", "ps2", d, ok=False))
+        z.write_bytes(z.read_bytes()[:-3000] + bytes(3000))
+        self.call("setup", "ps2", z, ok=False)
 
     # ---- running ----
 
@@ -624,10 +859,10 @@ say(took=time.time() - t)"""
         self.call("setup", "ps2")  # settings from before there was a BIOS
         self.assertIn("BIOS of a PlayStation 2", self.call("setup", "ps1", two, ok=False))
         self.assertIn("not a BIOS", self.call("setup", "ps1", pup, ok=False))
-        self.assertEqual(json.loads(self.call("setup", "ps1", one))["version"], "4.1 12/16/97 A")
-        self.assertEqual(json.loads(self.call("setup", "ps2", two))["version"], "0230EC20080220")
+        self.assertEqual(json.loads(self.call("setup", "ps1", one))["version"], "3.0")
+        self.assertEqual(json.loads(self.call("setup", "ps2", two))["version"], "2.30")
         self.assertTrue((self.games / "BIOS/my_bios.bin").is_file())
-        self.assertIn("\nBIOS = p2.rom0\n", (self.home / ".config/PCSX2/inis/PCSX2.ini").read_text())
+        self.assertIn("\nBIOS = p2.bin\n", (self.home / ".config/PCSX2/inis/PCSX2.ini").read_text())
         s = self.systems()
         self.assertTrue(s["ps1"]["ready"] and s["ps2"]["ready"])
         self.call("setup", "gc", one, ok=False)
@@ -669,4 +904,4 @@ say(took=time.time() - t)"""
 
 
 if __name__ == "__main__":
-    unittest.main(argv=sys.argv[:1], warnings="ignore")
+    unittest.main(argv=sys.argv[:1] + sys.argv[4:], warnings="ignore")

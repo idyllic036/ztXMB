@@ -10,7 +10,7 @@ No game, BIOS or firmware file comes with the system or is downloaded by it.
 | System | Emulator | Also needed |
 |---|---|---|
 | PS3 | RPCS3 | Sony's update file `PS3UPDAT.PUP` from playstation.com: `zrn-games setup ps3 FILE` |
-| PS2 | PCSX2 | BIOS copied from your own PS2: into `~/Games/BIOS`, or `zrn-games setup ps2 FILE` |
+| PS2 | PCSX2 | BIOS copied from your own PS2: into `~/Games/BIOS`, or `zrn-games setup ps2 PATH`; best one per region |
 | PS1 | DuckStation | BIOS (512 KB) copied from your own PlayStation, likewise |
 | GameCube, Wii | Dolphin | nothing |
 | Windows | Proton | nothing |
@@ -24,6 +24,34 @@ one removes its remains. PS3 is "ready" only if the version file and the needed
 modules are all there. RPCS3 0.0.44 aborts at the end of every installation
 without a window, after its work is done; `zrn-games` goes by its log and the files.
 
+`setup ps1|ps2` takes one file, a folder or a `.zip` with a whole pack, for both
+systems at once. From a pack it takes every BIOS and the files with the same name
+that belong to it (`.nvm .mec .rom1 .rom2 .erom`); the rest is reported as
+`left_out`. Files already in `~/Games/BIOS` are not overwritten.
+
+## Which BIOS a game gets
+PS1 and PS2 games start with the BIOS of the disc's region: USA, Europe or Japan
+(with the rest of Asia). The region comes from the licence text of
+a PS1 disc or the number in the disc's `SYSTEM.CNF`; else from the file name, such as "(Europe)". `.chd` (version 5) and `.gz` are unpacked for this
+only when the game starts, so `list` may say `"region": null` for them; `.ecm`
+and `.pbp` are not unpacked (a `.pbp` has its number in the header).
+
+- Several of one region: PS1 takes version 3.0, then the newest; PS2 the newest
+  from a retail console.
+- None of that region: another one is used, and the log says so.
+- Region unknown: PS2 takes USA, then Europe, then Japan; on PS1 DuckStation decides.
+
+`zrn-games bios` shows the setting, `zrn-games bios ps1|ps2
+auto|usa|europe|japan` changes it (in `~/.config/zrn-xmb/games.conf`). A BIOS you
+choose in the emulator itself stays in use for discs of its region.
+
+DuckStation has a BIOS setting per region and finds the disc's region itself.
+PCSX2 has only one setting, so for a disc of another region (and DuckStation, when
+a region is set by hand) it gets a settings folder of its own for that start
+(`~/.cache/zrn-xmb/start-*`): links to the real one and a copy of the settings
+file. Settings changed while playing are taken over at the end, or after a crash
+at the end of the next such game. Not taken over: changed folders and the BIOS.
+
 ## Where games go
 `~/Games/PS3`, `PS2`, `PS1`, `GameCube`, `Wii`, `Windows`, up to four folders deep.
 
@@ -36,8 +64,7 @@ without a window, after its work is done; `zrn-games` goes by its log and the fi
   which of the two it is.
 
 Titles come from the disc; for PS1 and PS2 from the disc's number and the list
-in the emulator. Compressed PS1/PS2 files (`.chd`, `.cso`, ...) are named after the
-file. A `.png` with the game's name beside it is its icon. `remove` only hides
+in the emulator. `.chd`, `.gz` and `.ecm` files are named after the file. A `.png` with the game's name beside it is its icon. `remove` only hides
 a game; `add PATH` brings it back.
 
 ## Emulator settings
