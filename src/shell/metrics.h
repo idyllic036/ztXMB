@@ -34,7 +34,8 @@
     X(ITEM_SMALL_WIDE,    0.42f) \
     X(ITEM_ICON_SET,      81.0f) /* rows inside a settings category [measured] */ \
     X(ITEM_PHOTO_W,      194.0f) /* box of all others [measured] */ \
-    X(ITEM_PHOTO_H,      128.0f) \
+    X(ITEM_PHOTO_H,      194.0f) \
+    X(ITEM_ICON_APP,     128.0f) /* app logos: they have no empty margin [our choice] */ \
     X(ITEM_WIDE_W,       320.0f) /* games, videos [measured] */ \
     X(ITEM_WIDE_H,       176.0f) \
     X(PICTURE_FADE_S,     0.40f) /* new pictures fade in [measured] */ \
@@ -99,12 +100,20 @@
     X(PX_DIALOG,          23.0f) /* [measured: spec 7.2] */ \
     X(PX_HINT,            21.0f) /* [measured: page_btnnavi labels] */ \
     /* ---- status plate [measured: page_xmb_indicator] ---- */ \
-    X(STATUS_W,          560.0f) \
-    X(STATUS_H,           82.0f) \
+    X(STATUS_W,          592.0f) /* [measured] */ \
+    X(STATUS_H,           60.0f) \
+    X(STATUS_CORNER,       8.0f) \
     X(STATUS_Y,           74.0f) /* top edge */ \
-    X(CLOCK_X,          1790.0f) /* right end of the text */ \
+    X(CLOCK_X,          1764.0f) /* right end of the text */ \
     X(CLOCK_Y,           116.0f) /* its baseline */ \
     X(STATUS_ICON,        32.0f) \
+    X(STATUS_ICON_X1,   1388.0f) /* network, in the avatar's place [our choice] */ \
+    X(STATUS_ICON_X2,   1422.0f) /* battery, in the place of the friends online */ \
+    X(STATUS_ICON_Y,     104.0f) /* centre of icons and dial [measured] */ \
+    X(DIAL_X,           1790.0f) \
+    X(DIAL,               36.0f) \
+    X(DIAL_SHADOW,        46.0f) \
+    X(DIAL_HAND_W,         8.0f) \
     /* ---- side panel (options, settings values) ---- */ \
     /* [measured: spec 7.1]; the panel stands nearer to the camera, all its \
      * lengths are enlarged by PANEL_NEAR around the screen centre */ \
@@ -145,7 +154,8 @@
     X(NOTE_X,           1280.0f) \
     X(NOTE_Y,             81.0f) \
     X(NOTE_W,            540.0f) \
-    X(NOTE_H,            110.0f) \
+    X(NOTE_H,            166.0f) /* the form with one text [measured] */ \
+    X(NOTE_TEXT_Y,        55.0f) \
     X(NOTE_ICON,          80.0f) \
     X(NOTE_TEXT_W,       410.0f) \
     X(NOTE_S,             5.0f) /* seconds on the screen */ \

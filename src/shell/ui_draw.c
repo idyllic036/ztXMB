@@ -75,15 +75,45 @@ static void draw_battery(float cx, float cy, float a)
     gfx_rect(x + 2 * t + (full - fill), y + 2 * t, fill, h - 4 * t, c);
 }
 
+/* The round clock beside the time; its hands move on with every second
+ * [measured: xmb-spec.md 3]. */
+static void draw_dial(float cx, float cy, GDateTime *now, float a)
+{
+    const Tex *shadow = asset_tex("status.busy_shadow"), *ring = asset_tex("status.busy");
+    const Tex *hand[2] = {asset_tex("status.busy_small"), asset_tex("status.busy_large")};
+    float d = PX(DIAL), hw = S(M.DIAL_HAND_W), sh = PX(DIAL_SHADOW);
+    float second = g_date_time_get_minute(now) * 60 + g_date_time_get_second(now);
+    float angle[2] = {((g_date_time_get_hour(now) % 12) * 3600 + second) / 43200 * 2 * (float)M_PI,
+                      second / 3600 * 2 * (float)M_PI};
+    if (!ring || !hand[0] || !hand[1]) {
+        image_draw_builtin("dial", cx, cy, d, WHITE(a), 0);
+        for (int i = 0; i < 2; i++) {
+            float len = d * (i ? 0.30f : 0.20f);
+            gfx_tex_turned(NULL, cx + sinf(angle[i]) * len / 2, cy - cosf(angle[i]) * len / 2, S(3), len,
+                           angle[i], WHITE(a));
+        }
+        return;
+    }
+    if (shadow)
+        gfx_tex(shadow, roundf(cx - sh / 2), roundf(cy - sh / 2), sh, sh, WHITE(a));
+    gfx_tex(ring, roundf(cx - d / 2), roundf(cy - d / 2), d, d, WHITE(a));
+    for (int i = 0; i < 2; i++)
+        gfx_tex_turned(hand[i], cx, cy, hw, d, angle[i], WHITE(a));
+}
+
 static void draw_status(float a)
 {
     const Tex *plate = asset_tex("status.background");
     float x = W - PX(STATUS_W), y = PX(STATUS_Y), h = PX(STATUS_H);
     if (plate) {
-        float cap = h * plate->w / plate->h / 3, w = PX(STATUS_W);
-        /* A left cap and a middle that runs off the screen. */
-        gfx_tex_uv(plate, x, y, cap, h, (float[4]){0, 0, 1 / 3.0f, 1}, WHITE(a));
-        gfx_tex_uv(plate, x + cap, y, w - cap + OX, h, (float[4]){0.45f, 0, 0.55f, 1}, WHITE(a));
+        /* Two corners on the left; the right side of the picture is open. */
+        float t = 1 / 3.0f, k = S(M.STATUS_CORNER), w = PX(STATUS_W) + OX;
+        const float px[] = {x, x + k, x + w}, pu[] = {0, t, 2 * t};
+        const float py[] = {y, y + k, y + h - k, y + h}, pv[] = {0, t, 2 * t, 1};
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 2; c++)
+                gfx_tex_uv(plate, px[c], py[r], px[c + 1] - px[c], py[r + 1] - py[r],
+                           (float[4]){pu[c], pv[r], pu[c + 1], pv[r + 1]}, WHITE(a));
     } else {
         gfx_grad(x, y, PX(STATUS_W) + OX, h, WHITE(0), WHITE(0.10f * a), WHITE(0), WHITE(0.10f * a));
         float t = fmaxf(1, roundf(S(1.5f)));
@@ -96,17 +126,17 @@ static void draw_status(float a)
         *year = 0;
     char *text = g_strdup_printf("%s %s", g_str_has_prefix(day, "20") ? day + 5 : day, clock);
     float right = W - S(1920 - M.CLOCK_X), px = PX(PX_CLOCK), cy = mid(PX(CLOCK_Y), px);
-    right -= text_draw(text, px, right, cy, 0, ALIGN_RIGHT, WHITE(a)) + S(26);
+    text_draw(text, px, right, cy, 0, ALIGN_RIGHT, WHITE(a));
     g_free(text);
     g_free(day);
     g_free(clock);
+    float left = W - S(1920), iy = S(M.STATUS_ICON_Y);
+    draw_dial(left + S(M.DIAL_X), iy, now, a);
     g_date_time_unref(now);
-    if (status.battery >= 0) {
-        draw_battery(right - S(15), cy, a);
-        right -= S(48);
-    }
+    if (status.battery >= 0)
+        draw_battery(left + S(M.STATUS_ICON_X2), iy, a);
     image_draw_builtin(status.net == NET_WIRED ? "ethernet" : status.net == NET_WIFI ? "wifi" : "offline",
-                       right - S(14), cy, PX(STATUS_ICON), WHITE(status.net ? a : a * 0.45f), 0);
+                       left + S(M.STATUS_ICON_X1), iy, PX(STATUS_ICON), WHITE(status.net ? a : a * 0.45f), 0);
 }
 
 /* ---- columns ---------------------------------------------------------- */
@@ -202,8 +232,7 @@ static void draw_row(const Item *it, int i, float rel, const Column *c)
     float dx = wide ? M.ITEM_TEXT_DX_WIDE : photo ? M.ITEM_TEXT_DX_PHOTO
                : c->system ? M.ITEM_TEXT_DX_SYSTEM : c->settings ? M.ITEM_TEXT_DX_SET : it->icon.kind == IMG_NONE ? 0 : M.ITEM_TEXT_DX;
     if (it->icon.kind != IMG_NONE) {
-        /* The system's symbols are fitted to the width of the box, although square
-         * ones are higher than it then; pictures and app icons fit into it. */
+        /* A square box; pictures keep their shape inside it [measured]. */
         float bw = M.ITEM_PHOTO_W, bh = M.ITEM_PHOTO_H;
         if (wide)
             bw = M.ITEM_WIDE_W, bh = M.ITEM_WIDE_H;
@@ -211,6 +240,8 @@ static void draw_row(const Item *it, int i, float rel, const Column *c)
             bw = bh = M.ITEM_ICON_SET;
         else if (it->icon.kind == IMG_BUILTIN)
             bw = bh = M.ITEM_ICON_SEL;
+        else if (it->icon.kind == IMG_THEME)
+            bw = bh = M.ITEM_ICON_APP;
         k *= S(lerpf(wide ? M.ITEM_SMALL_WIDE : M.ITEM_SMALL, 1, sel));
         float ia = a * fmaxf(0, 1 - M.PARENT_FADE * back / level_shift()) *
                    lerpf(1, wide_category() ? M.SIDE_ALPHA_WIDE : M.SIDE_ALPHA, clamp01(c->depth) * side);
@@ -551,7 +582,7 @@ void ui_draw(int w, int h, float alpha)
     s = fminf(W / 1920.0f, H / 1080.0f);
     text_scale(s);
     float sizes[] = {PX(CAT_ICON), PX(CAT_ICON_SEL), S(M.ITEM_ICON_SEL * M.ITEM_SMALL), PX(ITEM_ICON_SEL),
-                     PX(ITEM_PHOTO_H), S(M.ITEM_PHOTO_H * M.ITEM_SMALL),
+                     PX(ITEM_ICON_APP), S(M.ITEM_ICON_APP * M.ITEM_SMALL),
                      PX(ITEM_ICON_SET), S(M.ITEM_ICON_SET * M.ITEM_SMALL), PX(STATUS_ICON),
                      PX(HINT_ICON), PX(BAR_ICON), PX(NOTE_ICON), S(31), S(110), S(56 * 0.16f),
                      PX(ITEM_PHOTO_W), S(M.ITEM_PHOTO_W * M.ITEM_SMALL), PX(ITEM_WIDE_W), S(M.ITEM_WIDE_W * M.ITEM_SMALL_WIDE)};
@@ -612,7 +643,7 @@ void notify_draw(int w, int h, float scale)
     float t = (float)(app.now - note.at);
     float a = smooth01(t / 0.3f) * smooth01((M.NOTE_S - t) / 0.4f);
     const Text *tx = text_get(note.text, PX(PX_HINT), PX(NOTE_TEXT_W), 5, ALIGN_LEFT);
-    float nw = PX(NOTE_W), nh = fmaxf(PX(NOTE_H), tx->h + S(28));
+    float nw = PX(NOTE_W), nh = fmaxf(PX(NOTE_H), tx->h + 2 * S(M.NOTE_TEXT_Y));
     float x = roundf(w - S(1920 - M.NOTE_X)), y = roundf(PX(NOTE_Y));
     const Tex *plate = asset_tex("notification.background");
     if (plate)
@@ -621,6 +652,6 @@ void notify_draw(int w, int h, float scale)
         gfx_rect(x, y, nw, nh, (Color){0.10f, 0.11f, 0.13f, 0.82f * a});
     if (note.icon)
         image_draw_builtin(note.icon, x + S(55), y + S(55), PX(NOTE_ICON), WHITE(a), 0);
-    gfx_tex(&tx->tex, roundf(x + S(110) - tx->pad), roundf(y + (nh - tx->h) / 2 - tx->pad), tx->tex.w,
+    gfx_tex(&tx->tex, roundf(x + S(110) - tx->pad), roundf(y + S(M.NOTE_TEXT_Y) - tx->pad), tx->tex.w,
             tx->tex.h, WHITE(a));
 }

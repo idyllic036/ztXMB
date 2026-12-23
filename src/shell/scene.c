@@ -128,7 +128,7 @@ void app_set_mode(Mode mode)
         status_poll();
     if (mode == MODE_OVERLAY && old == MODE_HIDDEN) {
         padmap_pause(true);
-        /* The running program is at the top of the Game column. */
+        /* The running program is at the top of the Game column; an open folder stays open. */
         ui_rebuild("cat:game");
         ui_select_category("cat:game", "running");
     }

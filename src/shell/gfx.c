@@ -227,6 +227,24 @@ static void quad(GLuint id, float x, float y, float w, float h, const float uv[4
 
 static const float whole[4] = {0, 0, 1, 1};
 
+void gfx_tex_turned(const Tex *t, float cx, float cy, float w, float h, float angle, Color c)
+{
+    static const float uv[4] = {0, 0, 1, 1};
+    GLuint id = t ? t->id : G.white;
+    if (!id || c.a <= 0.002f)
+        return;
+    gfx_flush(); /* so that all vertices are those of this one */
+    quad(id, cx - w / 2, cy - h / 2, w, h, uv, (Color[4]){c, c, c, c});
+    float si = sinf(angle), co = cosf(angle);
+    cx += G.ox;
+    cy += G.oy;
+    for (int i = 0; i < G.n; i++) {
+        float x = G.v[i].x - cx, y = G.v[i].y - cy;
+        G.v[i].x = cx + x * co - y * si;
+        G.v[i].y = cy + x * si + y * co;
+    }
+}
+
 void gfx_tex_uv(const Tex *t, float x, float y, float w, float h, const float uv[4], Color c)
 {
     if (t->id && c.a > 0.002f)

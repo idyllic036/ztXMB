@@ -106,10 +106,10 @@ def differs(a, b):
     return sum(x != y for x, y in zip(a[2][::301], b[2][::301])) > 20
 
 
-def icons(shot):
-    """The bright points in the row of categories, above the wave."""
+def icons(shot, left=0, top=.21, right=1, bottom=.31):
+    """The bright points in the row of categories, above the wave, or elsewhere."""
     w, h, px = shot
-    return {(x, y) for y in range(h * 21 // 100, h * 31 // 100, 3) for x in range(0, w, 3)
+    return {(x, y) for y in range(int(h * top), int(h * bottom), 3) for x in range(int(w * left), int(w * right), 3)
             if min(px[(y * w + x) * 3:(y * w + x) * 3 + 3]) > 110}
 
 
@@ -204,6 +204,16 @@ try:
     c = Client()
     s = c.shot("end", "TV-3")
     check(share(s, APP) < 0.01 and len(set(s[2][::999])) > 20, "app died: home again")
+
+    c.tap(DOWN, settle=0.6)
+    c.tap(ENTER, settle=1.2)                 # into the first folder
+    parent = lambda name: icons(c.shot(name, "TV-3"), .07, .42, .14, .51)
+    before = parent("folder")
+    c.do("win app 20c040 0 0 0", settle=1.5)
+    c.tap(SUPER, settle=1.5)
+    after = parent("folder-over")
+    same = len(before & after) / max(1, len(before | after))
+    check(len(before) > 50 and same > 0.7, f"the open folder stays the parent over an app ({same:.2f} the same)")
 finally:
     comp.send_signal(signal.SIGTERM)
     if sound:

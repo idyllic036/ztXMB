@@ -89,9 +89,18 @@ for i, y in enumerate((120, 40)):
 icon("selected item icon", "m0", "settings.system", 565, 505, 194, 100)
 icon("unselected item icon", "m1", "settings.date_time", 565, 120, 81.48, 39)
 icon("category icon after entering a level", "m2", "category.settings", 303, 280, 159, 78)
-b = box("m0", 1560, 85, 1900, 130)
-row("clock, right edge x", 1790, b[2])
+b = box("m0", 1560, 85, 1768, 130)
+row("clock, right edge x", 1764, b[2])
 row("clock, baseline y", 116, b[3])
+b = box("m0", 1770, 84, 1812, 124)
+row("round clock, centre x", 1790, (b[0] + b[2]) / 2)
+row("round clock, centre y", 104, (b[1] + b[3]) / 2)
+# The light line of the plate is the second texel of its picture.
+im = Image.open(f"{work}/m0.png").convert("L")
+peak = lambda pts: max(pts, key=lambda p: im.getpixel(p))
+row("status plate, left line x", 1329, peak([(x, 104) for x in range(1320, 1350)])[0])
+row("status plate, upper line y", 75, peak([(1560, y) for y in range(66, 90)])[1])
+row("status plate, lower line y", 132, peak([(1560, y) for y in range(118, 142)])[1])
 
 NEAR = 2700 / (2700 - 384)          # the panel's distance to the camera
 near = lambda v: v * NEAR

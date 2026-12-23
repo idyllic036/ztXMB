@@ -102,7 +102,12 @@ The generated fragment programs keep the console's registers in an array behind
 functions with loops and masks. `plain_registers()` writes them out as variables
 before compiling, because NVIDIA's compiler (470, GT 650M) took 62 s for one of
 them (`back_colours0`) as it was. All 47 are rewritten; the pictures stay
-bit-identical on the HD 4000. The time on NVIDIA after this change: not measured yet.
+bit-identical on the HD 4000. On the GT 650M
+the wave is now ready after 0.8 to 1.2 s on the first start and 0.1 s later (before:
+64 s and 0.5 s plus 7 to 21 s in the first draw).
+A frame takes 8 ms at 1366x768 and 13 ms at 1920x1080 there; under constant full load
+that laptop's card drops to its lowest power state (P8) and needs 28 and 47 ms. The
+RTX 3050 has not been measured.
 
 ## Layout
 Positions, sizes and times in `metrics.h` are those of system software 4.92
@@ -152,17 +157,22 @@ beside a letter; between Yes and No that space counts twice.
 | row 3 below, baseline y | 845 | 847.0 | +2.0 |
 | row 1 above, baseline y | 125 | 126.0 | +1.0 |
 | row 2 above, baseline y | 45 | 46.0 | +1.0 |
-| selected item icon, centre x | 565 | 565.6 | +0.6 |
-| selected item icon, centre y | 505 | 505.0 | +0.0 |
-| selected item icon, size | 128 | 129.4 | +1.4 |
-| unselected item icon, centre x | 565 | 564.9 | -0.1 |
+| selected item icon, centre x | 565 | 565.4 | +0.4 |
+| selected item icon, centre y | 505 | 504.1 | -0.9 |
+| selected item icon, size | 194 | 196.1 | +2.1 |
+| unselected item icon, centre x | 565 | 564.1 | -0.9 |
 | unselected item icon, centre y | 120 | 120.3 | +0.3 |
-| unselected item icon, size | 54 | 54.1 | +0.3 |
+| unselected item icon, size | 81 | 80.5 | -1.0 |
 | category icon after entering a level, centre x | 303 | 302.5 | -0.5 |
 | category icon after entering a level, centre y | 280 | 280.1 | +0.1 |
 | category icon after entering a level, size | 159 | 157.7 | -1.3 |
-| clock, right edge x | 1790 | 1789.0 | -1.0 |
+| clock, right edge x | 1764 | 1763.0 | -1.0 |
 | clock, baseline y | 116 | 117.0 | +1.0 |
+| round clock, centre x | 1790 | 1790.0 | +0.0 |
+| round clock, centre y | 104 | 104.0 | +0.0 |
+| status plate, left line x | 1329 | 1329.0 | +0.0 |
+| status plate, upper line y | 75 | 75.0 | +0.0 |
+| status plate, lower line y | 132 | 132.0 | +0.0 |
 | option panel, left edge of the text x | 1397 | 1395.0 | -2.2 |
 | option panel, first row, middle of capitals y | 563 | 562.5 | -0.8 |
 | option panel, row pitch | 47 | 46.5 | -0.1 |
@@ -185,8 +195,7 @@ beside a letter; between Yes and No that space counts twice.
 
 largest difference 5.0 px
 
-The item icon rows compare with our own estimate of the box (128), not with a
-measured value. The table was made with the current layout. Motion uses the measured "mode 5" curve and durations; it was
+The table was made with the current layout. Motion uses the measured "mode 5" curve and durations; it was
 checked in code, not in recorded video.
 
 ### Background, compared with the unmodified ps3-xmb preview
@@ -205,9 +214,11 @@ ribbon and the dither are in step.
 - 2.50 differs from what we show: title 26 px instead of 32, selected category
   smaller, all icons darker (about 0.7), icons of other rows 0.5 instead of 0.42.
   Whether 4.92 icons are as bright as ours has not been measured.
-- Symbols of rows are 194 px wide (128 px textures fitted to the width of their box):
-  read from the 2.50 video (190 to 194) and, by the distance of wrench and cube in
-  System Settings, from the 4.92 film; the code was not read.
+- App logos in rows are 128 px, not 194: unlike the firmware's symbols they have no
+  empty margin.
+- Status area: Wi-Fi and battery are additions, in the places of avatar and friends
+  online. The dial's hands jump once a second instead of gliding for 750 ms, and it does
+  not turn while something is busy. Its shadow is blended normally (mode 11 unknown).
 - "Applications" in Settings has the firmware's general wrench symbol; the PS3 has no
   such row.
 - Neighbours of an entered folder: 0.30 opaque, 0.10 in Video, Game and Network. Read

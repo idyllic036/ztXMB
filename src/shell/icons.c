@@ -17,6 +17,7 @@ static const struct { const char *name, *svg; } icons[] = {
     {"video", "<path fill-rule='evenodd' d='M9 8h46a4 4 0 0 1 4 4v40a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4zm1 5v6h6v-6zm0 11v6h6v-6zm0 11v6h6v-6zm0 11v6h6v-6zm38-33v6h6v-6zm0 11v6h6v-6zm0 11v6h6v-6zm0 11v6h6v-6zM21 13v17h22V13zm0 21v17h22V34z'/>"},
     {"game", "<path fill-rule='evenodd' d='M18 16h28c9 0 13 8 15 19 2 10 0 16-5 16-6 0-8-10-14-10H22c-6 0-8 10-14 10-5 0-7-6-5-16 2-11 6-19 15-19zm-1 7v4.500h-4.500v5H17V37h5v-4.500h4.500v-5H22V23zm27-.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm5.500 5.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm-11 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm5.500 5.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'/>"},
     {"network", "<g fill='none' stroke='#fff' stroke-width='4.500'><circle cx='32' cy='32' r='26'/><ellipse cx='32' cy='32' rx='11.500' ry='26'/><path d='M6 32h52M10.500 18.500h43M10.500 45.500h43'/></g>"},
+    {"dial", "<path fill-rule='evenodd' d='M32 2a30 30 0 1 0 .01 0zM32 8a24 24 0 1 1 -.01 0z'/>"},
     {"apps", "<rect x='6' y='6' width='23' height='23' rx='5'/><rect x='35' y='6' width='23' height='23' rx='5'/><rect x='6' y='35' width='23' height='23' rx='5'/><rect x='35' y='35' width='23' height='23' rx='5'/>"},
     /* ---- session ---- */
     {"power", "<g fill='none' stroke='#fff' stroke-width='6.500' stroke-linecap='round'><path d='M32 6v24M18.500 14.500a23 23 0 1 0 27 0'/></g>"},

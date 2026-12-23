@@ -152,6 +152,10 @@ void ui_rebuild(const char *prefix)
 
 void ui_select_category(const char *key, const char *item_key)
 {
+    /* Inside a folder the columns below keep their place: the selected item of
+     * each is the parent shown beside the open one. */
+    if (ui.depth)
+        return;
     for (unsigned i = 0; i < ui.cats->len; i++) {
         Level *l = ui.cats->pdata[i];
         if (strcmp(l->key, key))
