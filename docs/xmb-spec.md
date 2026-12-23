@@ -5,6 +5,10 @@ Source: the user's own system software 4.92. Tags on every value:
 **[published: URL]**, **[estimate]** not confirmed.
 **[ps3-xmb port]**: read from https://github.com/Steinkoloss/ps3-xmb (commit
 7f9ba1a), checked by its author against RenderDoc captures, not by us.
+**[video 4.92: fN]**: frame N (30 per second) of a film of a television, made by
+hand (https://www.youtube.com/watch?v=YSbsjxA92NU), rectified with a camera model
+fitted to positions known from the firmware. It confirms or refutes; it is not
+exact. Errors given are those of the fit; allow about 4 % more for lengths.
 All positions are for 1920x1080 unless stated. Section 8
 collects everything the firmware did not settle.
 
@@ -96,15 +100,85 @@ From the top at 1080: icon centre y 280 (selected) or 290, label baseline 359.
   New pictures fade in: 400 ms (0x74230 doubles its 200 ms).
 - Per display state the scales change: state 2/3 selected 1.25, not selected
   0.42; state 4 selected 0.75. [measured: 0x3fbc30]
-- Text starts 187 / 124.5 / 83 right of the icon centre (x 752 at 1080), left
-  aligned. [measured: 0x3fd29c, grid 24]
-- One line: vertically centred 5 / 3 / 3 above the row centre. With a second
-  line: baseline of the title 28 / 16 / 14 above, top of the second line
-  18 / 15 / 10 below the row centre. [measured: 0x3f85bc; grid 89, 78, 79]
+- Text start, right of the icon centre, left aligned, per row type (item
+  property 0x69, setter vsh 0x3f8cf8). 187 / 124.5 / 83 (grid 24) is only the
+  skin default; almost every item overrides it. EP = explore_plugin, SC =
+  explore_category_sysconf. [measured: the item set-up code at the addresses]
+
+  | row | 1080 / 720 / 480 | grid | where |
+  |---|---|---|---|
+  | fixed entries, settings categories, users, folders, discs | 116/77/52 | 302 | EP 0x85320, 0x8b894; SC 0x3c258 |
+  | settings rows of explore_category_sysconf (icon `tex_sett*`, box 81/54/36) | 80/52/36 | 296 | SC 0x3c1c0-0x3c1e4 |
+  | rows of a settings page drawn by sysconf_plugin (System Settings) | 60/40/30 | 26 | inferred: sysconf_plugin 0xe304 computes the title width as value x - grid 26 - grid 1198 |
+  | friends, avatars | 134/90/60 | 303 | EP 0x9d914, 0xfb700 |
+  | photo downloads, some photos | 152/101/68 | 304 | EP 0x8338c, 0x101df4 |
+  | games and videos with a wide picture | 196/130/87 | 305 | EP 0x875a0, 0x8a924 |
+  | music tracks | 111/73/51 | 306 | EP 0xaa62c, 0xf42f0 |
+  | photos | 142/94/64 | 307 | EP 0xadde8, 0x106110 |
+  | trophies | 188/125/83 | 2340 | EP 0x97e40, 0x9c0c0 |
+  | some trophy/list rows | 139/93/66 | 4049 | EP 0x95174, 0xba274 |
+
+  Film: ordinary rows 114 +- 2 [video 4.92: f3303]; wide pictures 186 +- 4 and
+  192 +- 8 [f536, f1717], so 196 is plausible but not proved; System Settings
+  62 +- 1, or 59 when scaled to a 32 px title [f12743], so 60 and not 80. Which
+  pages use the 80 row was not seen.
+  In a list with wide pictures only the selected row shows its text.
+  [video 4.92: f536, f1717, f2070] There a further line (e.g. the save's name)
+  appears about 1.5 s after the row was selected. [video 4.92: f2017-f2063]
+
+  **2.50 differs**: ordinary rows +105, settings rows +60 (x 670 and 625 for an
+  icon at 565). [video 2.50: r0120, r0180]
+- Vertical, relative to the row centre (y 505 at 1080 for the selected row).
+  Normal rows are in text state 1 or 3 [measured: default 3 at 0x3fbc30, 1 for
+  settings rows at 0x3fadec]:
+  - title: line box centred 5 / 3 / 3 ABOVE the row centre, with or without a
+    second line. The title does not move when the second line appears.
+  - second line: its top is 18 / 15 / 10 BELOW the row centre.
+  - The split layout (title baseline 28 / 16 / 14 above) belongs to states
+    2, 4, 5 and 6 only. State 4 is set once in explore_plugin (0x1b69cc); no use
+    of the others was found. An earlier version of this document applied it to
+    every two-line row; that was wrong.
+  [measured: 0x3f85bc; grid 89, 78, 79; anchors 0x38dad0]
+  With the font of 2.5 this gives baselines at about y 510 (title, 32 px) and
+  540 (second line, 18 px). [derived: ascent .929, line height 1.203 em, rounded
+  up to whole pixels at 0x378c98]
+  Film: title baseline 8 +- 3 below the row centre in ordinary rows [video 4.92:
+  f3303]; selected 10 to 15, read at the lower edge of the glow, and second line
+  about 37 to 40 [f536, f12743]. Agrees with 5 and 35 within the error, does not
+  prove it. A long second line wraps to two lines [f12743].
+  **2.50**: title baseline y 513, i.e. centred on the row without the 5 px;
+  second line baseline y 540. [video 2.50: r0120, r0180]
 - Text size 32 / 22 / 18 (title), 18 / 13 / 11 (second line), 19 / 14 / 13
-  (third text, e.g. a value). [measured: 0x3fd29c; grid 18, 23, 22]
+  (third text, e.g. a value). [measured: 0x3fd29c, 0x3fadec; grid 18, 23, 22] The
+  title is 32, not 26: the film gives 31.7 +- 0.3 in ordinary rows, and 33 to 34
+  in folders and settings, where the scale is less certain. [video 4.92: f3303,
+  f536, f1717, f12743] **2.50 differs**: 26 / 19 / 19 at 1080.
+  [video 2.50: r0180, from glyph advances]
+- Value of a settings row: left edge 735 / 490 / 295 right of the icon centre
+  (x 1300 for an icon at 565), vertically centred on the row centre, size 19 /
+  14 / 13. [measured: 0x3fadec, grid 91, 22] 2.50 has the same x 1300, about 3 px
+  lower. [video 2.50: r0180]
 - Widths before clipping or marquee: title 964 / 642 / 345, second line
-  900 / 600 / 400. [measured: grid 45, 60]
+  900 / 600 / 400. [measured: grid 45, 60] Settings rows: title
+  and second line 1189 / 786 / 364 (grid 47, 62; 0x3f85bc).
+- **Glow of the selected title** (title only; not the second line or value):
+  - Shape: the glyph coverage of the line, blurred with a Gaussian of sigma
+    5.4 px (49 x 49 kernel, reach 24 px), multiplied by 4 and clamped to 1, drawn
+    under the text. [measured: 0x394c34/0x3943a4 type 2, 0x408544, 0x4080c4,
+    0x407d7c] The kernel size is a constant: no scaling for 720 or 480 was seen.
+  - Colour: white (the global text colour). Opacity: glow level x text alpha.
+    [measured: 0x395b68]
+  - Level: pulses between 0.30 and 0.68, straight line, 600 ms up and 600 ms down,
+    so 1.2 s per cycle. [measured: 0x399eac, 0x39d8b4, 0x3987dc] It is switched on
+    when the item is selected and off at once when it is left
+    [measured: 0x3baa64, 0x3ba9d4].
+    The film shows the pulse: three maxima in a row, period 1.16 +- 0.03 s,
+    close to the 1.2 s of the code. [video 4.92: f2025-f2125] The levels cannot
+    be read from it (automatic exposure).
+  - 2.50: the same shape. Fitting the formula to three frames gives sigma 5.4 as
+    the best of five tried and a level of 0.30, 0.33 and 0.32. [video 2.50: r0180,
+    r0120, r0165] All three are near the bottom of the 4.92 range, which suggests
+    no pulse in 2.50, but three stills cannot prove it: not confirmed.
 - When an icon is drawn larger than 1.0 the text moves right by half of the
   growth. [measured: 0x3f85bc, 0x400da8]
 - Icon shadow: a copy at (+3, -3). [measured: 0x3fbc30] Its softness and
@@ -115,6 +189,27 @@ Low digit: 0 centred, 1 left, 2 right, 3 centred but left when too long. High
 digit: 0 vertical centre, 1 y is the top, 2 y is the bottom, 3 y is the first
 baseline, 4 y is the last baseline. [measured: 0x38dad0]
 In the RCO layouts the anchor is in the upper 16 bits (0x320000 = 0x32).
+
+### 2.5 Fonts
+- Every menu text object uses the default family unless a family code is set
+  (property 0x4b); no module examined sets one. The default family leads to font
+  set 0x219. [measured: 0x37867c, 0x379f2c, table 0x6fb268]
+- Its members, in this order: SCE-PS3-RD-R-LATIN2, NR-R-JPN, YG-R-KOR, NR-R-EXT,
+  DH-R-CGB. [measured: member numbers 0x1d, 9, 0xd, 0x11, 0x17 near 0x6f4a40;
+  inferred: which number is which file, from the public set names in
+  https://github.com/RPCS3/rpcs3/blob/master/rpcs3/Emu/Cell/Modules/cellFont.h,
+  and that glyphs are searched in this order]
+- So Latin menu text, clock and dialogs are RD-R-LATIN2, not NR-R-JPN as an
+  earlier version said. RD-R-LATIN has the same Latin advances and fits the 2.50
+  video. [video 2.50: r0180]
+- The Chinese system languages use sets 0x21b / 0x21d with the same files. The
+  font setting of the user (theme) picks other sets: 0x300219 (SR-R-LATIN2,
+  SR-R-JPN, ...), 0x30021f (with CP-R-KANA; only for language 0), 0x300239 (with
+  VR). [measured: 0x37867c, 0x37a5cc]
+- A text size is the em in pixels. [video 2.50: r0180; 0x37b998]
+- Font of the ticker (2.50 information board, "What's New" in 4.92): not
+  confirmed. In the 2.50 frame r0120 it looks wider than the menu font, but the
+  glyph advances do not single out one file.
 
 ## 2a. Motion
 ### Curves [measured: 0x3981ec, 0x398748, 0x3984f8]
@@ -150,18 +245,60 @@ Mode 5 with T = 200 ms: k = 0.2206, i.e. 53 % after 50 ms, 78 % after 100 ms,
   repeat comes from the pad driver: not confirmed.
 
 ### Entering and leaving a level [measured: xmb_plugin 0x2838, base time 200 ms]
-- Depth n: the whole menu moves left by 262 / 174 / 116 per level (factor 22);
-  offset = that * d, d = n for n <= 1 and n + 0.5 beyond. A category may
-  choose 278 / 184 / 124 or 360 / 240 / 160 instead (factor 23, 24).
+- Depth n: the whole menu moves left by F per level; offset = F * d, d = n for
+  n <= 1 and n + 0.5 beyond. F depends on the category [measured: table of the
+  ten categories in explore_plugin 0x27a4d0]:
+
+  | F at 1080 / 720 / 480 | factor | categories |
+  |---|---|---|
+  | 262 / 174 / 116 | 22 | user, settings, music, tv, psn, friend |
+  | 278 / 184 / 124 | 23 | photo |
+  | 360 / 240 / 160 | 24 | video, game, network |
+
 - 200 ms, mode 5. The other categories fade to 0 and the label of the selected
   category fades to 0, same time; both return when leaving.
 - Inside explore_plugin (0x5adb0, base time T): D = depth distance to the
   current level, D = d for d <= 1, d + 0.5 beyond.
+  - x of the icon column of a child list: 625 / 419 / 264 from the left (grid 263,
+    -335 / -221 / -96 from the centre). Only four settings categories keep the
+    home column at 565 (grid 257): game, device, network, console_qa, through
+    the attribute `ch_pos`. [measured: 0x421a0, 0x84cfc, 0x4eddc, 0x554d0;
+    category_sysconf.xml] System Settings, drawn by sysconf_plugin, also has its
+    icons at 565 (grid 257). [measured: sysconf_plugin 0xedd8] 2.50 shows 565. [video 2.50: r0180, System Settings]
   - current list: icon and text alpha 1 (0.2 when dimmed), 0.9 T
-  - parent lists: x = -395 + D * factor 22; icon alpha 1 - 0.15 D (halved when
+  - parent lists: x = -395 - D * F (from the centre); icon alpha 1 - 0.15 D (halved when
     dimmed); text alpha 0 for D <= 1 and 0.1 / D beyond, in 1.8 T
-  - items beside the selected one in a parent list: x + 123 and z - 157 at
-    D = 1 (0.47 and 0.6 times factor 22), i.e. pushed back
+  - items beside the selected one in a parent list: x + 0.47 F and z - 0.6 F at
+    D = 1, i.e. moved right and pushed back. With the camera of section 1 they
+    appear at x 455 (F 262) and 417 (F 360). [derived] Film: about 460 and
+    about 404. [video 4.92: f12743, f2070]
+  - The row of the parent that was entered is at x 565 - F, with the category icon
+    above it at the same x: 303, 287 (photo) or 205 (video, game, network).
+    Film, game folder: 202 +- 6 and 195 +- 16. [video 4.92: f536, f1717]
+  - arrow between parent and child: `list.submenu_arrow` (tex_arrow_anim, 30x420
+    = 14 pictures of 30x30, 100 ms each), size 30 / 20 / 18, points left, on the
+    row centre. Its centre is 0.76 F left of the
+    child icon column, 0.64 F for the `ch_pos` lists; with the option panel open
+    1.06 F and 0.94 F. At 1080, for a child column at 625: F 262: 199 left,
+    x 426; F 278: 211, x 414; F 360: 274, x 351. For `ch_pos` lists: 168 left,
+    x 397. Film, game folder: x 347 +- 5 and 343 +- 11. [video 4.92: f536, f1717]
+    Fades in within
+    1.5 T, hidden (alpha 0) for all but the current list.
+    [measured: 0x594e0, 0x5adb0; grid 394, 395; frame time from the call
+    0x34ff3c(100, .., 14): inferred]
+  - In System Settings (sysconf_plugin has an arrow of its own) it is about 121
+    left of the icons, x 444, as in 2.50. [video 4.92: f12743, 121 to 128;
+    video 2.50: r0180] The constant was not found in the code.
+  - Game folder at 1080: category icon and parent 205, arrow 351, child icons 625,
+    text 821. System Settings: 303, arrow 444, icons 565, text 625.
+  - Seen inside a level: the other categories are gone; the neighbours of the
+    parent stay visible but dim, about 0.3 of full brightness in System
+    Settings and 0.1 or less in a game folder. [video 4.92: f12797, f2070; read
+    from camera pixels, so +- 0.1] The code read so far (0x5adb0, 1 - 0.15 D for
+    all items) does not explain this dimming; follow the film.
+  - 2.50 has the same places in System Settings (parent 304, arrow 444,
+    neighbours about 450, dimmed to a quarter), but the other category icons stay
+    visible at about a tenth of white. [video 2.50: r0180]
   - child list on leaving: alpha to 0 and back to the origin in 1.2 T, mode 4
   - option panel open: whole list to alpha 0.4 in 2 T
 - Option panel open: d += 0.6 (level 0x30: 0.7) and the menu goes to alpha 0.4.
@@ -625,6 +762,9 @@ with one row per button, values chosen in the settings panel (7.1). [estimate]
 - Wave: stripe coordinate (5.1). Known only from the ps3-xmb port, not checked in
   the firmware: uv.y = 0 at the bottom, FresLUT repeating, order of the particles.
 - Moment of the first ribbon and particle fade-in; what states 11 and 12 are (5.4).
-- Pulse of the selected item: no period found.
-- We compared nothing here with a running console. The ps3-xmb author compared his
+- Text start of wide rows (196) and vertical text positions to better than about
+  5 px (2.3); what dims the parent's neighbours and where the arrow constant of
+  sysconf_plugin is (2a). Whether 2.50 pulses the
+  title glow. Font of the ticker; member number to font file (2.5).
+- Only the menu layout was compared with films of a console, nothing else. The ps3-xmb author compared his
   renderer with captures from RPCS3.

@@ -844,8 +844,12 @@ for _k, _v in dict(update="update", game="game", video="bddvd", music="music", c
 SOUND_ROLES = {"sound." + n: (S, "snd_" + n) for n in
                ("cursor", "decide", "cancel", "category_decide", "option", "error",
                 "system_ok", "system_ng", "trophy")}
-FONT_ROLES = {"font.ui": "SCE-PS3-NR-R-JPN.TTF", "font.ui_bold": "SCE-PS3-NR-B-JPN.TTF",
-              "font.ui_light": "SCE-PS3-NR-L-JPN.TTF", "font.latin": "SCE-PS3-SR-R-LATIN.TTF",
+# Menu text uses font set 0x219; members in order, see docs/xmb-spec.md 2.5.
+FONT_ROLES = {"font.ui": "SCE-PS3-RD-R-LATIN2.TTF", "font.ui_bold": "SCE-PS3-RD-B-LATIN2.TTF",
+              "font.ui_light": "SCE-PS3-RD-L-LATIN2.TTF",
+              "font.fallback.1": "SCE-PS3-NR-R-JPN.TTF", "font.fallback.2": "SCE-PS3-YG-R-KOR.TTF",
+              "font.fallback.3": "SCE-PS3-NR-R-EXT.TTF", "font.fallback.4": "SCE-PS3-DH-R-CGB.TTF",
+              "font.latin": "SCE-PS3-SR-R-LATIN.TTF",
               "font.latin_rounded": "SCE-PS3-RD-R-LATIN.TTF",
               "font.latin_rounded_bold": "SCE-PS3-RD-B-LATIN.TTF",
               "font.latin_rounded_light": "SCE-PS3-RD-L-LATIN.TTF"}

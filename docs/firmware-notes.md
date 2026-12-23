@@ -94,5 +94,17 @@ of the colour and factor fades (`xmb-spec.md` 5.2, 5.4, 6).
   version of the spec had the ribbon 8 times too bright.
 - "Blend mode 3" and the 3.0 s start-up blend were wrong readings: the number is a
   slot, and the time is ignored for that blend type.
+- A 1080p capture of firmware 2.50 showed wrong text rules. The text start 187 was
+  the default of the item skin, not what the rows use; the "28 above" title line
+  belongs to layout states normal rows do not use; `font.ui` was NR-R-JPN, but
+  Latin text comes from RD-R-LATIN2. Corrected in `xmb-spec.md` 2.3 and 2.5 and
+  in the extractor's font roles. 2.50 and 4.92 also really differ (title size,
+  text start, child list position, arrow); the spec marks each case.
+- The title glow does pulse in 4.92 (1.2 s); earlier "no period found".
+- A film of 4.92 (hand-held, so with perspective) was used as a check on the menu.
+  It confirmed the 32 px title, the text start and the glow pulse. It refuted two
+  claims: the parent and arrow positions were given for all categories but hold
+  only for those with factor 22, and the parent's neighbours are dimmed. It also
+  showed that System Settings follows the layout of sysconf_plugin.
 - Message animation and the delay before key repeat were not read. Full list: `xmb-spec.md` section 8.
-- Nothing was compared with a running console.
+- Only the menu layout was compared with films of a console.
