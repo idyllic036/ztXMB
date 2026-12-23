@@ -1,0 +1,286 @@
+#!/usr/bin/python3 -I
+"""zrn-power: keeps the laptop inside what its charger can deliver.
+
+  zrn-power status                     JSON
+  zrn-power mode auto|manual|off
+  zrn-power set cpu MHZ|max            (switches to manual)
+  zrn-power set gpu MHZ|max            (switches to manual)
+  zrn-power forget                     drop the learned limit
+  zrn-power daemon                     the root service
+
+Auto: a charger that is too weak cuts out for a moment under load and comes
+back. After TRIP such drops within WINDOW seconds, CPU and GPU clock limits go
+down one step, and one more for each further drop. This is remembered across
+restarts. A step that failed is tried again after a week. Unplugging the charger for real changes nothing.
+Limits only ever lower clocks: no voltages, no overclocking.
+"""
+import glob, grp, json, os, re, signal, socket, subprocess, sys, time
+
+SOCK = os.environ.get("ZRN_POWER_SOCK", "/run/zrn-power.sock")
+STATE = os.environ.get("ZRN_POWER_STATE", "/var/lib/zrn-power/state.json")
+SYS = os.environ.get("ZRN_POWER_SYS", "/sys")
+SMI = os.environ.get("ZRN_POWER_SMI", "/usr/bin/nvidia-smi")
+
+TRIP, WINDOW = 2, 180      # drops, seconds
+UNPLUGGED = 20             # off for longer than this: unplugged, not a drop
+SETTLE = 4                 # ignore drops this soon after a step down
+QUIET = 600                # quiet seconds on the charger before a step up
+RETRY = 7 * 86400          # try a failed step again after this
+CPU = (1.0, .88, .78, .70, .62, .55, .48, .42)   # share of the top clock
+GPU = (1.0, .88, .78, .70, .62, .55, .48, .40)
+LAST = len(CPU) - 1
+
+
+class Guard:
+    """The decision logic. No I/O; both clocks are passed in: `now` counts
+    seconds since boot, `wall` is the date, for remembering across restarts."""
+    def __init__(self, level=0, failed=None):
+        self.level = min(max(int(level), 0), LAST)
+        self.failed = {int(k): v for k, v in (failed or {}).items()}   # step -> when it failed
+        self.online, self.off_since, self.changed, self.drops = None, None, None, []
+        self.quiet_from = self.undo = None
+
+    def learned(self, wall):
+        """The fastest step we may go back to for now."""
+        n = self.level
+        while n > 0 and not 0 <= wall - self.failed.get(n - 1, -RETRY) < RETRY:
+            n -= 1
+        return n
+
+    def tick(self, now, online, wall):
+        was, self.online = self.online, online
+        if was is None:
+            self.quiet_from = now if online else None
+        elif was and not online:
+            self.off_since, self.quiet_from, self.undo = now, None, None
+            if self.changed is None or now - self.changed >= SETTLE:
+                self.drops = [t for t in self.drops if now - t < WINDOW] + [now]
+                if len(self.drops) >= (1 if self.level else TRIP):
+                    self.undo = (self.level, dict(self.failed))
+                    self.failed[self.level] = wall
+                    self.level, self.changed, self.drops = min(self.level + 1, LAST), now, []
+        elif online and not was:
+            if self.off_since is not None and now - self.off_since > UNPLUGGED:
+                # It was really unplugged: that was no charger failure.
+                self.drops = [t for t in self.drops if t != self.off_since]
+                if self.undo:
+                    self.level, self.failed = self.undo
+            self.off_since, self.quiet_from, self.undo = None, now, None
+        elif online and now - self.quiet_from >= QUIET and self.learned(wall) < self.level:
+            self.level, self.quiet_from = self.level - 1, now
+
+    def forget(self):
+        self.level, self.failed, self.drops, self.undo = 0, {}, [], None
+
+
+def read(p):
+    try:
+        with open(p) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def write(p, v):
+    try:
+        with open(p, "w") as f:
+            f.write(str(v))
+        return True
+    except OSError as e:
+        print(f"zrn-power: {p}: {e}", file=sys.stderr, flush=True)
+        return False
+
+
+class Machine:
+    def __init__(self):
+        self.policies = sorted(glob.glob(f"{SYS}/devices/system/cpu/cpufreq/policy*"))
+        self.cpu_max = max([int(read(f"{p}/cpuinfo_max_freq") or 0) for p in self.policies] or [0]) // 1000
+        self.cpu_min = max([int(read(f"{p}/cpuinfo_min_freq") or 0) for p in self.policies] or [0]) // 1000
+        self.gpu_max = self.gpu_now = self.cpu_now = 0
+        self.gpu_try = -1e9
+        self.gpu_ok = False
+
+    def mains(self):
+        for d in glob.glob(f"{SYS}/class/power_supply/*"):
+            if read(f"{d}/type") == "Mains":
+                v = read(f"{d}/online")
+                if v in ("0", "1"):
+                    return v == "1"
+        return None
+
+    def smi(self, *a):
+        try:
+            r = subprocess.run([SMI, *a], capture_output=True, text=True, timeout=10)
+            return r.stdout if r.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    def find_gpu(self, now):
+        # The driver may load after us.
+        if not self.gpu_max and now - self.gpu_try > 15:
+            self.gpu_try = now
+            m = re.search(r"\d+", self.smi("--query-gpu=clocks.max.graphics", "--format=csv,noheader,nounits") or "")
+            self.gpu_max = int(m[0]) if m else 0
+            return bool(self.gpu_max)
+        return False
+
+    def set_cpu(self, mhz):
+        """0 = no limit"""
+        if not self.policies:
+            return
+        mhz = min(max(mhz, self.cpu_min, 400), self.cpu_max) if mhz else self.cpu_max
+        for p in self.policies:
+            top = int(read(f"{p}/cpuinfo_max_freq") or 0)
+            want = min(mhz * 1000, top) if mhz < self.cpu_max else top
+            if abs(int(read(f"{p}/scaling_max_freq") or 0) - want) > 1000:
+                write(f"{p}/scaling_max_freq", want)
+        self.cpu_now = mhz
+
+    def set_gpu(self, mhz, force=False):
+        if not self.gpu_max:
+            return
+        mhz = min(max(mhz, 300), self.gpu_max) if mhz else self.gpu_max
+        if mhz == self.gpu_now and not force:
+            return
+        self.gpu_ok = (self.smi("-rgc") if mhz >= self.gpu_max else self.smi("-lgc", f"0,{mhz}")) is not None
+        self.gpu_now = mhz
+
+
+def load():
+    d = {"mode": "auto", "cpu": 0, "gpu": 0, "level": 0, "failed": {}}
+    try:
+        with open(STATE) as f:
+            s = json.load(f)
+        for k in ("cpu", "gpu", "level"):
+            if type(s.get(k)) is int and s[k] >= 0:
+                d[k] = s[k]
+        if s.get("mode") in ("auto", "manual", "off"):
+            d["mode"] = s["mode"]
+        d["failed"] = {int(k): float(v) for k, v in s.get("failed", {}).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return d
+
+
+def daemon():
+    st, m = load(), Machine()
+    g = Guard(st["level"], st["failed"])
+    drops_seen = 0
+
+    def save():
+        st.update(level=g.level, failed=g.failed)
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with open(STATE + ".tmp", "w") as f:
+            json.dump(st, f)
+        os.replace(STATE + ".tmp", STATE)
+
+    def apply(force=False):
+        if st["mode"] == "auto":
+            c = int(m.cpu_max * CPU[g.level]) if g.level else 0
+            u = int(m.gpu_max * GPU[g.level]) if g.level else 0
+        elif st["mode"] == "manual":
+            c, u = st["cpu"], st["gpu"]
+        else:
+            c = u = 0
+        m.set_cpu(c)
+        m.set_gpu(u, force)
+
+    def status():
+        return {"mode": st["mode"], "charger": g.online, "level": g.level, "levels": LAST,
+                "learned": g.learned(time.time()), "drops": drops_seen,
+                "cpu": {"limit": m.cpu_now, "max": m.cpu_max, "min": max(m.cpu_min, 400), "manual": st["cpu"]},
+                "gpu": {"limit": m.gpu_now, "max": m.gpu_max, "min": 300, "manual": st["gpu"],
+                        "ok": m.gpu_ok} if m.gpu_max else None}
+
+    def command(a):
+        if a == ["status"]:
+            return status()
+        if len(a) == 2 and a[0] == "mode" and a[1] in ("auto", "manual", "off"):
+            st["mode"] = a[1]
+        elif len(a) == 3 and a[0] == "set" and a[1] in ("cpu", "gpu") and (a[2] == "max" or re.fullmatch(r"[0-9]{3,5}", a[2])):
+            st["mode"], st[a[1]] = "manual", 0 if a[2] == "max" else int(a[2])
+        elif a == ["forget"]:
+            g.forget()
+        else:
+            return {"error": "unknown command"}
+        save()
+        apply()
+        return status()
+
+    def end(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, end)
+    signal.signal(signal.SIGINT, end)
+
+    if os.path.exists(SOCK):
+        os.unlink(SOCK)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET if sys.platform == "linux" else socket.SOCK_STREAM)
+    old = os.umask(0o117)
+    s.bind(SOCK)
+    os.umask(old)
+    if os.geteuid() == 0:
+        os.chown(SOCK, 0, grp.getgrnam("wheel").gr_gid)
+    s.listen(8)
+    s.settimeout(0.2)
+    clock = lambda: time.clock_gettime(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC))
+    last_check, last_tick = 0, clock()
+    apply()
+    try:
+        while True:
+            try:
+                c, _ = s.accept()
+                with c:
+                    c.settimeout(1)
+                    try:
+                        a = json.loads(c.recv(4096))
+                        ok = isinstance(a, list) and all(isinstance(x, str) for x in a)
+                        c.sendall(json.dumps(command(a) if ok else {"error": "bad request"}).encode())
+                    except (OSError, ValueError):
+                        pass
+            except socket.timeout:
+                pass
+            now = clock()
+            if now - last_tick > 10:          # woke from sleep: the GPU limit is gone
+                apply(force=True)
+                g.online = None
+            last_tick = now
+            online = m.mains()
+            if online is not None:
+                drops_seen += bool(g.online and not online)
+                old = g.level, dict(g.failed)
+                if st["mode"] == "auto":
+                    g.tick(now, online, time.time())
+                else:
+                    g.online = online
+                if (g.level, g.failed) != old:
+                    print(f"zrn-power: step {old[0]} -> {g.level}", flush=True)
+                    apply()
+                    save()
+            if m.find_gpu(now) or now - last_check > 5:   # other tools may reset limits
+                last_check = now
+                apply()
+    finally:
+        m.set_cpu(0)
+        if m.gpu_max:
+            m.smi("-rgc")
+        os.unlink(SOCK)
+
+
+def client(a):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET if sys.platform == "linux" else socket.SOCK_STREAM)
+    s.settimeout(15)
+    try:
+        s.connect(SOCK)
+        s.sendall(json.dumps(a).encode())
+        r = json.loads(s.recv(65536))
+    except (OSError, ValueError) as e:
+        sys.exit(f"zrn-power: service not reachable: {e}")
+    print(json.dumps(r))
+    return 1 if "error" in r else 0
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help"):
+        sys.exit(__doc__.strip())
+    sys.exit(daemon() if a == ["daemon"] else client(a))

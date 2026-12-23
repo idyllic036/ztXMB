@@ -112,6 +112,10 @@ Wanted also Up = gear up, Down = gear down. Everything can be changed per game.
   closes over a game, so the keyboard is a keyboard again in the menu
 Super, Alt+F4, Ctrl+Alt+Fn and media keys always reach the compositor.
 
+## Charger guard (user decision, 2026-12-23)
+`zrn-power` (power/, lead) lowers CPU and GPU clock limits when the weak
+charger cuts out repeatedly; automatic, manual and off. See its docstring.
+
 ## Building
 Source of truth is ~/zrn-xmb on the Mac. Build on the Linux laptop
 (192.168.8.102) in ~/zrn-xmb-build/<agent>/, synced with rsync. Leave

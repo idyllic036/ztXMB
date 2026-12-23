@@ -1,0 +1,18 @@
+[Unit]
+Description=Charger guard: lowers CPU and GPU clocks when the charger cuts out
+After=systemd-modules-load.service
+
+[Service]
+ExecStart=/usr/bin/zrn-power daemon
+Restart=on-failure
+RestartSec=3
+StateDirectory=zrn-power
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run /var/lib/zrn-power
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

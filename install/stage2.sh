@@ -26,7 +26,7 @@ if get assets.tar.gz /tmp/a.tgz; then
   tar -xzf /tmp/a.tgz -C $R/usr/share/zrn-xmb/assets --no-same-owner
 fi
 get greetd.toml $R/etc/greetd/config.toml
-arch-chroot $R systemctl enable greetd
+arch-chroot $R systemctl enable greetd zrn-power
 arch-chroot $R systemctl set-default graphical.target
 echo "ZRN-STEP proton"
 P=GE-Proton11-19

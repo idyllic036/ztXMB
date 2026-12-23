@@ -20,7 +20,8 @@ build() { arch-meson zrn-xmb build; meson compile -C build; }
 package() {
   meson install -C build --destdir "$pkgdir"
   cd zrn-xmb
-  install -Dm755 install/zrn-xmb-session install/zrn-proton tools/zrn-xmb-extract -t "$pkgdir/usr/bin"
+  install -Dm755 install/zrn-xmb-session install/zrn-proton tools/zrn-xmb-extract power/zrn-power -t "$pkgdir/usr/bin"
   install -Dm644 install/zrn-xmb.desktop -t "$pkgdir/usr/share/wayland-sessions"
+  install -Dm644 power/zrn-power.service -t "$pkgdir/usr/lib/systemd/system"
   install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/zrn-xmb"
 }
