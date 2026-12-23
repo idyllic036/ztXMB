@@ -1,0 +1,285 @@
+#!/usr/bin/python3 -I
+"""zrn-files: copy, move, delete and rename for the file manager of the XMB.
+
+  zrn-files copy|move DEST SRC...     zrn-files delete SRC...
+  zrn-files rename SRC NAME           zrn-files mkdir DIR NAME
+One JSON object per line: progress, then the result. SIGTERM cancels. Works only
+in the home folder and on external drives.
+"""
+import ctypes, errno, json, os, re, signal, stat, sys, time
+from pathlib import Path
+
+HOME = Path(os.path.realpath(Path.home()))
+MEDIA = Path(os.path.realpath(os.environ.get("ZRN_MEDIA_DIR") or f"/run/media/{HOME.name}"))
+STEP = 4 << 20       # one read
+FLUSH = 64 << 20     # so that the progress of a slow USB stick is the truth
+WHY = {errno.ENOSPC: "There is not enough free space.", errno.EDQUOT: "There is not enough free space.",
+       errno.EROFS: "The drive is read-only.", errno.EACCES: "You have no access to {}.",
+       errno.EPERM: "You have no access to {}.", errno.EFBIG: "{} is too large for this drive.",
+       errno.EINVAL: "The drive does not allow the name {}.", errno.ENAMETOOLONG: "The name {} is too long.",
+       errno.EIO: "The drive could not be read or written.", errno.ENOENT: "{} is no longer there.",
+       errno.ENODEV: "The drive was removed.", errno.ENXIO: "The drive was removed.",
+       errno.EBUSY: "{} is in use."}
+
+
+class Problem(Exception):
+    """Something to tell the user, in a sentence."""
+
+
+class Cancelled(BaseException):
+    pass
+
+
+def shown(p):
+    s = os.fsencode(p).decode("utf-8", "replace")
+    return "".join(c if c.isprintable() else "?" for c in s)
+
+
+def say(**k):
+    print(json.dumps(k), flush=True)
+
+
+class Progress:
+    def __init__(self, total):
+        self.total, self.done, self.last = total, 0, 0.0
+
+    def add(self, n, name):
+        self.done += n
+        if time.monotonic() - self.last > 0.25:
+            self.last = time.monotonic()
+            say(event="progress", done=min(self.done, self.total), total=self.total, name=shown(name))
+
+
+def place(path, whole=False):
+    """The absolute path, with links in the folders above it resolved. Refuses what is not the user's
+    to change; `whole` allows the home folder and drives themselves, as a destination."""
+    p = Path(os.path.abspath(path))
+    p = Path(os.path.realpath(p)) if whole else Path(os.path.realpath(p.parent)) / p.name
+    if p.is_relative_to(HOME) and (whole or p != HOME):
+        return p
+    if p.is_relative_to(MEDIA) and len(p.relative_to(MEDIA).parts) >= (1 if whole else 2):
+        return p
+    raise Problem("This cannot be changed here.")
+
+
+def check_name(name):
+    if not name or name in (".", "..") or "/" in name or "\0" in name:
+        raise Problem("This name is not possible.")
+    return name
+
+
+def free_name(folder, name):
+    """name, or 'name (2)' and so on"""
+    stem, ext = os.path.splitext(name)
+    m = re.fullmatch(r"(.*) \((\d{1,4})\)", stem, re.S)
+    base, n = (m[1], int(m[2])) if m else (stem, 1)
+    p = folder / name
+    while os.path.lexists(p):
+        n += 1
+        p = folder / f"{base} ({n}){ext}"
+    return p
+
+
+def tree_size(path):
+    """Bytes in a file or folder; links count as nothing."""
+    total, todo = 0, [path]
+    while todo:
+        p = todo.pop()
+        st = os.lstat(p)
+        if stat.S_ISDIR(st.st_mode):
+            todo += [Path(e.path) for e in os.scandir(p)]
+        elif stat.S_ISREG(st.st_mode):
+            total += st.st_size
+    return total
+
+
+def copy_file(src, dst, progress):
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with open(fd, "rb", buffering=0) as f:
+        out = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+        try:
+            with open(out, "wb", buffering=0) as g:
+                since = 0
+                while data := f.read(STEP):
+                    view = memoryview(data)
+                    while view:
+                        view = view[g.write(view):]
+                    since += len(data)
+                    if since >= FLUSH:
+                        os.fdatasync(g.fileno())
+                        since = 0
+                    progress.add(len(data), src.name)
+                st = os.fstat(f.fileno())
+                try:  # a FAT drive knows no permissions
+                    os.fchmod(g.fileno(), stat.S_IMODE(st.st_mode) & 0o777)
+                except OSError:
+                    pass
+            os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+        except BaseException:
+            os.unlink(dst)
+            raise
+
+
+def copy_link(src, dst):
+    try:
+        os.symlink(os.readlink(src), dst)
+    except OSError as e:
+        if e.errno in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL):
+            raise Problem(f"The drive cannot hold the link {shown(src.name)}.")
+        raise
+
+
+def copy_tree(src, dst, progress):
+    st = os.lstat(src)
+    if stat.S_ISLNK(st.st_mode):
+        copy_link(src, dst)
+    elif stat.S_ISREG(st.st_mode):
+        copy_file(src, dst, progress)
+    elif stat.S_ISDIR(st.st_mode):
+        os.mkdir(dst)
+        for e in sorted(os.scandir(src), key=lambda e: e.name):
+            copy_tree(src / e.name, dst / e.name, progress)
+        try:
+            os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+        except OSError:
+            pass
+    else:
+        raise Problem(f"{shown(src.name)} is not a file or folder.")
+
+
+def delete_tree(path, progress=None):
+    """Never follows a link, also if a folder is exchanged for one meanwhile."""
+    def inside(fd, name):
+        st = os.lstat(name, dir_fd=fd)
+        if stat.S_ISDIR(st.st_mode):
+            sub = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+            try:
+                if os.fstat(sub).st_dev != os.fstat(fd).st_dev:
+                    raise Problem(f"Another drive is mounted in {shown(name)}.")
+                for n in os.listdir(sub):
+                    inside(sub, os.fsdecode(n))
+            finally:
+                os.close(sub)
+            os.rmdir(name, dir_fd=fd)
+        else:
+            os.unlink(name, dir_fd=fd)
+            if progress:
+                progress.add(st.st_size if stat.S_ISREG(st.st_mode) else 0, name)
+    parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        inside(parent, path.name)
+    finally:
+        os.close(parent)
+
+
+def flush(folder):
+    """What was copied is on the drive before we say so."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        if hasattr(libc, "syncfs") and libc.syncfs(fd):
+            raise OSError(ctypes.get_errno(), "syncfs")
+    finally:
+        os.close(fd)
+
+
+def transfer(dest, sources, move):
+    dest = place(dest, whole=True)
+    if not dest.is_dir():
+        raise Problem("The folder could not be accessed.")
+    sources = [place(s) for s in sources]
+    device = os.stat(dest).st_dev
+    for s in sources:
+        if stat.S_ISDIR(os.lstat(s).st_mode) and dest.is_relative_to(s):
+            raise Problem(f"The folder {shown(s.name)} cannot be put into itself.")
+    stay = [s for s in sources if not (move and os.lstat(s).st_dev == device)]
+    sizes = {s: tree_size(s) for s in stay}
+    total = sum(sizes.values())
+    fs = os.statvfs(dest)
+    if total > fs.f_bavail * fs.f_frsize:
+        raise Problem("There is not enough free space.")
+    progress = Progress(total)
+    for s in sources:
+        if move and s.parent == dest:
+            continue
+        target = free_name(dest, s.name)
+        if s not in sizes:
+            os.rename(s, target)
+            continue
+        try:
+            copy_tree(s, target, progress)
+            if move:
+                flush(dest)
+        except BaseException:  # nothing half copied stays, the original does
+            if os.path.lexists(target):
+                delete_tree(target)
+            raise
+        if move:
+            delete_tree(s)
+    if sizes:
+        flush(dest)
+
+
+def delete(sources):
+    sources = [place(s) for s in sources]
+    progress = Progress(sum(tree_size(s) for s in sources))
+    for s in sources:
+        delete_tree(s, progress)
+
+
+def rename(src, name):
+    src = place(src)
+    os.lstat(src)
+    new = place(src.parent / check_name(name))
+    # On FAT and NTFS "a" and "A" are the same file: that is no collision.
+    if os.path.lexists(new) and not os.path.samestat(os.lstat(src), os.lstat(new)):
+        raise Problem("This name exists already.")
+    os.rename(src, new)
+    say(ok=True, path=shown(new))
+
+
+def mkdir(folder, name):
+    folder = place(folder, whole=True)
+    new = free_name(folder, check_name(name))
+    os.mkdir(new)
+    say(ok=True, path=shown(new))
+
+
+def main(a):
+    cmd, a = (a[0], a[1:]) if a else ("", [])
+    if cmd in ("copy", "move") and len(a) >= 2:
+        transfer(a[0], a[1:], cmd == "move")
+        say(ok=True)
+    elif cmd == "delete" and a:
+        delete(a)
+        say(ok=True)
+    elif cmd == "rename" and len(a) == 2:
+        rename(*a)
+    elif cmd == "mkdir" and len(a) == 2:
+        mkdir(*a)
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
+
+
+def cancel(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # once is enough; cleaning up takes a moment
+    raise Cancelled
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, cancel)
+    try:
+        code = main(sys.argv[1:])
+    except Problem as e:
+        say(ok=False, why=str(e))
+        code = 1
+    except Cancelled:
+        say(ok=False, why="Cancelled.")
+        code = 1
+    except OSError as e:
+        name = shown(os.path.basename(e.filename)) if isinstance(e.filename, (str, bytes)) else "the file"
+        say(ok=False, why=WHY.get(e.errno, "An error occurred with {}.").format(name))
+        code = 1
+    sys.exit(code)

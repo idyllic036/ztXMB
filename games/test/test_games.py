@@ -349,7 +349,7 @@ if a[0] == "run":
                 "Pbp Game": "ps1", "Need for Speed Most Wanted": "gc", "Super Test": "gc", "Wii Test": "wii",
                 "Ciso Test": "wii", "Gcz Test": "gc", "NFS Most Wanted": "windows"}
         self.assertEqual({k: v["system"] for k, v in g.items()}, want)
-        self.assertEqual(set(g["Iso Game"]), {"id", "name", "system", "path", "icon", "profile", "ready", "why", "region"})
+        self.assertEqual(set(g["Iso Game"]), {"id", "name", "system", "path", "icon", "profile", "ready", "why", "region", "drive"})
         self.assertEqual(Path(g["NEED FOR SPEED™: Most Wanted"]["icon"]).name, "ICON0.PNG")
         for n in ("Iso Game", "Pbp Game"):
             self.assertEqual(Path(g[n]["icon"]).read_bytes()[:8], PNG[:8])

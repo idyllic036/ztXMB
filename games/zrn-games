@@ -9,6 +9,8 @@
   zrn-games setup SYSTEM [FILE]     ps3: firmware (PUP) or a PKG; ps1, ps2: a BIOS
                                     file, or a .zip or folder with several
   zrn-games bios [SYSTEM CHOICE]    which BIOS ps1 and ps2 use: auto usa europe japan
+  zrn-games scan PATH               search a drive or folder for games
+  zrn-games choose                  add or remove what stdin says, JSON lines
 Systems: ps3 ps2 ps1 gc wii windows. Games: ~/Games/<System>, BIOS: ~/Games/BIOS.
 """
 import ctypes, fcntl, gzip, hashlib, json, os, re, resource, select, shutil, signal, socket, struct, \
@@ -32,6 +34,9 @@ GAMES = Path(os.environ.get("ZRN_GAMES_DIR") or HOME / "Games")
 BIOS = GAMES / "BIOS"
 EMU = Path(os.environ.get("ZRN_EMU_ROOT") or "/opt/zrn-emu")
 DB = DATA / "emu-games.json"
+WINDOWS_DB = DATA / "games.json"  # zrn-proton's
+MEDIA = Path(os.environ.get("ZRN_MEDIA_DIR") or f"/run/media/{HOME.name}")
+INDEX = Path(os.environ.get("ZRN_GAME_INDEX") or "/usr/share/zrn-xmb/pc-games.tsv.gz")
 STATE = DATA / "emu-config.json"  # digests of the pad files we wrote ourselves
 
 PS1_EXT = {".cue", ".chd", ".iso", ".img", ".bin", ".pbp", ".m3u", ".ecm", ".mds", ".ccd"}
@@ -676,6 +681,17 @@ def rpcs3_dir(which):
     return root / which
 
 
+def drive_of(path):
+    """The name of the external drive a game is on, or None"""
+    path = Path(path)
+    return path.relative_to(MEDIA).parts[0] if path != MEDIA and path.is_relative_to(MEDIA) else None
+
+
+def unplugged(path):
+    d = drive_of(path)
+    return d is not None and not os.path.ismount(MEDIA / d)
+
+
 def scan(system):
     exts = SYSTEMS[system][2]
     found = files_below(GAMES / SYSTEMS[system][1], exts)
@@ -701,8 +717,19 @@ def emulated():
             for p in scan(system):
                 todo.setdefault(p, system)
     for path, v in added.items():
-        if v.get("system") in SYSTEMS and os.path.exists(path):
-            todo.setdefault(Path(path), v["system"])
+        if v.get("system") in SYSTEMS and v["system"] != "windows":
+            if os.path.exists(path):
+                todo.setdefault(Path(path), v["system"])
+            elif unplugged(path):  # what we knew about it when it was there
+                e = old.get(path)
+                i = e["info"] if isinstance(e, dict) and isinstance(e.get("info"), dict) else {}
+                if e:
+                    new[path] = e
+                icon = i.get("icon")
+                out.append({"id": f"{v['system']}-{digest(path)}", "system": i.get("system") or v["system"],
+                            "name": clean(v.get("name") or i.get("title") or "") or from_file_name(Path(path)),
+                            "path": Path(path), "icon": icon if icon and os.path.exists(icon) else None,
+                            "serial": i.get("serial") or "", "region": i.get("region")})
     for path, system in todo.items():
         k = shown(path)
         if k in hidden:
@@ -1745,7 +1772,7 @@ def guarded(cmd, cwd=None, env=None, out=None, pidfile=None, windows_game=None, 
 
 def run(gid):
     game = find(gid)
-    problem = why_not(game["system"])
+    problem = f"Connect the drive {clean(drive_of(game['path']))}." if unplugged(game["path"]) else why_not(game["system"])
     if problem:
         raise Problem(problem)
     if running(gid):
@@ -1999,16 +2026,343 @@ def setup(system, file=None):
         raise Problem("This system needs no files.")
 
 
+# ---- finding games on a drive ----
+
+# Never games, and full of programs
+PRUNE = {"$recycle.bin", "system volume information", "windows", "windows.old", "winnt", "perflogs", "programdata",
+         "msocache", "recovery", "$windows.~bt", "$windows.~ws", "node_modules", "site-packages", "__pycache__",
+         "common files", "windowsapps", "lost+found", "drivers", "driverstore", "appdata", "dotnet", "winsxs",
+         "_redist", "_commonredist", "commonredist", "redist", "redistributables", "__installer", "directx",
+         "battleye", "easyanticheat", "steamworks shared", "found.000"}
+NOT_A_GAME = re.compile(r"unins|setup|install|redist|crash|report|dxweb|dotnet|vc_?red|helper|updat|patch|"
+                        r"directx|config|settings|server|benchmark|easyanticheat|battleye|beservice|quicksfv|"
+                        r"cefprocess|webhelper|7z|editor|_be$", re.I)
+# Program names that say nothing about which game it is
+COMMON = {"game", "launcher", "start", "play", "run", "main", "client", "app", "nw", "electron", "dosbox", "scummvm",
+          "java", "javaw", "python", "pythonw", "autorun", "launch", "engine", "udk", "player", "menu", "config",
+          "setup", "boot", "build", "demo", "editor", "server", "loader", "gamelauncher", "startup", "index", "test",
+          "steam", "epicgameslauncher", "chrome", "firefox", "mame", "retroarch", "love", "renpy", "nwjs", "tool"}
+TRACES = {"unityplayer.dll": "Unity", "steam_api.dll": "Steam", "steam_api64.dll": "Steam", "data.win": "GameMaker",
+          "gameassembly.dll": "Unity", "galaxy.dll": "GOG", "galaxy64.dll": "GOG", "fmod.dll": "", "fmodex.dll": "",
+          "bink2w64.dll": "", "binkw32.dll": "", "binkw64.dll": "", "eossdk-win64-shipping.dll": "Epic Games",
+          "rgss3.dll": "RPG Maker", "rgss301.dll": "RPG Maker", "d3dx9_43.dll": "", "xinput1_3.dll": "",
+          "fna.dll": "", "monogame.framework.dll": "", "openal32.dll": "", "soft_oal.dll": "", "physxloader.dll": "",
+          "unitycrashhandler64.exe": "Unity", "unitycrashhandler32.exe": "Unity", "data.pck": "Godot"}
+STORES = re.compile(r"/(steamapps/common|gog games|gog galaxy/games|epic games|ea games|origin games|"
+                    r"ubisoft game launcher/games|riot games|games|xboxgames|spiele|jeux|juegos)/[^/]+$", re.I)
+# With so many games every English word is the name of one: these are what they are nearly always
+TOOLS = set("""7z 7zfm winrar rar unrar audition audacity reaper ableton origin eadesktop upc galaxyclient signal slack notion
+obsidian brave opera vivaldi chromium msedge iexplore explorer cmd powershell regedit taskmgr notepad calc mspaint wordpad
+node npm deno bun ruby perl lua php pip cargo rustc go dotnet git bash sh gcc clang make cmake ninja link cl nasm gdb
+eclipse processing arduino octave matlab maple blender krita inkscape gimp photoshop illustrator premiere afterfx everything
+nero winamp foobar2000 aimp vlc kodi plex stremio spotify itunes discord skype zoom teams telegram whatsapp thunderbird
+outlook excel winword powerpnt onenote access atom code devenv sublime_text driver updater dxwebsetup putty rufus etcher
+daemon poweriso ultraiso imgburn handbrake calibre evernote dropbox onedrive steamwebhelper atlas docker john hashcat
+wireshark nmap autoruns procmon procexp prey cura fusion360 sketchup acad autocad cinema 4d nuke houdini maya motion
+compressor flash fireworks dreamweaver director bridge encore soundbooth cubase nuendo sonar logic reason traktor
+serato vegas forge acid mixcraft goldwave wavelab resolve lightworks shotcut openshot kdenlive obs obs32 obs64""".split())
+PLACES = {"", "bin", "binaries", "win64", "win32", "x64", "x86", "game", "build", "bin/x64", "bin/win64", "bin/x86",
+          "binaries/win64", "binaries/win32", "system"}
+
+
+NAME_ONLY = "It has the name of a game, but may be another program."
+
+
+def squash(s): return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+class Index:
+    """The PC games of the world: which folder, which program (tools/game-index.py)."""
+
+    def __init__(self):
+        self.folders, self.programs = {}, {}
+        try:
+            with gzip.open(INDEX, "rt", encoding="utf-8") as f:
+                for line in f:
+                    name, steam, folders, programs = line.rstrip("\n").split("\t")
+                    row = (name, [p for p in programs.split("|") if p])
+                    for k in {squash(name), *map(squash, folders.split("|"))}:
+                        if len(k) > 1:
+                            self.folders.setdefault(k, []).append(row)
+                    for p in row[1]:
+                        self.programs.setdefault(p.rpartition("/")[2], []).append((row, p))
+        except (OSError, EOFError, ValueError, zlib.error) as e:
+            print("zrn-games: no list of PC games:", clean(e), file=sys.stderr)
+
+
+class Search:
+    """Goes through a drive once. A folder that is a game is not looked into any further."""
+
+    def __init__(self, top):
+        self.top, self.index = top, Index()
+        self.folders = self.found = self.left_out = 0
+        self.last = 0.0
+        d = load_json(DB)
+        self.offered = {x for x in d.get("offered", []) if isinstance(x, str)} \
+            if isinstance(d.get("offered"), list) else set()
+        windows_games = load_json(WINDOWS_DB).get("added")
+        self.added = set(user_games(d)[0]) | set(windows_games if isinstance(windows_games, dict) else {})
+
+    def likely(self, name, base, program, names=None):
+        """Is the name enough? One short word is not; then the folder must show that it is a game."""
+        if self.traces(base, names) or program.parent != base and self.traces(program.parent):
+            return True
+        if squash(program.stem) in TOOLS:
+            return False
+        # The long name must be the one on the drive: "Reaper" is not "Reaper - Tale of a Pale Swordsman"
+        full = squash(name) in (squash(base.name), squash(program.stem)) and len(squash(name)) >= 10 and " " in name
+        return full or bool(STORES.search(base.as_posix()))
+
+    def tick(self):
+        if time.monotonic() - self.last > 0.25:
+            self.last = time.monotonic()
+            print(json.dumps({"event": "progress", "folders": self.folders, "found": self.found}), flush=True)
+
+    def report(self, path, name, system, size, sure, why):
+        if shown(path) != str(path):  # not valid text: it could not be started later
+            self.left_out += 1
+            return
+        self.found += 1
+        p = str(path)
+        print(json.dumps({"event": "game", "path": p, "name": clean(name), "system": system, "size": size,
+                          "sure": sure, "why": why, "added": p in self.added or path.is_relative_to(GAMES),
+                          "new": digest(p) not in self.offered and p not in self.added
+                          and not path.is_relative_to(GAMES)}), flush=True)
+
+    def below(self, d, depth=6, most=20000):
+        """({program relative to d, lower case: path}, bytes of all files)"""
+        programs, size, todo, seen = {}, 0, [(d, "", 0)], 0
+        while todo and seen < most:
+            folder, rel, level = todo.pop()
+            try:
+                entries = list(os.scandir(folder))
+            except OSError:
+                continue
+            self.folders += 1
+            self.tick()
+            for e in entries:
+                seen += 1
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        if level < depth:
+                            todo.append((e.path, f"{rel}{e.name.lower()}/", level + 1))
+                    elif e.is_file(follow_symlinks=False):
+                        size += e.stat(follow_symlinks=False).st_size
+                        if e.name.lower().endswith((".exe", ".bat")):
+                            programs[rel + e.name.lower()] = Path(e.path)
+                except OSError:
+                    continue
+        return programs, size
+
+    def main_program(self, d, programs):
+        """The program that looks most like the game itself, as zrn-proton picks it"""
+        best = None
+        for rel, p in programs.items():
+            folder, _, name = rel.rpartition("/")
+            if not name.endswith(".exe") or NOT_A_GAME.search(name[:-4]) or set(folder.split("/")) & PRUNE:
+                continue
+            a, b = squash(name[:-4]), squash(d.name)
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            rank = (bool(a and b and (a in b or b in a)) or "shipping" in name, folder in PLACES, size)
+            if best is None or rank > best[0]:
+                best = (rank, p)
+        return best
+
+    def windows(self, d, programs_here, names):
+        """Is this folder a Windows game? True if so."""
+        rows = self.index.folders.get(squash(d.name), []) if d != self.top else []
+        if rows:
+            programs, size = self.below(d)
+            for name, wanted in sorted(rows, key=lambda r: squash(r[0]) != squash(d.name)):
+                for w in wanted:
+                    if w not in programs:
+                        continue
+                    sure = self.likely(name, d, programs[w])
+                    if not sure and squash(programs[w].stem) in TOOLS:
+                        continue
+                    self.report(programs[w], name, "windows", size, sure, None if sure else NAME_ONLY)
+                    return True
+            best = self.main_program(d, programs)
+            # A folder "Games" or "Tools" is also called like some game: only with the program close by
+            if best and best[1].parent.relative_to(d).as_posix().lower().replace(".", "", 1) in PLACES:
+                known = [r for r in rows if squash(r[0]) == squash(d.name)] or rows
+                like = best[0][0] and self.likely(known[0][0], d, best[1])
+                if like or squash(best[1].stem) not in TOOLS and self.traces(best[1].parent):
+                    self.report(best[1], known[0][0], "windows", size, like, None if like else NAME_ONLY)
+                    return True
+        if not programs_here:
+            return False
+        for low, p in programs_here.items():
+            stem = low.rpartition(".")[0]
+            if stem in COMMON or len(stem) < 3:
+                continue
+            for (name, _), rel in self.index.programs.get(low, []):
+                depth = rel.count("/")
+                base = d.parents[depth - 1] if depth and depth <= len(d.parents) else d
+                if depth and p.relative_to(base).as_posix().lower() != rel:
+                    continue
+                games = {r[0] for r, _ in self.index.programs[low]}
+                alike = squash(stem) in squash(name) or squash(name) in squash(base.name)
+                sure = len(games) == 1 and len(stem) > 3 and alike and self.likely(name, base, p, names)
+                if not sure and (squash(stem) in TOOLS or NOT_A_GAME.search(stem) or not alike):
+                    continue
+                _, size = self.below(d) if d != self.top else ({}, p.stat().st_size)
+                self.report(p, name, "windows", size, sure,
+                            None if sure else NAME_ONLY)
+                return d != self.top
+        traces = self.traces(d, names)
+        if traces and d != self.top:
+            best = self.main_program(d, programs_here)
+            if best:
+                kit = next((t for t in traces if t), "")
+                _, size = self.below(d)
+                self.report(best[1], from_file_name(d), "windows", size, False,
+                            f"Not in the list of games, but made with {kit}." if kit in ("Unity", "GameMaker", "RPG Maker")
+                            else "Not in the list of games, but it has the files of one.")
+                return True
+        return False
+
+    @staticmethod
+    def traces(d, names=None):
+        if names is None:
+            try:
+                names = {e.name.lower() for e in os.scandir(d)}
+            except OSError:
+                return []
+        return [TRACES[n] for n in sorted(names & TRACES.keys())]
+
+    def image(self, p):
+        """A disc image counts only if the disc itself says what it is."""
+        try:
+            system = kind_of(p)
+            if system and system != "windows":
+                i = inspect(system, p)
+                if i["serial"] or p.suffix.lower() == ".m3u":
+                    self.report(p, i["title"], i["system"], p.stat().st_size, True, None)
+                    return
+        except (Problem, *UNREADABLE):
+            pass
+        self.left_out += 1
+
+    def run(self):
+        todo, seen, images = [(self.top, 0)], set(), PS1_EXT | PS2_EXT | GC_EXT
+        while todo:
+            d, level = todo.pop()
+            try:
+                st = os.stat(d)
+                if (st.st_dev, st.st_ino) in seen and st.st_ino:
+                    continue
+                seen.add((st.st_dev, st.st_ino))
+                entries = sorted(os.scandir(d), key=lambda e: e.name)
+            except OSError:
+                continue
+            self.folders += 1
+            self.tick()
+            files, folders = {}, []
+            for e in entries:
+                if e.name.startswith((".", "$")):
+                    continue
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        if e.name.lower() not in PRUNE:
+                            folders.append(Path(e.path))
+                    elif e.is_file(follow_symlinks=False):
+                        files[e.name.lower()] = Path(e.path)
+                except OSError:
+                    continue
+            if ps3_folder(d) and d != self.top:
+                i = inspect("ps3", d)
+                if i["category"] not in ("GD", "SD"):
+                    self.report(d, i["title"], "ps3", self.below(d)[1], True, None)
+                continue
+            programs = {n: p for n, p in files.items() if n.endswith(".exe")}
+            if self.windows(d, programs, set(files)):
+                continue
+            self.left_out += len(programs)
+            discs = {p for n, p in files.items() if Path(n).suffix in images and Path(n).suffix != ".gz"}
+            parts = set()
+            for p in sorted(discs):
+                if p.suffix.lower() in (".cue", ".m3u"):
+                    try:
+                        parts.update(cue_files(p))
+                    except (OSError, ValueError):
+                        pass
+            for p in sorted(discs - parts):
+                self.image(p)
+                self.tick()
+            if level < 10 and len(seen) < 200000:
+                todo += [(f, level + 1) for f in reversed(folders)]
+
+
+def search(path):
+    top = norm(path)
+    if not top.is_dir():
+        raise Problem("The folder could not be accessed.")
+    os.nice(10)
+    s = Search(top)
+    s.run()
+    print(json.dumps({"event": "done", "games": s.found, "left_out": s.left_out}))
+
+
+def choose():
+    """Everything in the list counts as offered from now on, taken or not."""
+    wanted = []
+    for line in sys.stdin.buffer:
+        try:
+            j = json.loads(line)
+            if not isinstance(j["add"], bool) or not isinstance(j["path"], str) or not j["path"].startswith("/"):
+                raise ValueError
+            wanted.append((norm(j["path"]), clean(j.get("name") or "") or None, j["add"]))
+        except (ValueError, KeyError, TypeError):
+            raise Problem("The list of games could not be read.")
+    windows_games = load_json(WINDOWS_DB).get("added")
+    windows_games = windows_games if isinstance(windows_games, dict) else {}
+    before, _ = user_games()
+    plus = minus = 0
+    systems, trouble = {}, None
+    for path, name, yes in wanted:
+        there = str(path) in before or str(path) in windows_games
+        if yes and not there and path.exists():
+            systems[path] = kind_of(path)
+        if (systems.get(path) if yes else "windows" if str(path) in windows_games else None) == "windows":
+            r = subprocess.run(["zrn-proton", "add", str(path)] + ([name] if name else []) if yes else
+                               ["zrn-proton", "remove", str(path)], env=proton_env(), capture_output=True)
+            if r.returncode:
+                trouble = clean(r.stderr) or "A game could not be added."
+            else:
+                plus, minus = plus + yes, minus + (not yes)
+    with locked(DB) as d:
+        added, hidden = user_games(d)
+        offered = {x for x in d.get("offered", []) if isinstance(x, str)} if isinstance(d.get("offered"), list) else set()
+        for path, name, yes in wanted:
+            k = str(path)
+            offered.add(digest(path))
+            if yes and systems.get(path) not in (None, "windows"):
+                added[k] = {"system": systems[path], "name": name}
+                hidden.discard(k)
+                plus += 1
+            elif not yes and added.pop(k, None):
+                minus += 1
+        d["added"], d["hidden"], d["offered"] = added, sorted(hidden), sorted(offered)
+    if trouble:
+        raise Problem(trouble)
+    print(json.dumps({"ok": True, "added": plus, "removed": minus}))
+
+
 def list_games():
     games = sorted(emulated() + list(windows()), key=lambda g: (g["name"].casefold(), g["id"]))
     profiles_for(games)
     why = {s: why_not(s) for s in {g["system"] for g in games}}
     for g in games:
-        s = g["system"]
+        s, drive = g["system"], drive_of(g["path"])
+        gone = f"Connect the drive {clean(drive)}." if unplugged(g["path"]) else why[s]
         print(json.dumps({"id": g["id"], "name": g["name"], "system": s, "path": shown(g["path"]),
                           "icon": shown(g["icon"]) if g["icon"] else None, "profile": g["profile"],
-                          "region": g.get("region"),
-                          "ready": why[s] is None, "why": why[s]}))
+                          "region": g.get("region"), "drive": clean(drive) if drive else None,
+                          "ready": gone is None, "why": gone}))
 
 
 def list_systems():
@@ -2021,7 +2375,8 @@ def list_systems():
 def main(a):
     commands = {"list": (list_games, 0, 0), "systems": (list_systems, 0, 0), "run": (run, 1, 1),
                 "kill": (kill, 1, 1), "add": (add, 1, 2), "remove": (remove, 1, 1),
-                "open": (open_system, 1, 1), "setup": (setup, 1, 2), "bios": (bios_command, 0, 2)}
+                "open": (open_system, 1, 1), "setup": (setup, 1, 2), "bios": (bios_command, 0, 2),
+                "scan": (search, 1, 1), "choose": (choose, 0, 0)}
     do, least, most = commands.get(a[0] if a else "", (None, 0, 0))
     if not do or not least <= len(a) - 1 <= most:
         print(__doc__.strip(), file=sys.stderr)

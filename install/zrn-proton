@@ -12,6 +12,7 @@ HOME = Path.home()
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "zrn-xmb"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "zrn-xmb/exe-icons"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "zrn-proton"
+MEDIA = Path(os.environ.get("ZRN_MEDIA_DIR") or f"/run/media/{HOME.name}")
 GAMES = Path(os.environ.get("ZRN_GAMES_DIR") or HOME / "Games")
 PROTON_ROOT = Path(os.environ.get("ZRN_PROTON_ROOT") or "/opt/zrn-proton")
 DB = DATA / "games.json"
@@ -114,11 +115,17 @@ def icon(exe):
         return None
 
 
+def drive(exe):
+    """The external drive a program is on, or None"""
+    return MEDIA / exe.relative_to(MEDIA).parts[0] if exe != MEDIA and exe.is_relative_to(MEDIA) else None
+
+
 def entries():
     db = load()
     seen = set()
     for exe, name in db["added"].items():
-        if Path(exe).is_file():
+        d = drive(Path(exe))
+        if Path(exe).is_file() or d and not d.is_mount():  # not connected: it comes back
             seen.add(exe)
             yield name, Path(exe)
     for name, exe in scan():
@@ -134,7 +141,11 @@ def environment(exe):
         sys.exit("zrn-proton: umu-launcher is not installed")
     pfx = prefix(exe)
     pfx.mkdir(parents=True, exist_ok=True)
-    return dict(os.environ, WINEPREFIX=str(pfx), PROTONPATH=str(p),
+    more = {}
+    if drive(exe):  # umu shows its container only the folder of the program; the game may be above it
+        paths = [os.environ.get("PRESSURE_VESSEL_FILESYSTEMS_RW"), str(drive(exe))]
+        more["PRESSURE_VESSEL_FILESYSTEMS_RW"] = ":".join(filter(None, paths))
+    return dict(os.environ, **more, WINEPREFIX=str(pfx), PROTONPATH=str(p),
                 GAMEID=os.environ.get("GAMEID", "umu-default"), STORE="none")
 
 
