@@ -67,6 +67,41 @@ new widgets, no toolkit windows, no web-style cards.
 - The internal panel is CMN 0x1521 (N156HRA-EA1), 1920x1080@144.
 - Everything must be laid out properly at 1366x768.
 
+## Log screen (user decision, 2026-12-23)
+With an external display AND the internal panel connected, the menu and games
+stay on the external one (the Panasonic TV on the user's desk) and the internal
+panel shows a text log, like a text console. This replaces "never enable the
+internal panel" above only in so far as the log program may light it.
+- `zrn-xmb-comp` still never enables, renders to or places windows on the
+  panel. It leases the panel's connector (`wlr_drm_create_lease`) and starts
+  `zrn-xmb-log`, passing the lease as a file descriptor (`--lease-fd N`). Last
+  external display gone: end the lease, wait for it, then use the panel for the
+  menu as before. External one back: lease again. A lease that fails is logged
+  and leaves the panel dark; it must never harm the session. The program is
+  restarted with growing pauses if it dies. No lease with only one display.
+- `zrn-xmb-log`: plain KMS with dumb buffers, text drawn by the CPU. No GL, GBM,
+  EGL, Vulkan or Wayland. Redraws only when there is something new, at most 10
+  times a second, and asleep otherwise. Bursts are thinned with a line saying
+  how many lines were left out. Low CPU and I/O priority: a game must not notice.
+- Content: follows the journal: time, source, text; colour by priority. The
+  session (compositor, shell), every program started from the menu, emulators,
+  umu/Proton, padmap, zrn-power, and kernel and system messages from warning up.
+- Every program started from the menu writes to the journal under its own
+  identifier (`systemd-cat -t zrn-app-NAME` or the same by library). `zrn-games`
+  does this for games and also follows an emulator's own log file if it does not
+  write to stdout. Detailed Proton/Wine logs cost speed: off unless chosen.
+- Settings file `$XDG_CONFIG_HOME/zrn-xmb/logscreen.conf`, written by the shell,
+  watched by the program (changes apply at once): `enabled = true`,
+  `brightness = 30` (percent, 1 to 100), `detail = normal|detailed`.
+  `enabled = false` switches the panel and its backlight off completely; the
+  lease stays. The panel's brightness before the change is put back when the
+  panel returns to the menu.
+- Shell: Settings > Display Settings > "Log Screen" (On/Off), "Log Screen
+  Brightness" and "Log Detail", shown only while the log screen is in use
+  (`$XDG_RUNTIME_DIR/zrn-xmb-log.state` exists). Same rows and panels as the
+  other settings. The usual "Brightness" row is hidden then: it means the same
+  backlight.
+
 ## Start-up (user decision, 2026-12-23)
 The start should replicate the PS3: its boot chime and boot sequence, then the
 wave and the menu, with its wallpapers/themes selectable in Settings. Uses the
