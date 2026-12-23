@@ -7,8 +7,8 @@ qemu-img create -q -f qcow2 -F raw -b "${IMG:-$V/zrn-arch.img}" test.qcow2 12803
 cp /usr/share/edk2/x64/OVMF_VARS.4m.fd vars-test.fd
 unit=$(printf "[Unit]\nAfter=multi-user.target graphical.target sound.target\n[Service]\nType=exec\nExecStartPre=/usr/bin/sleep ${WAIT:-12}\nExecStart=/bin/bash /run/credentials/@system/zrncheck\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n" | base64 -w0)
 drop=$(printf '[Unit]\nWants=zrncheck.service\n' | base64 -w0)
-{ printf 'io.systemd.credential.binary:zrncheck='; base64 -w0 "$V/vm-check.sh"; } > smb.check
-G=${GPU:-virtio-gpu-gl-pci}; DISP=${DISP:-egl-headless}
+{ printf 'io.systemd.credential.binary:zrncheck='; cat "$V/vm-check.sh" > check.tmp; [ -z "${GAMES:-}" ] || sed -i "/ZRN-CHECK end/d" check.tmp; [ -z "${GAMES:-}" ] || { cat "$V/vm-check-games.sh"; echo 'echo "ZRN-CHECK end"'; } >> check.tmp; base64 -w0 check.tmp; } > smb.check
+G=${GPU:-virtio-gpu-pci}; DISP=${DISP:-none}
 qemu-system-x86_64 -name zrn-arch-boot -machine q35,accel=kvm -cpu host -smp 3 -m ${MEM:-2560} \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
   -drive if=pflash,format=raw,file=vars-test.fd \
@@ -18,6 +18,7 @@ qemu-system-x86_64 -name zrn-arch-boot -machine q35,accel=kvm -cpu host -smp 3 -
   -smbios type=11,path=smb.check \
   -smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.zrncheck.service=$unit" \
   -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.graphical.target=$drop" \
+  -smbios "type=11,value=io.systemd.credential:tmpfiles.extra=f+ /etc/environment 0644 root root - WLR_RENDERER_ALLOW_SOFTWARE=1" \
   -serial file:boot.log -qmp unix:qmp.sock,server,nowait -no-reboot & Q=$!
 trap 'kill $Q 2>/dev/null; rm -f test.qcow2' EXIT
 python3 -I - "$T" <<'P'
