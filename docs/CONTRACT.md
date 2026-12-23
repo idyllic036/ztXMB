@@ -1,0 +1,55 @@
+# zrn-xmb: shared contract
+
+An XMB-style (PS3 XrossMediaBar) session for Arch Linux, in C11. No existing DE
+or third-party shell. Target: ASUS TUF A15 FA506NCR, Ryzen 7 7435HS (no iGPU),
+RTX 3050 Mobile (nvidia-open), 1920x1080@144 internal panel, optional HDMI TV.
+
+## Programs
+| Program | Dir | Role |
+|---|---|---|
+| `zrn-xmb-comp` | src/comp | wlroots 0.20 compositor (wlr_scene, xdg-shell, layer-shell, Xwayland, input, outputs) |
+| `zrn-xmb-shell` | src/shell | Wayland client: EGL + GLES2 + FreeType; draws the wave and the cross menu |
+| `zrn-xmb-extract` | tools | Python 3; turns the user's own PS3UPDAT.PUP into a local asset directory |
+
+## Ownership (edit only your own paths)
+- firmware agent: tools/, docs/xmb-spec.md, docs/firmware-notes.md
+- compositor agent: src/comp/, protocol/, docs/compositor.md
+- shell agent: src/shell/, docs/shell.md
+- lead: everything else (top-level meson.build, install/, this file).
+  Each src dir has its own meson.build, reached by `subdir()`.
+
+## Interface: compositor <-> shell
+- Compositor starts the shell (`-s CMD`, default `zrn-xmb-shell`), restarts it
+  if it crashes (with backoff), and sets WAYLAND_DISPLAY.
+- The shell makes one wlr-layer-shell surface per output, namespace
+  `zrn-xmb`, anchored to all edges, exclusive zone -1.
+  - No app open: layer BACKGROUND, keyboard interactivity EXCLUSIVE.
+  - App open and menu summoned: layer OVERLAY, keyboard EXCLUSIVE, drawn
+    translucent over the app.
+  - App open and menu hidden: layer BACKGROUND, keyboard NONE.
+- Private protocol `protocol/zrn-xmb-v1.xml`, global `zrn_xmb_manager_v1`, v1:
+  - request `close_active()`: ask the focused app to close
+  - request `focus_app()`: give focus back to the app
+  - request `quit_session()`: end the session
+  - event `menu_toggle()`: Super key tapped alone, or gamepad Guide button
+  - event `app_state(uint running, string app_id, string title)`: sent on bind
+    and on every change; running = number of mapped toplevels
+- Toplevels are fullscreen by default; dialogs (with a parent) are centred.
+- The shell launches apps itself (double fork, setsid) from .desktop files.
+- Gamepad: the shell reads evdev directly for navigation; the compositor only
+  watches BTN_MODE.
+
+## Assets
+Search order: `$ZRN_XMB_ASSETS`, `$XDG_DATA_HOME/zrn-xmb/assets`,
+`/usr/share/zrn-xmb/assets`. Layout: `icons/*.png`, `sounds/*.wav`,
+`fonts/*.ttf`, `manifest.json`.
+**Every asset is optional.** Without them the shell must look complete using
+its own drawn icons and a system font.
+Nothing extracted from Sony firmware, and no key material, goes into git.
+
+## Building
+Source of truth is ~/zrn-xmb on the Mac. Build on the Linux laptop
+(192.168.8.102) in ~/zrn-xmb-build/<agent>/, synced with rsync. Leave
+everything else on that machine alone: no sudo, no package installs, no
+service changes. It is somebody's daily machine with ~7 GB RAM available: at
+most `ninja -j3`, and stop what you start.
