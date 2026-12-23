@@ -45,6 +45,7 @@ enum media_cmd {
 struct config {
 	char *cmd[CMD_COUNT];
 	bool tap, natural_scroll;
+	bool no_log_screen; /* never lease the internal panel */
 	bool start_maximized; /* window_state = maximized */
 	int repeat_rate, repeat_delay;
 	int cursor_hide_ms;
@@ -169,7 +170,9 @@ struct output {
 	bool wake;      /* switch on once the log screen's lease has ended */
 	struct wl_list layers[4]; /* layer.link, newest first */
 	struct wl_event_source *retry; /* repaint after a failed commit */
-	struct wl_listener frame, request_state, destroy;
+	struct wl_event_source *report; /* what reached the screen, for the log */
+	int reports, shown, direct, refused;
+	struct wl_listener frame, present, commit, request_state, destroy;
 };
 
 enum app_type { APP_XDG, APP_X11 };

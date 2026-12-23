@@ -351,7 +351,8 @@ void lease_after_plan(struct server *s) {
 	if (used && !L.pid) {
 		restore_backlight();
 	}
-	if (!external || !panel || used || L.held || s->quitting || !active(s)) {
+	if (!external || !panel || used || L.held || s->quitting || !active(s) ||
+			s->conf.no_log_screen || getenv("ZRN_XMB_NO_LOG_SCREEN")) {
 		return;
 	}
 	if (L.pid || L.waiting || L.vt_hold || L.fails > MAX_FAILS) {

@@ -50,6 +50,7 @@ These work without a shell. Apps never see the Super key itself.
     window_state = fullscreen
     tap = true
     natural_scroll = true
+    log_screen = no           # never use the internal panel for the log
     repeat_rate = 25
     repeat_delay = 600
     cursor_hide_ms = 3000

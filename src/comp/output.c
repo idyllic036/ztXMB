@@ -82,6 +82,7 @@ static void repaint(struct output *o) {
 		pointer_refresh(o->s);
 	}
 	if (!wlr_scene_output_commit(o->scene_output, NULL)) {
+		o->refused++;
 		/* No page flip means no further frame event: ask again. */
 		wl_event_source_timer_update(o->retry, 50);
 	}
@@ -93,6 +94,34 @@ static void repaint(struct output *o) {
 static void on_frame(struct wl_listener *l, void *data) {
 	struct output *o = wl_container_of(l, o, frame);
 	repaint(o);
+}
+
+static void on_present(struct wl_listener *l, void *data) {
+	struct output *o = wl_container_of(l, o, present);
+	const struct wlr_output_event_present *e = data;
+	o->shown += e->presented;
+}
+
+/* An app's own buffer went to the screen, not one we drew into. */
+static void on_commit(struct wl_listener *l, void *data) {
+	struct output *o = wl_container_of(l, o, commit);
+	const struct wlr_output_event_commit *e = data;
+	o->direct += (e->state->committed & WLR_OUTPUT_STATE_BUFFER) &&
+		e->state->buffer && wlr_client_buffer_get(e->state->buffer);
+}
+
+/* Every 10 s in the first two minutes: a black screen explains itself. */
+static int on_report(void *data) {
+	struct output *o = data;
+	if (o->in_layout) {
+		wlr_log(WLR_INFO, "%s: %d pictures shown in 10 s (%d straight from an app), "
+			"%d refused", o->wlr->name, o->shown, o->direct, o->refused);
+	}
+	o->shown = o->direct = o->refused = 0;
+	if (++o->reports < 12) {
+		wl_event_source_timer_update(o->report, 10000);
+	}
+	return 0;
 }
 
 static int on_retry(void *data) {
@@ -318,7 +347,10 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	unlisten(&o->frame);
 	unlisten(&o->request_state);
 	unlisten(&o->destroy);
+	unlisten(&o->present);
+	unlisten(&o->commit);
 	wl_event_source_remove(o->retry);
+	wl_event_source_remove(o->report);
 	wl_list_remove(&o->link);
 	if (!s->quitting && o->in_layout) {
 		take_out_of_use(o);
@@ -352,8 +384,12 @@ static void on_new_output(struct wl_listener *l, void *data) {
 		wl_list_init(&o->layers[i]);
 	}
 	o->retry = wl_event_loop_add_timer(s->loop, on_retry, o);
+	o->report = wl_event_loop_add_timer(s->loop, on_report, o);
+	wl_event_source_timer_update(o->report, 10000);
 	wl_list_insert(s->outputs.prev, &o->link);
 	listen(&w->events.frame, &o->frame, on_frame);
+	listen(&w->events.present, &o->present, on_present);
+	listen(&w->events.commit, &o->commit, on_commit);
 	listen(&w->events.request_state, &o->request_state, on_request_state);
 	listen(&w->events.destroy, &o->destroy, on_destroy);
 	wlr_log(WLR_INFO, "%s: found, make '%s', model '%s'", w->name,

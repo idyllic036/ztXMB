@@ -55,6 +55,8 @@ static void set(struct config *c, const char *key, const char *v) {
 		c->tap = parse_bool(v);
 	} else if (!strcmp(key, "natural_scroll")) {
 		c->natural_scroll = parse_bool(v);
+	} else if (!strcmp(key, "log_screen")) {
+		c->no_log_screen = !parse_bool(v);
 	} else if (!strcmp(key, "window_state")) {
 		c->start_maximized = !strcmp(v, "maximized");
 	} else if (!strcmp(key, "repeat_rate")) {
