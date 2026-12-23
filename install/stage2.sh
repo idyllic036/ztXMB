@@ -50,6 +50,14 @@ fi
 echo "ZRN-STEP home"
 arch-chroot $R usermod -aG input zerone
 arch-chroot $R runuser -u zerone -- bash -c 'mkdir -p ~/Games/{PS3,PS2,PS1,GameCube,Wii,Windows,BIOS}; xdg-user-dirs-update; zrn-proton status; zrn-games systems'
+for s in ps1 ps2; do  # the user's own BIOS packs, if served
+  if get bios-$s.zip $R/var/tmp/bios-$s.zip 2>/dev/null; then
+    arch-chroot $R chown zerone: /var/tmp/bios-$s.zip
+    arch-chroot $R runuser -u zerone -- zrn-games setup $s /var/tmp/bios-$s.zip || echo "ZRN-NOTE $s BIOS import failed"
+  fi
+  rm -f $R/var/tmp/bios-$s.zip
+done
+arch-chroot $R runuser -u zerone -- zrn-games bios || true
 if get PS3UPDAT.PUP $R/home/zerone/Games/BIOS/PS3UPDAT.PUP; then arch-chroot $R chown zerone: /home/zerone/Games/BIOS/PS3UPDAT.PUP; fi
 rm -rf $R/var/cache/pacman/pkg/*
 df -h $R; fstrim -v $R; sync; umount -R $R
