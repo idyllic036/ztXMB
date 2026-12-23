@@ -1,0 +1,34 @@
+/* Small 2D layer over GLES2: textured and coloured quads, premultiplied. */
+#ifndef ZRN_XMB_GFX_H
+#define ZRN_XMB_GFX_H
+#include <GLES2/gl2.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct { GLuint id; int w, h; } Tex;
+typedef struct { float r, g, b, a; } Color; /* straight alpha */
+
+#define WHITE(alpha) ((Color){1, 1, 1, (alpha)})
+#define BLACK(alpha) ((Color){0, 0, 0, (alpha)})
+
+bool gfx_init(void);
+void gfx_begin(int w, int h);
+void gfx_flush(void);
+void gfx_dirty(void);
+void gfx_tex(const Tex *t, float x, float y, float w, float h, Color c);
+/* uv: left, top, right, bottom */
+void gfx_tex_uv(const Tex *t, float x, float y, float w, float h, const float uv[4], Color c);
+void gfx_view(float x, float y);  /* offset of everything drawn next */
+void gfx_rect(float x, float y, float w, float h, Color c);
+/* corner colours: top left, top right, bottom left, bottom right */
+void gfx_grad(float x, float y, float w, float h, Color tl, Color tr, Color bl, Color br);
+
+/* data: premultiplied, cairo ARGB32 byte order. */
+Tex gfx_upload(const uint8_t *data, int w, int h, int stride, bool mipmap);
+void gfx_free(Tex *t);
+GLuint gfx_program(const char *vs, const char *fs, const char *const *attribs);
+
+/* Three box blurs of one 8-bit channel, near enough to a gaussian. */
+void blur_a8(uint8_t *px, int w, int h, int radius);
+#endif

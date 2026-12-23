@@ -1,0 +1,18 @@
+#!/bin/sh
+# Test stand-in for zrn-games: answers with the format of docs/CONTRACT.md.
+case $1 in
+list) cat <<'E'
+{"id":"ps3-1","name":"Need for Speed: Most Wanted","system":"ps3","path":"/g/PS3/NFS (USA) $HOME;x.iso","icon":null,"profile":"racing","ready":true,"why":null}
+{"id":"ps3-2","name":"Gran Turismo 5","system":"ps3","path":"/g/PS3/GT5","icon":null,"profile":"racing","ready":false,"why":"The PS3 firmware is not installed yet."}
+{"id":"ps2-1","name":"Okami","system":"ps2","path":"/g/PS2/okami.iso","icon":null,"profile":"gamepad","ready":true,"why":null}
+{"id":"win-1","name":"Trackmania","system":"windows","path":"/g/Windows/tm.exe","icon":null,"profile":"gamepad","ready":true,"why":null}
+E
+;;
+systems) cat <<'E'
+{"system":"ps3","name":"PlayStation 3","installed":true,"ready":false,"why":"The PS3 firmware is not installed yet.","folder":"/g/PS3"}
+{"system":"ps2","name":"PlayStation 2","installed":true,"ready":true,"why":null,"folder":"/g/PS2"}
+{"system":"gc","name":"GameCube","installed":true,"ready":true,"why":null,"folder":"/g/GameCube"}
+{"system":"windows","name":"Windows","installed":false,"ready":false,"why":"Proton is not installed.","folder":"/g/Windows"}
+E
+;;
+esac

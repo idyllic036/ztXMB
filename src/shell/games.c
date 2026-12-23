@@ -1,0 +1,357 @@
+#include "games.h"
+#include "apps.h"
+#include "media.h"
+#include "padmap.h"
+#include "running.h"
+#include "ui_state.h"
+#include "util.h"
+#include <string.h>
+
+#define TOOL "zrn-games"
+#define TITLES "explore_plugin_full/msg_error_no_title"
+
+static Json *games, *systems; /* last good answers */
+static bool busy;
+
+static const char *S(const Json *j, const char *k) { return json_str(j, k, ""); }
+
+static const Json *find(const Json *list, const char *key, const char *val)
+{
+    for (unsigned i = 0; list && i < list->kids->len; i++)
+        if (!strcmp(S(list->kids->pdata[i], key), val))
+            return list->kids->pdata[i];
+    return NULL;
+}
+
+/* ---- loading ---------------------------------------------------------- */
+
+static int count(const char *sys)
+{
+    int n = 0;
+    for (unsigned i = 0; games && i < games->kids->len; i++)
+        n += !strcmp(S(games->kids->pdata[i], "system"), sys);
+    return n;
+}
+
+static void changed(void)
+{
+    static bool chosen;
+    ui_rebuild("cat:game");
+    ui_rebuild("game:");
+    ui_rebuild("set:game");
+    if (chosen || !systems || !games)
+        return;
+    chosen = true; /* at start the cursor is on the first folder with games */
+    for (unsigned i = 0; i < systems->kids->len && ui.moved_at == 0 && !app.running; i++)
+        if (count(S(systems->kids->pdata[i], "system"))) {
+            ui_select_category("cat:game", S(systems->kids->pdata[i], "system"));
+            return;
+        }
+}
+
+static void got_systems(bool ok, const char *out, void *u)
+{
+    (void)u;
+    if (ok) {
+        json_free(systems);
+        systems = json_records(out);
+        changed();
+    }
+}
+
+static void got_games(bool ok, const char *out, void *u)
+{
+    (void)u;
+    busy = false;
+    if (ok) {
+        json_free(games);
+        games = json_records(out);
+        changed();
+    }
+}
+
+void games_refresh(void)
+{
+    if (!have_program(TOOL) || busy)
+        return;
+    busy = true;
+    proc_run(ARGV(TOOL, "list"), 20000, got_games, NULL);
+    proc_run(ARGV(TOOL, "systems"), 20000, got_systems, NULL);
+}
+
+bool games_have_systems(void) { return systems && systems->kids->len; }
+
+/* ---- actions ---------------------------------------------------------- */
+
+static void after_change(bool ok, const char *out, void *u)
+{
+    (void)u;
+    Json *j = ok ? json_parse(out) : NULL; /* {"ok": false, "why": ..} is a "no" too */
+    if (j && j->type == J_OBJ && json_get(j, "ok") && !json_true(j, "ok"))
+        ok = false;
+    json_free(j);
+    if (!ok)
+        dialog_message(NULL, proc_error(out, "The operation could not be performed."));
+    else if (dialog_is_busy())
+        dialog_close();
+    games_refresh();
+}
+
+/* The PS3 system software that the installer leaves in the BIOS folder. */
+static char *ps3_update_file(void)
+{
+    const Json *s = find(systems, "system", "ps3");
+    if (!s || json_true(s, "ready") || !json_true(s, "installed"))
+        return NULL;
+    char *f = g_build_filename(g_get_home_dir(), "Games", "BIOS", "PS3UPDAT.PUP", NULL);
+    if (g_file_test(f, G_FILE_TEST_IS_REGULAR))
+        return f;
+    g_free(f);
+    return NULL;
+}
+
+static void install_firmware(const char *path, int n)
+{
+    (void)n;
+    dialog_busy(tr("explore_plugin_full/msg_wait", "Please wait..."));
+    proc_change(ARGV(TOOL, "setup", "ps3", path), 30 * 60000, after_change, NULL);
+}
+
+static void not_ready(const Json *g)
+{
+    const char *name = S(g, "name"), *why = S(g, "why");
+    char *pup = strcmp(S(g, "system"), "ps3") ? NULL : ps3_update_file();
+    if (pup) {
+        char *body = g_strdup_printf("%s\n\nDo you want to install the PS3 system software now?", why);
+        dialog_confirm(name, body, NULL, install_firmware, pup, 0);
+        g_free(body);
+        g_free(pup);
+        return;
+    }
+    char *body = g_strdup_printf("%s\n%s", tr("explore_plugin_full/msg_error_game_start_failure",
+                                              "An error occurred during the start operation."), why);
+    dialog_message(name, body);
+    g_free(body);
+}
+
+static void start(const char *id, int n)
+{
+    (void)n;
+    const Json *g = find(games, "id", id);
+    if (!g)
+        return;
+    if (!json_true(g, "ready")) {
+        not_ready(g);
+        return;
+    }
+    launch_argv(ARGV(TOOL, "run", id), NULL, S(g, "name"));
+}
+
+static void act_start(Item *it) { start(it->arg, 0); }
+
+static void kill_game(const char *id, int n)
+{
+    (void)n;
+    proc_change(ARGV(TOOL, "kill", id), 15000, after_change, NULL);
+}
+
+static void do_remove(const char *id, int n)
+{
+    (void)n;
+    proc_change(ARGV(TOOL, "remove", id), 15000, after_change, NULL);
+}
+
+static void ask_remove(const char *id, int n)
+{
+    (void)n;
+    const Json *g = find(games, "id", id);
+    dialog_confirm(g ? S(g, "name") : NULL,
+                   "The title will be removed from the list. The game itself is not deleted.\n"
+                   "Are you sure you want to continue?", NULL, do_remove, id, 0);
+}
+
+static const char *system_name(const char *id)
+{
+    const Json *s = find(systems, "system", id);
+    return s ? S(s, "name") : id;
+}
+
+static void info(const char *id, int n)
+{
+    (void)n;
+    const Json *g = find(games, "id", id);
+    if (!g)
+        return;
+    dialog_info(S(g, "name"), NULL);
+    dialog_line("Format", system_name(S(g, "system")));
+    dialog_line("Keyboard Profile", S(g, "profile"));
+    dialog_line("Status", json_true(g, "ready") ? "Ready" : S(g, "why"));
+    dialog_line("Location", S(g, "path"));
+}
+
+static void choose_profile(const char *id, int n)
+{
+    (void)n;
+    const Json *g = find(games, "id", id);
+    padmap_choose_for_game(id, g ? S(g, "profile") : "");
+}
+
+static void game_options(Item *it)
+{
+    panel_add(tr("explore_category_game/msg_game_start", "Start"), false, start, it->arg, 0);
+    if (running_is_game(it->title))
+        panel_add("Close", false, kill_game, it->arg, 0);
+    if (padmap_available())
+        panel_add("Keyboard Controller Profile", false, choose_profile, it->arg, 0);
+    panel_add("Remove from List", false, ask_remove, it->arg, 0);
+    panel_add(tr("explore_plugin_full/msg_info", "Information"), false, info, it->arg, 0);
+}
+
+/* ---- systems ---------------------------------------------------------- */
+
+static void open_system(const char *sys, int n)
+{
+    (void)n;
+    launch_argv(ARGV(TOOL, "open", sys), NULL, system_name(sys));
+}
+
+static char *setup_system;
+
+static void setup_file(const char *path, int n)
+{
+    (void)n;
+    ui_pop();
+    dialog_busy(tr("explore_plugin_full/msg_wait", "Please wait..."));
+    if (path)
+        proc_change(ARGV(TOOL, "setup", setup_system, path), 30 * 60000, after_change, NULL);
+}
+
+static const char *games_dir(void)
+{
+    static char *d;
+    if (!d)
+        d = g_build_filename(g_get_home_dir(), "Games", NULL);
+    return g_file_test(d, G_FILE_TEST_IS_DIR) ? d : g_get_home_dir();
+}
+
+static void setup(const char *sys, int with_file)
+{
+    g_free(setup_system);
+    setup_system = g_strdup(sys);
+    if (with_file) {
+        media_pick(MEDIA_GAME, "Select a File", games_dir(), setup_file);
+        return;
+    }
+    dialog_busy(tr("explore_plugin_full/msg_wait", "Please wait..."));
+    proc_change(ARGV(TOOL, "setup", sys), 30 * 60000, after_change, NULL);
+}
+
+static void add_file(const char *path, int n)
+{
+    (void)n;
+    ui_pop();
+    proc_change(ARGV(TOOL, "add", path), 15000, after_change, NULL);
+}
+
+static void act_add(Item *it)
+{
+    (void)it;
+    media_pick(MEDIA_GAME, "Add Game", games_dir(), add_file);
+}
+
+static void system_panel(const char *sys)
+{
+    const Json *s = find(systems, "system", sys);
+    if (s && json_true(s, "installed"))
+        panel_add("Open Settings Screen", false, open_system, sys, 0);
+    char *pup = strcmp(sys, "ps3") ? NULL : ps3_update_file();
+    if (pup)
+        panel_add("Install PS3 System Software", false, install_firmware, pup, 0);
+    else if (s && !json_true(s, "ready"))
+        panel_add("Check Again", false, setup, sys, 0);
+    panel_add("Set Up from a File", false, setup, sys, 1);
+    g_free(pup);
+}
+
+static void system_options(Item *it) { system_panel(it->arg); }
+
+static void act_system(Item *it)
+{
+    panel_begin(it->title);
+    system_panel(it->arg);
+    panel_show();
+}
+
+void games_systems_populate(Level *l)
+{
+    for (unsigned i = 0; systems && i < systems->kids->len; i++) {
+        const Json *s = systems->kids->pdata[i];
+        bool ready = json_true(s, "ready");
+        Item *it = ui_item(l, S(s, "system"), S(s, "name"), ready ? S(s, "folder") : S(s, "why"));
+        it->value = g_strdup(ready ? "Ready" : json_true(s, "installed") ? "Not Set" : "Not Installed");
+        it->arg = g_strdup(S(s, "system"));
+        it->activate = act_system;
+        it->options = system_options;
+        item_icon(it, IMG_BUILTIN, "setting", NULL);
+    }
+}
+
+/* ---- columns ---------------------------------------------------------- */
+
+static void populate_system(Level *l)
+{
+    for (unsigned i = 0; games && i < games->kids->len; i++) {
+        const Json *g = games->kids->pdata[i];
+        if (strcmp(S(g, "system"), l->arg))
+            continue;
+        bool ready = json_true(g, "ready");
+        Item *it = ui_item(l, S(g, "id"), S(g, "name"), ready ? system_name(l->arg) : S(g, "why"));
+        it->arg = g_strdup(S(g, "id"));
+        it->activate = act_start;
+        it->options = game_options;
+        if (*S(g, "icon"))
+            item_icon(it, g_path_is_absolute(S(g, "icon")) ? IMG_PHOTO : IMG_THEME, S(g, "icon"), "windows-game");
+        else
+            item_icon(it, IMG_BUILTIN, "windows-game", NULL);
+    }
+    if (!l->items->len)
+        ui_note(l, tr(TITLES, "There are no titles."));
+}
+
+static void act_folder(Item *it)
+{
+    char *key = g_strconcat("game:", it->arg, NULL);
+    ui_push(key, it->title, populate_system, it->arg);
+    g_free(key);
+}
+
+static void add_folder(Level *l, const char *sys, const char *name)
+{
+    int n = count(sys);
+    char *sub = g_strdup_printf(n == 1 ? "%d title" : "%d titles", n);
+    Item *it = ui_item(l, sys, name, n ? sub : tr(TITLES, "There are no titles."));
+    g_free(sub);
+    it->arg = g_strdup(sys);
+    it->activate = act_folder;
+    it->submenu = true;
+    it->options = system_options;
+    item_icon(it, IMG_BUILTIN, "game-folder", NULL);
+}
+
+void games_populate(Level *l)
+{
+    running_add_items(l);
+    if (have_program(TOOL)) {
+        Item *it = ui_item(l, "add", "Add Game", NULL);
+        it->activate = act_add;
+        item_icon(it, IMG_BUILTIN, "add", NULL);
+    }
+    for (unsigned i = 0; systems && i < systems->kids->len; i++) {
+        const Json *s = systems->kids->pdata[i];
+        if (json_true(s, "installed") || count(S(s, "system")))
+            add_folder(l, S(s, "system"), S(s, "name"));
+    }
+    apps_add_folder(l, COL_GAME);
+    if (!l->items->len)
+        ui_note(l, tr(TITLES, "There are no titles."));
+}

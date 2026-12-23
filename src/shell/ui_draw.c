@@ -1,0 +1,518 @@
+/* Drawing of the cross menu, the side panel and the dialogs. Every length
+ * comes from metrics.h in 1080p pixels and goes through S(). */
+#include "icons.h"
+#include "notify.h"
+#include "status.h"
+#include "text.h"
+#include "ui_state.h"
+#include "util.h"
+#include "wave.h"
+#include <string.h>
+
+static float W, H, s;      /* size of the display area and scale */
+static float OX, OY;       /* margins around it: things that touch the edge cover them */
+#define S(v) ((v) * s)
+#define PX(name) (M.name * s)
+
+static void hit(HitKind k, int i, float x, float y, float w, float h)
+{
+    if (ui.n_hits < (int)G_N_ELEMENTS(ui.hits))
+        ui.hits[ui.n_hits++] = (Hit){k, i, x, y, w, h};
+}
+
+/* The centre of capitals for a baseline. */
+static float mid(float baseline, float px) { return baseline - 0.36f * px; }
+
+static float pulse(double since)
+{
+    float t = (float)fmod(app.now - since, M.GLOW_PERIOD_S) / M.GLOW_PERIOD_S;
+    return 0.5f - 0.5f * cosf(t * 2 * (float)M_PI);
+}
+
+/* Texture stretched in three by three parts; corners keep their size. */
+static void nine_patch(const Tex *t, float x, float y, float w, float h, float corner, Color c)
+{
+    float xs[4] = {x, x + corner, x + w - corner, x + w};
+    float ys[4] = {y, y + corner, y + h - corner, y + h};
+    static const float uv[4] = {0, 1 / 3.0f, 2 / 3.0f, 1};
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            gfx_tex_uv(t, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j],
+                       (float[4]){uv[i], uv[j], uv[i + 1], uv[j + 1]}, c);
+}
+
+static void separator(float y, float a)
+{
+    float t = fmaxf(1, roundf(S(2)));
+    const Tex *line = asset_tex("line.horizontal");
+    y = roundf(y - t / 2);
+    if (line)
+        gfx_tex(line, -OX, y - t, W + 2 * OX, t * 3, WHITE(a));
+    else
+        gfx_rect(-OX, y, W + 2 * OX, t, WHITE(a));
+}
+
+/* ---- status ----------------------------------------------------------- */
+
+static void draw_battery(float cx, float cy, float a)
+{
+    float w = roundf(S(30)), h = roundf(S(15)), t = fmaxf(1, roundf(S(2)));
+    float x = roundf(cx - w / 2), y = roundf(cy - h / 2);
+    Color c = WHITE(a);
+    gfx_rect(x, y, w, t, c);
+    gfx_rect(x, y + h - t, w, t, c);
+    gfx_rect(x, y + t, t, h - 2 * t, c);
+    gfx_rect(x + w - t, y + t, t, h - 2 * t, c);
+    gfx_rect(x - t * 1.5f, y + h * 0.3f, t * 1.5f, h * 0.4f, c);
+    float full = w - 4 * t, fill = full * status.battery / 100.0f;
+    if (status.battery <= 10)
+        c = (Color){1, 0.35f, 0.25f, a};
+    if (status.charging) /* fills up again and again while charging */
+        fill += (full - fill) * (float)fmod(app.now, 1.6) / 1.6f;
+    gfx_rect(x + 2 * t + (full - fill), y + 2 * t, fill, h - 4 * t, c);
+}
+
+static void draw_status(float a)
+{
+    const Tex *plate = asset_tex("status.background");
+    float x = W - PX(STATUS_W), y = PX(STATUS_Y), h = PX(STATUS_H);
+    if (plate) {
+        float cap = h * plate->w / plate->h / 3, w = PX(STATUS_W);
+        /* A left cap and a middle that runs off the screen. */
+        gfx_tex_uv(plate, x, y, cap, h, (float[4]){0, 0, 1 / 3.0f, 1}, WHITE(a));
+        gfx_tex_uv(plate, x + cap, y, w - cap + OX, h, (float[4]){0.45f, 0, 0.55f, 1}, WHITE(a));
+    } else {
+        gfx_grad(x, y, PX(STATUS_W) + OX, h, WHITE(0), WHITE(0.10f * a), WHITE(0), WHITE(0.10f * a));
+        float t = fmaxf(1, roundf(S(1.5f)));
+        gfx_grad(x, roundf(y + h), PX(STATUS_W) + OX, t, WHITE(0), WHITE(0.6f * a), WHITE(0), WHITE(0.6f * a));
+    }
+    GDateTime *now = g_date_time_new_from_unix_local(app_walltime());
+    char *day = status_format_date(now), *clock = status_format_clock(now);
+    char *year = strstr(day, "/20"); /* the XMB shows day and month only */
+    if (year)
+        *year = 0;
+    char *text = g_strdup_printf("%s %s", g_str_has_prefix(day, "20") ? day + 5 : day, clock);
+    float right = W - S(1920 - M.CLOCK_X), px = PX(PX_CLOCK), cy = mid(PX(CLOCK_Y), px);
+    right -= text_draw(text, px, right, cy, 0, ALIGN_RIGHT, WHITE(a)) + S(26);
+    g_free(text);
+    g_free(day);
+    g_free(clock);
+    g_date_time_unref(now);
+    if (status.battery >= 0) {
+        draw_battery(right - S(15), cy, a);
+        right -= S(48);
+    }
+    image_draw_builtin(status.net == NET_WIRED ? "ethernet" : status.net == NET_WIFI ? "wifi" : "offline",
+                       right - S(14), cy, PX(STATUS_ICON), WHITE(status.net ? a : a * 0.45f), 0);
+}
+
+/* ---- columns ---------------------------------------------------------- */
+
+/* Distance of row rel (0 = selected) from the selected row's y. */
+static float row_y(float rel, bool root)
+{
+    /* In the category column the rows above jump over the category icons. */
+    float gap = rel < 0 && root ? M.ITEM_ABOVE : M.ITEM_GAP, n = fabsf(rel);
+    float y = n <= 1 ? n * gap : gap + (n - 1) * M.ITEM_STEP;
+    return rel < 0 ? -y : y;
+}
+
+/* How far the menu has moved to the left at this depth [measured: spec 2a]. */
+static float level_x(float d) { return d <= 1 ? d : d <= 2 ? 1 + 1.5f * (d - 1) : d + 0.5f; }
+
+/* x of the column of one level, in the present state of all movements. */
+static float column_x(int level)
+{
+    float now = level_x(ui.depth_pos.x) + M.PANEL_SHIFT * ui.panel.show.x;
+    return W * M.FX_CROSS - S(M.LEVEL_SHIFT) * (now - level_x(level));
+}
+
+typedef struct {
+    float x;       /* column centre */
+    float alpha;   /* of everything */
+    float rest;    /* of everything but the selected icon */
+    float text;    /* of titles */
+    bool root, focus;
+} Column;
+
+static void draw_row(const Item *it, int i, float rel, const Column *c)
+{
+    float y = S(M.ITEM_Y + row_y(rel, c->root)) + (H - S(1080)) / 2;
+    if (y < -S(90) || y > H + S(90))
+        return;
+    float sel = clamp01(1 - fabsf(rel)), a = c->alpha;
+    if (sel < 1)
+        a *= lerpf(c->rest, 1, sel);
+    /* Rows pass behind the category icons. */
+    if (c->root && rel < 0 && rel > -1)
+        a *= 1 - 0.85f * sinf(-rel * (float)M_PI);
+    if (a <= 0.004f)
+        return;
+    float size = S(lerpf(M.ITEM_ICON, M.ITEM_ICON_SEL, sel));
+    float glow = c->focus ? sel * 0.55f * pulse(ui.moved_at) : 0;
+    if (it->icon.kind != IMG_NONE)
+        image_draw(&it->icon, c->x, y, size, WHITE(it->dim ? a * 0.6f : a), glow * 0.8f);
+    float tx = c->x + (it->icon.kind == IMG_NONE ? -S(20) : PX(ITEM_TEXT_DX)), end = W * M.FX_TEXT_END;
+    if (c->focus)
+        hit(HIT_ITEM, i, c->x - S(M.ITEM_ICON_SEL / 2), y - S(M.ITEM_STEP / 2), end - c->x, S(M.ITEM_STEP));
+    float ta = lerpf(M.ITEM_ALPHA, 1, sel) * a * c->text * (it->dim ? 0.7f : 1);
+    if (ta <= 0.004f)
+        return;
+
+    bool sub = it->sub && *it->sub;
+    float px = PX(PX_ITEM), one = y - PX(ITEM_ONE_UP);
+    float ty = sub ? lerpf(one, mid(y - PX(ITEM_TITLE_UP), px), sel) : one;
+    float width = fminf(PX(ITEM_TITLE_W), (it->value ? W * M.FX_VALUE - S(24) : end) - tx);
+    text_draw_ex(it->title, px, 1, tx, ty, width, ALIGN_LEFT, WHITE(ta), glow);
+    if (sub && sel > 0.5f) {
+        float spx = PX(PX_SUB);
+        text_draw(it->sub, spx, tx, y + PX(ITEM_SUB_DY) + spx * 0.62f, fminf(PX(ITEM_SUB_W), end - tx),
+                  ALIGN_LEFT, WHITE(ta * smooth01(sel * 2 - 1)));
+    }
+    if (it->value)
+        text_draw(it->value, PX(PX_VALUE), W * M.FX_VALUE + c->x - W * M.FX_CROSS, ty,
+                  end - W * M.FX_VALUE, ALIGN_LEFT, WHITE(ta));
+}
+
+static void draw_column(Level *l, const Column *c)
+{
+    if (c->alpha <= 0.004f)
+        return;
+    int n = l->items->len;
+    int first = MAX(0, (int)floorf(l->pos) - 8), last = MIN(n - 1, (int)ceilf(l->pos) + 9);
+    for (int i = first; i <= last; i++)
+        draw_row(l->items->pdata[i], i, i - l->pos, c);
+}
+
+static float category_x(float rel)
+{
+    return column_x(0) + S(M.CAT_STEP * rel + M.CAT_PUSH * fmaxf(-1, fminf(1, rel)));
+}
+
+static void draw_categories(float d, float a)
+{
+    float others = a * (1 - clamp01(d)), top = (H - S(1080)) / 2;
+    for (unsigned i = 0; i < ui.cats->len; i++) {
+        const Level *l = ui.cats->pdata[i];
+        float rel = i - ui.cat_pos.x, sel = clamp01(1 - fabsf(rel));
+        float x = category_x(rel), y = top + S(lerpf(M.CAT_Y_REST, M.CAT_Y, sel));
+        if (x < -S(120) || x > W + S(120))
+            continue;
+        float alpha = lerpf(others * M.CAT_ALPHA, a, sel);
+        image_draw_builtin(l->icon, x, y, S(lerpf(M.CAT_ICON, M.CAT_ICON_SEL, sel)), WHITE(alpha), 0);
+        if (sel > 0)
+            text_draw(l->title, PX(PX_CATEGORY), x, top + mid(PX(CAT_LABEL_Y), PX(PX_CATEGORY)), 0,
+                      ALIGN_CENTER, WHITE(others * sel));
+        if (d < 0.5f)
+            hit(HIT_CATEGORY, i, x - S(M.CAT_STEP / 2), y - S(80), S(M.CAT_STEP), S(160));
+    }
+}
+
+static void draw_menu(float a)
+{
+    float d = ui.depth_pos.x;
+    a *= lerpf(1, M.PANEL_MENU, ui.panel.show.x);
+    draw_categories(d, a);
+    /* The category column: neighbours slide in together with their icon. */
+    for (unsigned i = 0; i < ui.cats->len; i++) {
+        float rel = i - ui.cat_pos.x, near = clamp01(1 - fabsf(rel));
+        if (near <= 0)
+            continue;
+        Column c = {.x = category_x(rel), .alpha = a * near * near,
+                    .rest = 1 - clamp01(d * 1.8f), .text = 1 - clamp01(d * 2.5f),
+                    .root = true, .focus = !ui.depth && (int)i == ui.cat};
+        draw_column(ui.cats->pdata[i], &c);
+    }
+    for (unsigned i = 0; i < ui.stack->len; i++) {
+        float behind = d - (i + 1); /* < 0: coming in, > 0: already a parent */
+        Column c = {.x = column_x(i + 1), .root = false, .focus = (int)i + 1 == ui.depth};
+        c.alpha = a * clamp01(1 + behind);
+        c.rest = behind <= 0 ? 1 : 1 - clamp01(behind * 1.8f);
+        c.text = behind <= 0 ? 1 : 1 - clamp01(behind * 2.5f);
+        draw_column(ui.stack->pdata[i], &c);
+    }
+    if (ui.depth) { /* the way back: an arrow beside the parent's icon */
+        float x = (column_x(ui.depth) + column_x(ui.depth - 1)) / 2, y = (H - S(1080)) / 2 + PX(ITEM_Y);
+        float k = clamp01(1 - (ui.depth - d));
+        image_draw_builtin("arrow-left", x, y, S(31), WHITE(a * k * (0.6f + 0.4f * pulse(0))), 0);
+        hit(HIT_CRUMB, 0, 0, y - S(90), x + S(20), S(180));
+    }
+}
+
+/* ---- side panel ------------------------------------------------------- */
+
+static void panel_background(float x, float w, float a)
+{
+    const Tex *bg = asset_tex("menu.option.background");
+    float y = -OY, h = H + 2 * OY;
+    w += OX;
+    /* Dark glass with a light left edge. */
+    gfx_rect(x, y, w, h, BLACK(0.60f * a));
+    if (bg)
+        gfx_tex(bg, x, y, w, h, WHITE(0.35f * a));
+    else
+        gfx_grad(x, y, w, h, WHITE(0.16f * a), WHITE(0.02f * a), WHITE(0.16f * a), WHITE(0.02f * a));
+    float t = fmaxf(1, roundf(S(2)));
+    const Tex *line = asset_tex("menu.option.line");
+    if (line)
+        gfx_tex(line, x - t, y, t * 2, h, WHITE(a));
+    else {
+        gfx_grad(x, y, t, h / 2, WHITE(0), WHITE(0), WHITE(0.8f * a), WHITE(0.8f * a));
+        gfx_grad(x, y + h / 2, t, h / 2, WHITE(0.8f * a), WHITE(0.8f * a), WHITE(0), WHITE(0));
+    }
+}
+
+static void draw_slider(float x, float w, float a)
+{
+    const Panel *p = &ui.panel;
+    float y = H * 0.5f, h = roundf(S(8)), bw = w - 2 * PX(PANEL_PAD);
+    x += PX(PANEL_PAD);
+    if (p->icon)
+        image_draw_builtin(p->icon, x + S(30), y - S(90), S(110), WHITE(a), 0);
+    char v[16];
+    g_snprintf(v, sizeof v, "%d%%", p->value);
+    text_draw(v, PX(PX_ITEM), x + bw, y - S(56), 0, ALIGN_RIGHT, WHITE(a));
+    y = roundf(y);
+    gfx_rect(x, y, bw, h, WHITE(0.22f * a));
+    float fill = bw * clamp01(p->bar.x);
+    gfx_grad(x, y, fill, h, WHITE(0.75f * a), WHITE(a), WHITE(0.55f * a), WHITE(0.8f * a));
+    float k = S(9);
+    gfx_rect(roundf(x + fill - k / 2), y - S(8), roundf(k), h + S(16), WHITE(a));
+    hit(HIT_SLIDER, 0, x, y - S(30), bw, S(60));
+}
+
+static void draw_panel(float a)
+{
+    Panel *p = &ui.panel;
+    float t = p->show.x * a;
+    if (t <= 0.004f)
+        return;
+    float w = PX(PANEL_W), x = W - w * (0.55f + 0.45f * p->show.x), row = PX(PANEL_ROW);
+    gfx_rect(-S(200), -S(200), W + S(400), H + S(400), BLACK(0.22f * t));
+    ui.n_hits = 0; /* the menu behind is out of reach */
+    panel_background(roundf(x), w, t);
+    float left = x + PX(PANEL_PAD);
+    if (p->slider) {
+        draw_slider(x, w, t);
+        return;
+    }
+    int n = p->entries->len, fit = (int)((H * 0.72f) / row);
+    /* Short lists sit around the middle; long ones scroll under the cursor. */
+    float top = n <= fit ? H * 0.5f - (n - 1) * row / 2
+              : H * 0.5f - CLAMP(p->pos.x, fit / 2.0f, n - 1 - fit / 2.0f) * row;
+    const Tex *obi = asset_tex("menu.option.focus");
+    for (int i = 0; i < n; i++) {
+        const PanelEntry *e = p->entries->pdata[i];
+        float y = top + i * row;
+        float edge = smooth01((y - H * 0.08f) / S(60)) * smooth01((H * 0.92f - y) / S(60));
+        if (edge <= 0.004f)
+            continue;
+        float sel = clamp01(1 - fabsf(i - p->pos.x)), ea = t * edge;
+        if (sel > 0) {
+            float ph = 0.75f + 0.25f * pulse(ui.moved_at);
+            if (obi)
+                gfx_tex(obi, x, roundf(y - row / 2), w + OX, roundf(row), WHITE(ea * sel * ph));
+            gfx_grad(x, roundf(y - row / 2), w + OX, roundf(row), WHITE(0.34f * ea * sel * ph), WHITE(0),
+                     WHITE(0.34f * ea * sel * ph), WHITE(0));
+        }
+        float tx = left;
+        if (e->swatch) {
+            float q = roundf(S(24));
+            gfx_rect(roundf(tx), roundf(y - q / 2), q, q, WHITE(0.8f * ea));
+            gfx_rect(roundf(tx) + 1, roundf(y - q / 2) + 1, q - 2, q - 2, (Color){e->r, e->g, e->b, ea});
+            tx += S(40);
+        }
+        if (e->checked)
+            image_draw_builtin("check", x + PX(PANEL_PAD) / 2, y, S(22), WHITE(ea), 0);
+        text_draw_ex(e->label, PX(PX_PANEL), 1, tx, y, W - S(40) - tx, ALIGN_LEFT,
+                     WHITE(ea * lerpf(0.75f, 1, sel)), sel * 0.5f * pulse(ui.moved_at));
+        hit(HIT_PANEL, i, x, y - row / 2, w, row);
+    }
+}
+
+/* ---- dialogs ---------------------------------------------------------- */
+
+static void draw_hint(float x, bool cross, const char *text, float a)
+{
+    float px = PX(PX_HINT), y = PX(HINT_Y);
+    x = W / 2 + S(x - 960);
+    if (app.hints == HINT_KEYS) {
+        const char *key = cross ? "Enter" : "Esc";
+        float kw = text_get(key, px * 0.86f, 0, 1, ALIGN_LEFT)->w + S(18), kh = roundf(S(32));
+        float t = fmaxf(1, roundf(S(1.5f))), kx = roundf(x - S(15)), ky = roundf(y - kh / 2);
+        kw = roundf(kw);
+        gfx_rect(kx, ky, kw, t, WHITE(a));
+        gfx_rect(kx, ky + kh - t, kw, t, WHITE(a));
+        gfx_rect(kx, ky + t, t, kh - 2 * t, WHITE(a));
+        gfx_rect(kx + kw - t, ky + t, t, kh - 2 * t, WHITE(a));
+        text_draw(key, px * 0.86f, kx + kw / 2, y, 0, ALIGN_CENTER, WHITE(a));
+        x = kx + kw + S(12);
+    } else {
+        const char *icon = app.hints == HINT_SONY ? (cross ? "btn-cross" : "btn-circle")
+                                                  : (cross ? "btn-a" : "btn-b");
+        image_draw_builtin(icon, x, y, PX(HINT_ICON), WHITE(a), 0);
+        x += PX(HINT_TEXT_DX);
+    }
+    text_draw(text, px, x, mid(PX(HINT_TEXT_Y), px), 0, ALIGN_LEFT, WHITE(a));
+}
+
+static void draw_spinner(float cx, float cy, float size, float a)
+{
+    /* Eight steps a turn, as a row of dots that light up one after another. */
+    int head = (int)(app.now * 10) % 8;
+    for (int i = 0; i < 8; i++) {
+        float ang = i * (float)M_PI / 4, k = ((i - head + 8) % 8) / 7.0f;
+        image_draw_builtin("dot", cx + cosf(ang) * size * 0.4f, cy + sinf(ang) * size * 0.4f,
+                           size * 0.16f, WHITE(a * (0.15f + 0.85f * k)), 0);
+    }
+}
+
+static void info_lines(const Dialog *d, float a)
+{
+    float row = S(52), px = PX(PX_DIALOG), y = PX(LINE_TOP) + S(64);
+    int n = d->lines->len / 2, fit = 11;
+    for (int i = 0; i < n; i++) {
+        float ly = y + (i - d->scroll) * row;
+        if (i < d->scroll || i >= d->scroll + fit)
+            continue;
+        text_draw(d->lines->pdata[i * 2], px, W / 2 - S(24), ly, W * 0.42f, ALIGN_RIGHT, WHITE(0.75f * a));
+        text_draw(d->lines->pdata[i * 2 + 1], px, W / 2 + S(24), ly, W * 0.42f, ALIGN_LEFT, WHITE(a));
+    }
+    if (n > fit) {
+        float top = y - S(20), h = fit * row, k = h * fit / n, sx = W - S(110);
+        gfx_rect(sx, top, roundf(S(6)), h, WHITE(0.18f * a));
+        gfx_rect(sx, top + (h - k) * d->scroll / (n - fit), roundf(S(6)), k, WHITE(0.7f * a));
+    }
+}
+
+static void draw_dialog(float a)
+{
+    Dialog *d = &ui.dlg;
+    a *= smooth01(d->show.x);
+    if (a <= 0.004f)
+        return;
+    ui.n_hits = 0;
+    gfx_rect(-S(200), -S(200), W + S(400), H + S(400), BLACK(0.35f * a));
+    separator(PX(LINE_TOP), M.LINE_ALPHA * a);
+    separator(PX(LINE_BOTTOM), M.LINE_ALPHA * a);
+    if (d->title && *d->title) {
+        float x = PX(BAR_TEXT_X);
+        if (d->icon)
+            image_draw_builtin(d->icon, PX(BAR_ICON_X), PX(BAR_ICON_Y), PX(BAR_ICON), WHITE(a), 0);
+        text_draw(d->title, PX(PX_TITLE), x, mid(PX(BAR_TEXT_Y), PX(PX_TITLE)), W - 2 * x, ALIGN_LEFT, WHITE(a));
+    }
+    const char *enter = tr("system_plugin/msg_enter", "Enter"), *back = tr("system_plugin/msg_back", "Back");
+    float cy = H / 2;
+    if (d->kind == DLG_INFO) {
+        info_lines(d, a);
+        draw_hint(M.HINT_X2, false, back, a);
+        return;
+    }
+    const Text *t = text_get(d->body ? d->body : "", PX(PX_DIALOG), PX(DIALOG_W), 9, ALIGN_CENTER);
+    bool confirm = d->kind == DLG_CONFIRM;
+    float y = cy - t->h / 2 - (confirm ? S(46) : 0);
+    gfx_tex(&t->tex, roundf(W / 2 - t->tex.w / 2.0f), roundf(y - t->pad), t->tex.w, t->tex.h, WHITE(a));
+    if (d->kind == DLG_BUSY) {
+        draw_spinner(W / 2, y + t->h + S(64), S(56), a);
+        if (!dialog_capturing())
+            draw_hint(M.HINT_X2, false, back, a);
+        return;
+    }
+    if (confirm) {
+        const char *label[2] = {d->yes ? d->yes : tr("system_plugin/msg_yes", "Yes"),
+                                tr("system_plugin/msg_no", "No")};
+        float by = y + t->h + S(74);
+        for (int i = 0; i < 2; i++) {
+            float x = W / 2 + (i ? S(100) : -S(100));
+            bool on = d->sel == i;
+            text_draw_ex(label[i], PX(PX_DIALOG), 1, x, by, 0, ALIGN_CENTER, WHITE(on ? a : 0.55f * a),
+                         on ? 0.55f + 0.45f * pulse(d->opened) : 0);
+            hit(HIT_DIALOG, i, x - S(90), by - S(30), S(180), S(60));
+        }
+        draw_hint(M.HINT_X1, true, enter, a);
+        draw_hint(M.HINT_X2, false, back, a);
+    } else {
+        draw_hint(M.HINT_X2, false, back, a);
+    }
+}
+
+/* ---- everything ------------------------------------------------------- */
+
+void ui_draw(int w, int h, float alpha)
+{
+    /* Overscan: the menu moves inwards, the background does not. */
+    float inset = CLAMP(config_int("overscan", 0), 0, 10) / 100.0f;
+    float ox = roundf(w * inset), oy = roundf(h * inset);
+    OX = ox;
+    OY = oy;
+    W = w - 2 * ox;
+    H = h - 2 * oy;
+    s = fminf(W / 1920.0f, H / 1080.0f);
+    float sizes[] = {PX(CAT_ICON), PX(CAT_ICON_SEL), PX(ITEM_ICON), PX(ITEM_ICON_SEL), PX(STATUS_ICON),
+                     PX(HINT_ICON), PX(BAR_ICON), PX(NOTE_ICON), S(31), S(22), S(110), S(56 * 0.16f)};
+    image_set_sizes(sizes, G_N_ELEMENTS(sizes));
+    ui.n_hits = 0;
+    gfx_view(ox, oy);
+
+    float a = alpha * ui.visible.x;
+    if (a > 0.004f) {
+        float behind = 1 - smooth01(ui.dlg.show.x);
+        if (ui.launching)
+            behind = 0;
+        if (behind > 0.004f) {
+            draw_menu(a * behind);
+            draw_status(a * behind);
+        }
+        draw_panel(a * behind);
+        if (ui.launching) {
+            text_draw(ui.launching, PX(PX_ITEM), W / 2, H * 0.47f, W * 0.7f, ALIGN_CENTER, WHITE(a));
+            draw_spinner(W / 2, H * 0.47f + S(80), S(56), a);
+        }
+        draw_dialog(a);
+    }
+    for (int i = 0; i < ui.n_hits; i++) {
+        ui.hits[i].x += ox;
+        ui.hits[i].y += oy;
+    }
+    notify_draw(W, H, s);
+    gfx_view(0, 0);
+}
+
+/* ---- on-screen messages ----------------------------------------------- */
+
+static struct { char *icon, *text; double at; } note = {.at = -100};
+
+void notify(const char *icon, const char *text)
+{
+    g_free(note.icon);
+    g_free(note.text);
+    note.icon = g_strdup(icon);
+    note.text = g_strdup(text);
+    note.at = app.now;
+    if (app.wake)
+        app.wake();
+}
+
+bool notify_active(void) { return note.text && app.now - note.at < M.NOTE_S; }
+
+void notify_draw(int w, int h, float scale)
+{
+    (void)h;
+    if (!notify_active())
+        return;
+    s = scale;
+    float t = (float)(app.now - note.at);
+    float a = smooth01(t / 0.3f) * smooth01((M.NOTE_S - t) / 0.4f);
+    const Text *tx = text_get(note.text, PX(PX_HINT), PX(NOTE_TEXT_W), 5, ALIGN_LEFT);
+    float nw = PX(NOTE_W), nh = fmaxf(PX(NOTE_H), tx->h + S(28));
+    float x = roundf(w - S(1920 - M.NOTE_X)), y = roundf(PX(NOTE_Y));
+    const Tex *plate = asset_tex("notification.background");
+    if (plate)
+        nine_patch(plate, x, y, nw, nh, S(plate->w / 3.0f), WHITE(a));
+    else
+        gfx_rect(x, y, nw, nh, (Color){0.10f, 0.11f, 0.13f, 0.82f * a});
+    if (note.icon)
+        image_draw_builtin(note.icon, x + S(55), y + S(55), PX(NOTE_ICON), WHITE(a), 0);
+    gfx_tex(&tx->tex, roundf(x + S(110) - tx->pad), roundf(y + (nh - tx->h) / 2 - tx->pad), tx->tex.w,
+            tx->tex.h, WHITE(a));
+}

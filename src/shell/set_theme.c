@@ -1,0 +1,154 @@
+/* Theme Settings: colour and background of the menu. */
+#include "media.h"
+#include "metrics.h"
+#include "settings.h"
+#include "util.h"
+#include "wave.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+Theme theme;
+
+static const char *const months[] = {"January", "February", "March", "April", "May", "June", "July",
+                                     "August", "September", "October", "November", "December"};
+/* Picked colours beyond the twelve of the months. */
+static const struct { const char *name, *hex; } picks[] = {
+    {"Black", "101014"}, {"Navy", "10285a"}, {"Teal", "0e6a6a"}, {"Rose", "b83a62"}, {"Violet", "5a34a8"}};
+
+void theme_load(void)
+{
+    char *c = config_str("colour", "original"), *bg = config_str("background", "wave");
+    unsigned r, g, b;
+    theme.month = 0;
+    theme.own_colour = false;
+    if (g_str_has_prefix(c, "month:"))
+        theme.month = CLAMP(atoi(c + 6), 1, 12);
+    else if (strlen(c) == 6 && sscanf(c, "%2x%2x%2x", &r, &g, &b) == 3) {
+        theme.own_colour = true;
+        theme.r = r / 255.0f, theme.g = g / 255.0f, theme.b = b / 255.0f;
+    }
+    g_free(theme.picture);
+    theme.picture = NULL;
+    theme.background = BG_WAVE;
+    if (g_str_has_prefix(bg, "asset:"))
+        theme.picture = asset_path(bg + 6);
+    else if (g_path_is_absolute(bg) && g_file_test(bg, G_FILE_TEST_EXISTS))
+        theme.picture = g_strdup(bg);
+    if (theme.picture)
+        theme.background = BG_PICTURE;
+    g_free(c);
+    g_free(bg);
+}
+
+static void set_colour(const char *v, int n)
+{
+    (void)n;
+    config_set_str("colour", v);
+    theme_load();
+    ui_rebuild("set:theme");
+}
+
+static void act_colour(Item *it)
+{
+    char *cur = config_str("colour", "original");
+    panel_begin(it->title);
+    panel_add(SYS("msg_original", "Original"), !strcmp(cur, "original"), set_colour, "original", 0);
+    for (int i = 0; i < 12; i++) {
+        char v[16];
+        g_snprintf(v, sizeof v, "month:%d", i + 1);
+        Color c = wave_month_colour(i);
+        panel_add(months[i], !strcmp(cur, v), set_colour, v, 0);
+        panel_swatch(c.r, c.g, c.b);
+    }
+    for (unsigned i = 0; i < G_N_ELEMENTS(picks); i++) {
+        unsigned r, g, b;
+        sscanf(picks[i].hex, "%2x%2x%2x", &r, &g, &b);
+        panel_add(picks[i].name, !strcmp(cur, picks[i].hex), set_colour, picks[i].hex, 0);
+        panel_swatch(r / 255.0f, g / 255.0f, b / 255.0f);
+    }
+    panel_show();
+    g_free(cur);
+}
+
+static void set_background(const char *v, int n)
+{
+    (void)n;
+    config_set_str("background", v);
+    theme_load();
+    ui_rebuild("set:theme");
+}
+
+static void picked(const char *path, int n)
+{
+    ui_pop();
+    set_background(path, n);
+}
+
+static void pick_own(const char *arg, int n)
+{
+    (void)arg, (void)n;
+    const char *dir = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+    media_pick(MEDIA_PHOTO, SYS("msg_wallpaper", "Wallpaper"), dir ? dir : g_get_home_dir(), picked);
+}
+
+/* Picture entries of wallpapers/index.json; the wave ones are the colours. */
+static void add_assets(const char *cur)
+{
+    char *path = asset_path("wallpapers/index.json");
+    Json *list = path ? json_load(path) : NULL;
+    for (unsigned i = 0; list && list->kids && i < list->kids->len; i++) {
+        const Json *w = list->kids->pdata[i];
+        if (strcmp(json_str(w, "kind", ""), "image"))
+            continue;
+        const Json *files = json_get(w, "files");
+        for (unsigned k = 0; files && files->kids && k < files->kids->len; k++) {
+            const Json *f = files->kids->pdata[k];
+            const char *file = f->type == J_STR ? f->str : json_str(f, "file", NULL);
+            if (!file || strstr(file, "-sd."))
+                continue; /* the same picture for 4:3 screens */
+            char *v = g_strconcat("asset:", file, NULL);
+            char *name = k ? g_strdup_printf("%s %u", json_str(w, "name", file), k + 1)
+                           : g_strdup(json_str(w, "name", file));
+            panel_add(name, !strcmp(cur, v), set_background, v, 0);
+            g_free(name);
+            g_free(v);
+        }
+    }
+    json_free(list);
+    g_free(path);
+}
+
+static void act_background(Item *it)
+{
+    char *cur = config_str("background", "wave");
+    bool own = g_path_is_absolute(cur);
+    panel_begin(it->title);
+    panel_add(SYS("msg_original", "Original"), !strcmp(cur, "wave"), set_background, "wave", 0);
+    add_assets(cur);
+    panel_add(SYS("msg_wallpaper", "Wallpaper"), own, pick_own, NULL, 0);
+    panel_show();
+    g_free(cur);
+}
+
+void theme_populate(Level *l)
+{
+    char *c = config_str("colour", "original");
+    const char *name = SYS("msg_original", "Original");
+    if (theme.month)
+        name = months[theme.month - 1];
+    for (unsigned i = 0; i < G_N_ELEMENTS(picks); i++)
+        if (!strcmp(picks[i].hex, c))
+            name = picks[i].name;
+    if (theme.own_colour && name == SYS("msg_original", "Original"))
+        name = c;
+    set_row(l, "colour", SYS("msg_color", "Color"),
+            SYS("msg_color_explanation", "Sets the color of the background and options menu."), name,
+            act_colour);
+    char *base = theme.picture ? g_filename_display_basename(theme.picture) : NULL;
+    set_row(l, "background", SYS("msg_background", "Background"),
+            SYS("msg_background_explanation", "Sets the background of the menu."),
+            base ? base : SYS("msg_original", "Original"), act_background);
+    g_free(base);
+    g_free(c);
+}

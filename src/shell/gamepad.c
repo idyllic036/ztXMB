@@ -1,0 +1,270 @@
+#include "gamepad.h"
+#include "app.h"
+#include "metrics.h"
+#include "scene.h"
+#include "ui.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <glib-unix.h>
+#include <linux/input.h>
+#include <string.h>
+#include <sys/inotify.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#define BITS(n) (((n) + 8 * sizeof(long)) / (8 * sizeof(long)))
+#define HAS(a, b) ((a)[(b) / (8 * sizeof(long))] >> ((b) % (8 * sizeof(long))) & 1)
+
+typedef struct {
+    char *path;
+    int fd;
+    unsigned source;
+    unsigned short cross, circle, triangle;  /* button codes */
+    HintStyle hints;
+    struct { int mid, half; } axis[2];       /* left stick */
+    int stick[2], hat[2];                    /* -1, 0, 1 */
+    bool dpad[4];
+    bool grabbed;
+} Pad;
+
+static GPtrArray *pads;
+static bool active, want_grab;
+static int watch_fd = -1;
+static unsigned watch_source, repeat_timer;
+static Button held;
+
+/* ---- movement with auto-repeat ---- */
+
+static gboolean repeat(void *unused)
+{
+    if (!active || held == B_NONE) {
+        repeat_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    (void)unused;
+    repeat_timer = g_timeout_add(ui_repeat_ms(), repeat, NULL);
+    scene_button(held, true);
+    return G_SOURCE_REMOVE;
+}
+
+static Button direction(void)
+{
+    for (unsigned i = 0; i < pads->len; i++) {
+        const Pad *p = pads->pdata[i];
+        int x = p->hat[0] ? p->hat[0] : p->dpad[3] - p->dpad[2] ? p->dpad[3] - p->dpad[2] : p->stick[0];
+        int y = p->hat[1] ? p->hat[1] : p->dpad[1] - p->dpad[0] ? p->dpad[1] - p->dpad[0] : p->stick[1];
+        if (y)
+            return y < 0 ? B_UP : B_DOWN;
+        if (x)
+            return x < 0 ? B_LEFT : B_RIGHT;
+    }
+    return B_NONE;
+}
+
+static void update_direction(void)
+{
+    Button d = active ? direction() : B_NONE;
+    if (d == held)
+        return;
+    held = d;
+    if (repeat_timer)
+        g_source_remove(repeat_timer);
+    repeat_timer = 0;
+    if (d != B_NONE) {
+        scene_button(d, false);
+        repeat_timer = g_timeout_add((unsigned)M.KEY_DELAY_MS, repeat, NULL);
+    }
+}
+
+/* ---- one controller ---- */
+
+static void pad_free(void *v)
+{
+    Pad *p = v;
+    if (p->source)
+        g_source_remove(p->source);
+    close(p->fd);
+    g_free(p->path);
+    g_free(p);
+}
+
+static void set_stick(Pad *p, int a, int value)
+{
+    if (!p->axis[a].half)
+        return;
+    float v = (float)(value - p->axis[a].mid) / p->axis[a].half;
+    /* Two thresholds, so that a stick near the edge does not flutter. */
+    if (v > 0.55f)
+        p->stick[a] = 1;
+    else if (v < -0.55f)
+        p->stick[a] = -1;
+    else if (v < 0.35f && v > -0.35f)
+        p->stick[a] = 0;
+}
+
+static void pad_event(Pad *p, const struct input_event *e)
+{
+    if (e->type == EV_ABS) {
+        if (e->code == ABS_X || e->code == ABS_Y)
+            set_stick(p, e->code == ABS_Y, e->value);
+        else if (e->code == ABS_HAT0X || e->code == ABS_HAT0Y)
+            p->hat[e->code == ABS_HAT0Y] = (e->value > 0) - (e->value < 0);
+        return;
+    }
+    if (e->type != EV_KEY || e->value == 2)
+        return;
+    if (e->code >= BTN_DPAD_UP && e->code <= BTN_DPAD_RIGHT)
+        p->dpad[e->code - BTN_DPAD_UP] = e->value;
+    if (!active || !e->value)
+        return;
+    app.hints = p->hints;
+    if (e->code == p->cross)
+        scene_button(B_CROSS, false);
+    else if (e->code == p->circle)
+        scene_button(B_CIRCLE, false);
+    else if (e->code == p->triangle)
+        scene_button(B_TRIANGLE, false);
+    else if (e->code == BTN_TL)
+        scene_button(B_PAGE_UP, false);
+    else if (e->code == BTN_TR)
+        scene_button(B_PAGE_DOWN, false);
+    else if (e->code == BTN_MODE && p->grabbed)
+        app_menu_toggle(); /* the compositor cannot see a grabbed pad */
+}
+
+static gboolean pad_read(int fd, GIOCondition cond, void *v)
+{
+    (void)cond;
+    Pad *p = v;
+    struct input_event ev[32];
+    ssize_t n;
+    while ((n = read(fd, ev, sizeof ev)) > 0) {
+        for (unsigned i = 0; i < n / sizeof *ev; i++)
+            pad_event(p, &ev[i]);
+    }
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
+        update_direction();
+        return G_SOURCE_CONTINUE;
+    }
+    p->source = 0; /* unplugged */
+    g_ptr_array_remove(pads, p);
+    update_direction();
+    return G_SOURCE_REMOVE;
+}
+
+static void apply_grab(Pad *p)
+{
+    if (p->grabbed != want_grab && ioctl(p->fd, EVIOCGRAB, want_grab ? (void *)1 : NULL) == 0)
+        p->grabbed = want_grab;
+}
+
+static void pad_open(const char *name)
+{
+    if (!g_str_has_prefix(name, "event"))
+        return;
+    char *path = g_build_filename("/dev/input", name, NULL);
+    for (unsigned i = 0; i < pads->len; i++)
+        if (!strcmp(((Pad *)pads->pdata[i])->path, path)) {
+            g_free(path);
+            return;
+        }
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    unsigned long keys[BITS(KEY_MAX)] = {0}, abs[BITS(ABS_MAX)] = {0};
+    if (fd < 0 || ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) < 0 ||
+        ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0)
+        goto no;
+    bool pad = HAS(keys, BTN_GAMEPAD), stick = HAS(keys, BTN_TRIGGER) && HAS(abs, ABS_X);
+    if (!pad && !stick)
+        goto no;
+    struct input_id id = {0};
+    ioctl(fd, EVIOCGID, &id);
+    Pad *p = g_new0(Pad, 1);
+    p->path = path;
+    p->fd = fd;
+    p->hints = HINT_LETTERS;
+    if (!pad) {               /* old DirectInput numbering */
+        p->cross = BTN_THUMB, p->circle = BTN_THUMB2, p->triangle = BTN_TOP;
+    } else if (id.vendor == 0x054c) {  /* Sony: named by position */
+        p->cross = BTN_SOUTH, p->circle = BTN_EAST, p->triangle = BTN_NORTH;
+        p->hints = HINT_SONY;
+    } else if (id.vendor == 0x057e) {  /* Nintendo: A is the right button */
+        p->cross = BTN_EAST, p->circle = BTN_SOUTH, p->triangle = BTN_NORTH;
+    } else {                  /* Xbox drivers report the letters */
+        p->cross = BTN_A, p->circle = BTN_B, p->triangle = BTN_Y;
+    }
+    for (int a = 0; a < 2; a++) {
+        struct input_absinfo ai;
+        if (HAS(abs, ABS_X + a) && ioctl(fd, EVIOCGABS(ABS_X + a), &ai) == 0 && ai.maximum > ai.minimum) {
+            p->axis[a].mid = (int)(((long)ai.maximum + ai.minimum) / 2);
+            p->axis[a].half = (int)(((long)ai.maximum - ai.minimum) / 2);
+        }
+    }
+    p->source = g_unix_fd_add(fd, G_IO_IN | G_IO_HUP | G_IO_ERR, pad_read, p);
+    g_ptr_array_add(pads, p);
+    apply_grab(p);
+    return;
+no:
+    if (fd >= 0)
+        close(fd);
+    g_free(path);
+}
+
+/* ---- hotplug ---- */
+
+static gboolean watch_read(int fd, GIOCondition cond, void *v)
+{
+    (void)cond, (void)v;
+    _Alignas(struct inotify_event) char buf[4096];
+    ssize_t n;
+    while ((n = read(fd, buf, sizeof buf)) > 0)
+        for (char *p = buf; p < buf + n;) {
+            struct inotify_event *e = (void *)p;
+            /* ATTRIB: udev gives access a moment after the node appears. */
+            if (e->len)
+                pad_open(e->name);
+            p += sizeof *e + e->len;
+        }
+    return G_SOURCE_CONTINUE;
+}
+
+void gamepad_init(void)
+{
+    pads = g_ptr_array_new_with_free_func(pad_free);
+    watch_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (watch_fd >= 0 && inotify_add_watch(watch_fd, "/dev/input", IN_CREATE | IN_ATTRIB) >= 0)
+        watch_source = g_unix_fd_add(watch_fd, G_IO_IN, watch_read, NULL);
+    GDir *d = g_dir_open("/dev/input", 0, NULL);
+    const char *n;
+    while (d && (n = g_dir_read_name(d)))
+        pad_open(n);
+    if (d)
+        g_dir_close(d);
+}
+
+void gamepad_set_active(bool on, bool grab)
+{
+    active = on;
+    want_grab = on && grab;
+    if (!pads)
+        return;
+    for (unsigned i = 0; i < pads->len; i++)
+        apply_grab(pads->pdata[i]);
+    if (!on) {
+        held = B_NONE;
+        if (repeat_timer)
+            g_source_remove(repeat_timer);
+        repeat_timer = 0;
+    }
+}
+
+void gamepad_shutdown(void)
+{
+    if (!pads)
+        return;
+    if (watch_source)
+        g_source_remove(watch_source);
+    if (watch_fd >= 0)
+        close(watch_fd);
+    g_ptr_array_free(pads, TRUE);
+    pads = NULL;
+}

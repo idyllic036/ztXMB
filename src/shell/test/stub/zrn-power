@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test stand-in for zrn-power. $ZRN_STUB_STATE: a file with the current step.
+l=$(cat "$ZRN_STUB_STATE" 2>/dev/null)
+l=${l:-0}
+echo "{\"mode\":\"auto\",\"charger\":true,\"level\":$l,\"levels\":7,\"learned\":$([ "$l" -gt 0 ] && echo true || echo false),\"drops\":$l,\"cpu\":{\"limit\":2024,\"max\":2300,\"min\":1200,\"manual\":0},\"gpu\":{\"limit\":0,\"max\":2100,\"min\":300,\"manual\":0,\"ok\":true}}"

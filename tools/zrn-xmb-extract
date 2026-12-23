@@ -1,0 +1,1225 @@
+#!/usr/bin/env python3
+"""zrn-xmb-extract: turn your own PS3UPDAT.PUP into a local zrn-xmb asset directory.
+
+  zrn-xmb-extract PS3UPDAT.PUP -o ASSETDIR --keys KEYFILE
+  zrn-xmb-extract --dev-flash DIR -o ASSETDIR        (already unpacked, no keys)
+
+The update packages are encrypted. This program holds no keys: --keys (or
+$ZRN_XMB_KEYS) names either RPCS3's public source file
+rpcs3/Crypto/key_vault.h (or the source tree that has it), or a JSON file
+{"erk": "<64 hex>", "riv": "<32 hex>"}. A dev_flash directory that RPCS3 made
+when it installed the firmware works as --dev-flash.
+
+Needs: python (standard library), python-pillow; python-cryptography only when
+reading a PUP. ffmpeg (optional) decodes the start-up sounds and brings every
+sound to 48 kHz.
+
+--web adds the sounds of older system software that 4.92 no longer contains
+(the "start of a game" sound, and the start-up chime used before 3.00). They
+are fetched from the archive.org item "ps3-startup-sound-rip" and accepted only
+with the SHA-256 listed below. The manifest marks them "origin": "web";
+everything else is "origin": "firmware".
+
+Output is Sony's copyrighted data: for your own machine, not for redistribution.
+Container layouts: RPCS3 (PUP/SCE/TAR), RCOMage (RCO), rco-dump (RCOF tree).
+"""
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import wave
+import zlib
+
+NONE = 0xFFFFFFFF
+
+
+def u32(b, o):
+    return struct.unpack_from(">I", b, o)[0]
+
+
+def u16(b, o):
+    return struct.unpack_from(">H", b, o)[0]
+
+
+def cstr(b, o):
+    e = b.find(b"\0", o)
+    return b[o:e if e >= 0 else len(b)].decode("utf-8", "replace")
+
+
+def warn(msg):
+    print("warning: " + msg, file=sys.stderr)
+
+
+# ------------------------------------------------------------------ PUP / SCE
+
+def load_keys(path):
+    if not path:
+        sys.exit("error: reading a PUP needs --keys (see --help), or use --dev-flash")
+    if os.path.isdir(path):
+        for sub in ("rpcs3/Crypto/key_vault.h", "Crypto/key_vault.h", "key_vault.h"):
+            if os.path.isfile(os.path.join(path, sub)):
+                path = os.path.join(path, sub)
+                break
+        else:
+            sys.exit("error: no Crypto/key_vault.h below " + path)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    try:
+        if text.lstrip().startswith("{"):
+            d = json.loads(text)
+            erk, riv = bytes.fromhex(d["erk"]), bytes.fromhex(d["riv"])
+        else:
+            def arr(name):
+                m = re.search(r"\b%s\s*\[[^\]]*\]\s*=\s*\{([^}]*)\}" % name, text)
+                return bytes(int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]{1,2})\b", m.group(1)))
+            erk, riv = arr("SCEPKG_ERK"), arr("SCEPKG_RIV")
+    except (AttributeError, KeyError, ValueError):
+        sys.exit("error: no usable update-package key in the key file")
+    if len(erk) != 32 or len(riv) != 16:
+        sys.exit("error: update-package key has the wrong length")
+    return erk, riv
+
+
+def sce_sections(d, keys):
+    """Decrypt one SCE package; returns its sections."""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    def ctr(k, iv, data):
+        return Cipher(algorithms.AES(k), modes.CTR(iv)).encryptor().update(data)
+
+    magic, _, flags, _, meta, hsize, _ = struct.unpack_from(">4sIHHIQQ", d)
+    if magic != b"SCE\0":
+        raise ValueError("not an SCE package")
+    info = d[32 + meta:96 + meta]
+    if not flags & 0x8000:
+        info = Cipher(algorithms.AES(keys[0]), modes.CBC(keys[1])).decryptor().update(info)
+    if any(info[16:32]) or any(info[48:64]):
+        raise ValueError("the key does not fit this package")
+    hdr = ctr(info[:16], info[32:48], d[96 + meta:hsize])
+    count = u32(hdr, 12)
+    pool = hdr[32 + 48 * count:]
+    out = []
+    for i in range(count):
+        off, size, _, _, _, _, enc, ki, ii, comp = struct.unpack_from(">QQ8I", hdr, 32 + 48 * i)
+        b = d[off:off + size]
+        if enc == 3:
+            b = ctr(pool[ki * 16:ki * 16 + 16], pool[ii * 16:ii * 16 + 16], b)
+        out.append(zlib.decompress(b) if comp == 2 else b)
+    return out
+
+
+def unpack_pup(path, keys, wanted):
+    """Return {path below dev_flash: bytes} for the names `wanted` accepts."""
+    files = {}
+    with open(path, "rb") as f:
+        head = f.read(48)
+        if head[:8] != b"SCEUF\0\0\0":
+            sys.exit("error: not a PS3 update file (no SCEUF header)")
+        n = struct.unpack_from(">Q", head, 24)[0]
+        if n > 64:
+            sys.exit("error: damaged update file")
+        ent = {}
+        for _ in range(n):
+            i, off, size, _ = struct.unpack(">4Q", f.read(32))
+            ent[i] = (off, size)
+        if 0x300 not in ent:
+            sys.exit("error: the update has no package archive (entry 0x300)")
+        f.seek(ent[0x300][0])
+        outer = tarfile.open(fileobj=io.BytesIO(f.read(ent[0x300][1])))
+    for m in outer:
+        if not re.match(r"dev_flash_\d+\.tar\.", m.name):
+            continue
+        try:
+            inner = tarfile.open(fileobj=io.BytesIO(
+                sce_sections(outer.extractfile(m).read(), keys)[2]))
+        except ValueError as e:
+            sys.exit("error: %s: %s" % (m.name, e))
+        for x in inner:
+            name = os.path.normpath(x.name).replace(os.sep, "/")
+            if x.isfile() and name.startswith("dev_flash/") and wanted(name[10:]):
+                files[name[10:]] = inner.extractfile(x).read()
+    return files
+
+
+def read_dev_flash(root, wanted):
+    if os.path.isdir(os.path.join(root, "dev_flash")):
+        root = os.path.join(root, "dev_flash")
+    files = {}
+    for base, _, names in os.walk(root):
+        for n in names:
+            p = os.path.join(base, n)
+            rel = os.path.relpath(p, root).replace(os.sep, "/")
+            if wanted(rel):
+                with open(p, "rb") as f:
+                    files[rel] = f.read()
+    return files
+
+
+# ------------------------------------------------------------------ RCO (PRF)
+
+TABLES = {1: "main", 2: "script", 3: "text", 4: "image", 5: "model",
+          6: "sound", 7: "font", 8: "object", 9: "anim"}
+OBJ = ["ObjectTree", "Page", "Plane", "Button", "XMenu", "XMList", "XList", "Progress",
+       "Scroll", "MList", "MItem", "Obj0B", "XItem", "Text", "ModelObject", "Spin",
+       "Action", "ItemSpin", "Group", "LList", "LItem", "Edit", "Clock", "IList",
+       "IItem", "Icon", "UButton", "Obj1B", "CheckboxGroup", "CheckboxItem", "Meter",
+       "EditBox"]
+ANIM = ["AnimTree", "Animation", "MoveTo", "Recolour", "Rotate", "Resize", "Fade",
+        "Delay", "FireEvent", "Lock", "Unlock", "SlideOut"]
+# word index -> name. References take two words.
+BASE = {0: "x", 1: "y", 2: "z", 3: "r", 4: "g", 5: "b", 6: "a", 7: "w", 8: "h", 9: "d",
+        10: "scaleX", 11: "scaleY", 12: "scaleZ", 13: "anchor", 14: "onLoad"}
+NO_BASE = {0, 1, 5, 10, 11, 12, 16, 20, 24, 27, 29}
+ANIM_ARGS = {2: ["object", None, "duration", "accel", "x", "y", "z"],
+             3: ["object", None, "duration", "accel", "r", "g", "b", "a"],
+             4: ["object", None, "duration", "accel", "x", "y", "z"],
+             5: ["object", None, "duration", "accel", "w", "h", "d"],
+             6: ["object", None, "duration", "accel", "alpha"],
+             7: ["time"], 8: ["event"], 9: ["arg"], 10: ["arg"],
+             11: ["object", None, "duration", "accel", "sx", "sy", "cx", "cy"]}
+# words per node, for a last sibling that does not state its size
+OBJ_LEN = {1: 9, 2: 25, 3: 47, 4: 33, 5: 5, 6: 37, 7: 30, 8: 35, 9: 52, 10: 6, 12: 6, 13: 58,
+           15: 48, 16: 2, 17: 52, 18: 22, 19: 43, 20: 6, 21: 48, 22: 50, 23: 38, 24: 5,
+           28: 52, 29: 6, 30: 35, 31: 76}
+ANIM_LEN = {2: 7, 3: 8, 4: 7, 5: 7, 6: 5, 7: 1, 8: 2, 9: 1, 10: 1, 11: 8}
+# words 16..21 index the layout grid table (vsh/etc/layout_grid_table_*.txt);
+# index 0 keeps the literal value.
+GRID = {16: "x", 17: "y", 18: "z", 19: "w", 20: "h", 21: "d"}
+REF = {0x400: "event", 0x401: "text", 0x402: "image", 0x403: "model", 0x405: "font",
+       0x407: "object", 0x408: "anim", 0x409: "object"}
+
+
+class RCO:
+    """Reader for the PS3 (big-endian) resource container."""
+
+    def __init__(self, data):
+        self.data = data
+        if data[:4] != b"FRP\0":
+            raise ValueError("not a PS3 RCO")
+        h = struct.unpack_from(">41I", data)
+        self.version, comp = h[1], h[3] >> 4
+        self.main = h[4]
+        (self.ptext, ltext, plabel, llabel, pevent, levent) = h[14:20]
+        self.pimg, _, self.psnd, _, self.pmodel, _ = h[32:38]
+        self.texts, self.entries = {}, {}
+        if comp == 0:
+            self.mem, self.base = data, 0
+        elif comp == 1:
+            packed, _, _ = struct.unpack_from(">3I", data, 0xA4)
+            self.mem, self.base = zlib.decompress(data[0xB0:0xB0 + packed]), 0xA4
+        else:
+            raise ValueError("RCO header compression %d is not supported" % comp)
+        self.labels = self._slice(plabel, llabel)
+        self.events = self._slice(pevent, levent)
+        if ltext and self.ptext != NONE:
+            if comp:
+                o = self.ptext
+                while True:
+                    lang, _, nxt, packed, _ = struct.unpack_from(">HHIII", data, o)
+                    self.texts[lang] = zlib.decompress(data[o + 16:o + 16 + packed])
+                    if not nxt:
+                        break
+                    o += nxt
+            else:
+                self.texts = None
+        self.tree, _ = self._entry(self.main, 0)
+
+    def _slice(self, off, size):
+        return b"" if off == NONE or not size else self.mem[off - self.base:off - self.base + size]
+
+    def label(self, off):
+        return None if off >= len(self.labels) else cstr(self.labels, off)
+
+    def _entry(self, off, depth):
+        if depth > 64:
+            raise ValueError("RCO tree too deep")
+        m, p = self.mem, off - self.base
+        tid, _, lab, _, esize, nsub, nxt, _, _ = struct.unpack_from(">HHIIIIIII", m, p)
+        kind, typ = tid >> 8, tid & 0xFF
+        e = {"off": off, "kind": TABLES.get(kind, kind), "type": typ, "label": self.label(lab),
+             "children": []}
+        self.entries[off] = e
+        x, size = p + 40, 0
+        if kind == 2 and typ == 1:
+            size = 8 + (u32(m, x + 4) + 3 & ~3)
+        elif kind == 3 and typ == 1:
+            n = u32(m, x + 4)
+            e.update(lang=u16(m, x), format=u16(m, x + 2),
+                     index=[struct.unpack_from(">3I", m, x + 8 + 12 * i) for i in range(n)])
+            size = 8 + 12 * n
+        elif kind in (4, 5) and typ == 1:
+            fmt, c, packed, o = struct.unpack_from(">HHII", m, x)
+            c &= 0xFF
+            size = 20 if c else 16
+            e.update(format=fmt, comp=c, packed=packed, data=o,
+                     size=u32(m, x + 16) if c else packed)
+        elif kind == 6 and typ == 1:
+            fmt, ch, _, total, o = struct.unpack_from(">HBBII", m, x)
+            e.update(format=fmt, size=total, data=o,
+                     channels=[struct.unpack_from(">2I", m, x + 12 + 8 * i) for i in range(ch)])
+            size = 12 + 8 * max(ch, 2)
+        elif kind == 7 and typ == 1:
+            size = 12
+        elif kind in (8, 9) and typ:
+            if esize > 40:
+                size = esize - 40
+            elif nxt and not nsub:
+                size = nxt - 40
+            elif not (kind == 9 and typ == 1):
+                size = 4 * (OBJ_LEN if kind == 8 else ANIM_LEN).get(typ, 0)
+            e["words"] = list(struct.unpack_from(">%dI" % (size // 4), m, x))
+        end = off + 40 + size
+        for _ in range(nsub):
+            c, end = self._entry(end, depth + 1)
+            e["children"].append(c)
+        if nxt and nxt != NONE and off + nxt != end:
+            end = off + nxt
+        return e, end
+
+    def table(self, name):
+        for t in self.tree["children"]:
+            if t["kind"] == name:
+                return t["children"]
+        return []
+
+    def blob(self, e):
+        start = {"image": self.pimg, "sound": self.psnd, "model": self.pmodel}[e["kind"]] + e["data"]
+        n = e.get("packed", e["size"])
+        b = self.data[start:start + n]
+        return zlib.decompress(b) if e.get("comp") == 1 else b
+
+    def strings(self, lang=1):
+        """{label: text}, plus the ordered label list used by text references."""
+        for t in self.table("text"):
+            if t["type"] == 1 and t["lang"] == lang:
+                pool = (self.texts or {}).get(lang) if self.texts is not None else \
+                    self.data[self.ptext:]
+                if pool is None:
+                    return {}, []
+                enc = {0: "utf-8", 1: "utf-16-be", 2: "utf-32-be"}.get(t["format"], "utf-16-be")
+                out, order = {}, []
+                for lab, n, o in t["index"]:
+                    name = self.label(lab) or "text%d" % len(order)
+                    order.append(name)
+                    out[name] = pool[o:o + n].decode(enc, "replace").rstrip("\0")
+                return out, order
+        return {}, []
+
+    def _val(self, w):
+        if w == 0 or w == NONE:
+            return 0 if w == 0 else -1
+        ex = w >> 23 & 0xFF
+        if 90 < ex < 160:
+            return round(struct.unpack(">f", struct.pack(">I", w))[0], 5)
+        return w if w < 0x80000000 else w - (1 << 32)
+
+    def _ref(self, t, p, order):
+        k = REF[t]
+        if k == "event":
+            n = cstr(self.events, p) if p < len(self.events) else p
+        elif k == "text":
+            n = order[p] if p < len(order) else p
+        else:
+            n = self.entries[p]["label"] if p in self.entries else p
+        return {k: n}
+
+    def node(self, e, order):
+        """Page/object/animation tree as plain JSON."""
+        names = OBJ if e["kind"] == "object" else ANIM
+        t = e["type"]
+        out = {"type": names[t] if t < len(names) else "0x%02X" % t}
+        if e["label"]:
+            out["id"] = e["label"]
+        w, i, extra = e.get("words", []), 0, {}
+        if e["kind"] == "anim":
+            fields = {n: a for n, a in enumerate(ANIM_ARGS.get(t, [])) if a}
+        else:
+            fields = {} if t in NO_BASE else BASE
+        grid = {}
+        while i < len(w):
+            name = fields.get(i)
+            t16 = w[i] >> 16
+            if fields is BASE and i in GRID:
+                if w[i] & 0xFFFF:
+                    grid[GRID[i]] = w[i] & 0xFFFF
+                i += 1
+                continue
+            if not w[i] & 0xFFFF and t16 in REF and i + 1 < len(w):
+                v, step = self._ref(t16, w[i + 1], order), 2
+            elif w[i] == 0xFFFF0000 and i + 1 < len(w) and w[i + 1] == NONE:
+                v, step = None, 2
+            else:
+                v, step = self._val(w[i]), 1
+            if name:
+                out[name] = v
+            elif v is not None and v != 0:
+                extra["w%d" % i] = v
+            i += step
+        if grid:
+            out["grid"] = grid
+        if extra:
+            out["extra"] = extra
+        if e["children"]:
+            out["children"] = [self.node(c, order) for c in e["children"]]
+        return out
+
+
+# ------------------------------------------------------------------ QRC, P3T, RAF
+
+class Tree:
+    """The shared element tree of QRCF, P3TF and RAFO files."""
+
+    def __init__(self, data):
+        if data[:4] in (b"QRCC", b"_RAF"):
+            data = zlib.decompress(data[8:])
+        if data[:4] not in (b"QRCF", b"P3TF", b"RAFO"):
+            raise ValueError("unknown container " + repr(data[:4]))
+        h = struct.unpack_from(">14I", data, 8)
+        self.d, self.tree, self.ids, self.names = data, h[0], h[2], h[4]
+        self.ints, self.floats, self.blob = h[6], h[8], h[10]
+        self.nodes = self._walk(0, 0)
+
+    def _attr(self, t, a, b):
+        d = self.d
+        if t == 1:
+            return a if a < 0x80000000 else a - (1 << 32)
+        if t == 2:
+            return round(struct.unpack(">f", struct.pack(">I", a))[0], 5)
+        if t == 3:
+            return d[self.names + a:self.names + a + b].decode("utf-8", "replace").rstrip("\0")
+        if t == 4:
+            return list(struct.unpack_from(">%di" % b, d, self.ints + 4 * a))
+        if t == 5:
+            return [round(x, 5) for x in struct.unpack_from(">%df" % b, d, self.floats + 4 * a)]
+        if t == 6:
+            return d[self.blob + a:self.blob + a + b]
+        if t in (7, 8, 9):
+            return cstr(d, self.ids + a + 4)
+        return None
+
+    def _walk(self, o, depth):
+        out = []
+        while o != NONE:
+            if depth > 32 or len(out) > 100000:
+                raise ValueError("damaged tree")
+            name, n, _, _, nxt, first, _ = struct.unpack_from(">7I", self.d, self.tree + o)
+            attrs = {}
+            for i in range(n):
+                k, t, a, b = struct.unpack_from(">4I", self.d, self.tree + o + 28 + 16 * i)
+                attrs[cstr(self.d, self.names + k)] = self._attr(t, a, b)
+            out.append((cstr(self.d, self.names + name), attrs, self._walk(first, depth + 1)))
+            o = nxt
+        return out
+
+    def find(self, tag, nodes=None):
+        for name, attrs, kids in self.nodes if nodes is None else nodes:
+            if name == tag:
+                yield attrs
+            yield from self.find(tag, kids)
+
+
+def qrc_files(data):
+    """{name: bytes} of a qgl resource file."""
+    return {a["id"]: a["src"] for a in Tree(data).find("file") if "id" in a and "src" in a}
+
+
+def gtf_image(b):
+    """GTF with linear 8-bit textures, the only kind in the start-up scene."""
+    from PIL import Image
+    off, _, fmt = struct.unpack_from(">IIB", b, 16)
+    w, h = struct.unpack_from(">HH", b, 32)
+    pitch = u32(b, 40)
+    if fmt & 0x9F != 0x81 or not fmt & 0x20:
+        raise ValueError("GTF format 0x%02x" % fmt)
+    pitch = pitch or w
+    a = Image.frombytes("L", (w, h), b[off:off + pitch * h], "raw", "L", pitch)
+    im = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    im.putalpha(a)
+    return im
+
+
+VSMX = ("nop = + - * / % pos neg ! ++x --x x++ x-- == != === !== < <= >= > ? ? typeof & ^ | ~ << "
+        ">> >>> push ? ; null emptyarr bool int float str obj func array this local name prop "
+        "method set unset addattr idx ? idxset ? arrpush jump jump_true jump_false call "
+        "call_method new return").split()
+
+
+def vsmx_listing(d):
+    """Readable listing of a compiled scene script; one statement per line."""
+    h = struct.unpack_from("<13I", d)
+    if d[:4] != b"VSMX":
+        raise ValueError("not a VSMX script")
+    texts = d[h[4]:h[4] + h[5]].decode("utf-16-le", "replace").split("\0")
+    props = d[h[7]:h[7] + h[8]].decode("utf-16-le", "replace").split("\0")
+    names = d[h[10]:h[10] + h[11]].decode("latin-1").split("\0")
+    out, line = [], []
+    for i in range(h[3] // 8):
+        a, v = struct.unpack_from("<II", d, h[2] + 8 * i)
+        op = a & 255
+        s = VSMX[op] if op < len(VSMX) else "op%02x" % op
+        if op == 0x27:
+            v = round(struct.unpack("<f", struct.pack("<I", v))[0], 5)
+        elif op == 0x28:
+            v = repr(texts[v])
+        elif 0x2F <= op <= 0x33:
+            v = props[v]
+        elif op == 0x2E:
+            v = names[v]
+        elif op == 0x22 or op < 0x26 and v == 0:
+            v = ""
+        line.append(("%s %s" % (s, v)).strip())
+        if op in (0x22, 0x39, 0x3A, 0x3B, 0x3F):
+            out.append("%4d  %s" % (i, "  ".join(line)))
+            line = []
+    return "\n".join(out + ["  ".join(line)]) + "\n"
+
+
+def parse_mnu(b):
+    """'NAME:type:value' parameter files of the wave and particle renderer."""
+    out = {}
+    for line in b.decode("latin-1").splitlines():
+        p = line.strip().rsplit(":", 2)
+        if len(p) == 3 and not line.startswith("#"):
+            try:
+                out[p[0]] = float(p[2]) if p[1] == "float" else int(p[2]) if p[1] == "int" else p[2]
+            except ValueError:
+                out[p[0]] = p[2]
+    return out
+
+
+# ------------------------------------------------------------------ pictures, sound
+
+def morton(x, y):
+    r = 0
+    for i in range(12):
+        r |= (x >> i & 1) << (2 * i) | (y >> i & 1) << (2 * i + 1)
+    return r
+
+
+def gim_image(b):
+    """GIM, both byte orders: indexed 4/8 bit and direct colour."""
+    from PIL import Image
+    big = b[:4] == b".GIM"
+    en = ">" if big else "<"
+    if b[:4] not in (b".GIM", b"MIG."):
+        raise ValueError("not a GIM")
+    pal = pix = None
+
+    def block(o):
+        fmt, order, w, h = struct.unpack_from(en + "4H", b, o + 16 + 4)
+        bpp, pitch_al, h_al = struct.unpack_from(en + "3H", b, o + 16 + 12)
+        rel = struct.unpack_from(en + "I", b, o + 16 + 28)[0]
+        return fmt, order, w, h, bpp, pitch_al, h_al, o + 16 + rel
+
+    def colours(raw, fmt, n):
+        if fmt == 3:
+            step = 4
+            return [tuple(raw[i * 4:i * 4 + 4]) for i in range(min(n, len(raw) // step))]
+        out = []
+        for i in range(min(n, len(raw) // 2)):
+            v = struct.unpack_from(en + "H", raw, i * 2)[0]
+            if fmt == 0:
+                r, g, bl, a = v & 31, v >> 5 & 63, v >> 11, 1
+                out.append((r * 255 // 31, g * 255 // 63, bl * 255 // 31, 255))
+            elif fmt == 1:
+                r, g, bl, a = v & 31, v >> 5 & 31, v >> 10 & 31, v >> 15
+                out.append((r * 255 // 31, g * 255 // 31, bl * 255 // 31, a * 255))
+            else:
+                out.append(tuple((v >> s & 15) * 17 for s in (0, 4, 8, 12)))
+        return out
+
+    def walk(o, end):
+        nonlocal pal, pix
+        while o + 16 <= end:
+            t, _, size, nxt, _ = struct.unpack_from(en + "HHIII", b, o)
+            if t in (2, 3):
+                walk(o + 16, min(o + size, end))
+            elif t == 4 and pix is None:
+                pix = block(o)
+            elif t == 5 and pal is None:
+                pal = block(o)
+            if size < 16:
+                break
+            o += size
+    walk(16, len(b))
+    fmt, order, w, h, bpp, pal_al, hal, off = pix
+    row = (w * bpp + 7) // 8
+    row = (row + pal_al - 1) // pal_al * pal_al if pal_al else row
+    raw = b[off:]
+    if order == 1:
+        rows = (h + 7) // 8 * 8
+        lin = bytearray(row * rows)
+        p = 0
+        for by in range(0, rows, 8):
+            for bx in range(0, row, 16):
+                for y in range(8):
+                    lin[(by + y) * row + bx:(by + y) * row + bx + 16] = raw[p:p + 16]
+                    p += 16
+        raw = bytes(lin)
+    img = Image.new("RGBA", (w, h))
+    if fmt in (4, 5):
+        c = colours(b[pal[7]:], pal[0], pal[2] * pal[3])
+        c += [(0, 0, 0, 0)] * (256 - len(c))
+        if fmt == 5:
+            img.putdata([c[raw[y * row + x]] for y in range(h) for x in range(w)])
+        else:
+            img.putdata([c[raw[y * row + x // 2] >> (4 * (x & 1)) & 15]
+                         for y in range(h) for x in range(w)])
+    elif fmt <= 3:
+        n = bpp // 8
+        px = []
+        for y in range(h):
+            px += colours(raw[y * row:y * row + w * n], fmt, w)
+        img.putdata(px)
+    elif fmt in (8, 9, 10):  # DXT1/3/5 blocks in the usual little-endian order
+        pw, ph = (w + 3) // 4 * 4, (h + 3) // 4 * 4
+        need = pw * ph // (2 if fmt == 8 else 1)
+        img = Image.frombytes("RGBA", (pw, ph), raw[:need], "bcn", fmt - 7).crop((0, 0, w, h))
+    else:
+        raise ValueError("GIM pixel format %d" % fmt)
+    return img
+
+
+def any_image(b):
+    from PIL import Image
+    if b[:4] in (b".GIM", b"MIG."):
+        return gim_image(b)
+    im = Image.open(io.BytesIO(b))
+    im.load()
+    if im.mode == "P" or "transparency" in im.info or im.mode in ("LA", "PA"):
+        return im.convert("RGBA")
+    return im if im.mode in ("RGB", "RGBA", "L") else im.convert("RGBA")
+
+
+VAG_F = ((0, 0), (60, 0), (115, -52), (98, -55), (122, -60))
+
+
+def adpcm(d):
+    out, s1, s2 = [], 0, 0
+    for o in range(0, len(d) - 15, 16):
+        shift, flt, flag = d[o] & 15, d[o] >> 4, d[o + 1]
+        if flag == 7:
+            break
+        f0, f1 = VAG_F[flt if flt < 5 else 0]
+        for i in range(28):
+            n = d[o + 2 + i // 2] >> (4 * (i & 1)) & 15
+            s = ((n - 16 if n > 7 else n) << 12 >> shift) + (s1 * f0 + s2 * f1 + 32 >> 6)
+            s = max(-32768, min(32767, s))
+            out.append(s)
+            s1, s2 = s, s1
+        if flag == 1:
+            break
+    return out
+
+
+def vag_channel(b):
+    if b[:4] != b"VAGp":
+        raise ValueError("not a VAG")
+    size, rate = struct.unpack_from(">II", b, 12)
+    return adpcm(b[48:48 + size]), rate
+
+
+def write_wav(path, chans, rate):
+    n = max(map(len, chans))
+    chans = [c + [0] * (n - len(c)) for c in chans]
+    data = struct.pack("<%dh" % (n * len(chans)), *[s for f in zip(*chans) for s in f])
+    with wave.open(path, "wb") as w:
+        w.setnchannels(len(chans))
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(data)
+    return n / rate
+
+
+# ------------------------------------------------------------------ main
+RES = "vsh/resource/"
+ETC = "vsh/etc/"
+# Resource files the shell can use. --all converts every RCO instead.
+RCOS = re.compile(r"(explore_(category|plugin)_\w+|xmb_\w+|system_plugin|impose_plugin|"
+                  r"category_setting_plugin|sysconf_plugin|custom_render_plugin|poweroff_plugin|"
+                  r"user_plugin|msgdialog_plugin|audioplayer_plugin|game_indicator_plugin|"
+                  r"osk_plugin|np_trophy_ingame|msgdialog_plugin)\.rco$")
+
+# role -> candidates (rco stem, resource label); the first one that exists wins
+G, S, X = "explore_category_game", "system_plugin", "xmb_ingame"
+ROLES = {
+    "category.users": [(X, "tex_user")], "category.settings": [(X, "tex_sysconf")],
+    "category.photo": [(X, "tex_photo")], "category.music": [(X, "tex_music")],
+    "category.video": [(X, "tex_video")], "category.tv": [(X, "tex_tv")],
+    "category.game": [(X, "tex_game")], "category.network": [(X, "tex_network")],
+    "category.psn": [(X, "tex_psn")], "category.friends": [(X, "tex_friend")],
+    "status.background": [(X, "tex_indi_bg")], "status.message": [(X, "tex_indi_message")],
+    "status.chat": [(X, "tex_indi_chat")], "status.online": [(X, "tex_indi_online")],
+    "status.plus": [(X, "tex_indi_plus")], "status.battery": [(S, "tex_battery_indicator")],
+    "status.busy": [(S, "tex_busy")], "status.busy_large": [(S, "tex_busy_l")],
+    "status.busy_small": [(S, "tex_busy_s")], "status.busy_shadow": [(S, "tex_busy_shadow")],
+    "status.battery_frame": [("impose_plugin", "tex_battery")],
+    "status.controller": [("impose_plugin", "tex_controller")],
+    "status.controller_number": [("impose_plugin", "tex_controller_number")],
+    "status.charging": [("impose_plugin", "tex_charge_arrow")],
+    "button.cross": [(S, "tex_cross")], "button.circle": [(S, "tex_circle")],
+    "button.triangle": [(S, "tex_triangle")], "button.square": [(S, "tex_rectangle")],
+    "button.cross_shadow": [(S, "tex_cross_shadow")],
+    "button.circle_shadow": [(S, "tex_circle_shadow")],
+    "button.triangle_shadow": [(S, "tex_triangle_shadow")],
+    "button.square_shadow": [(S, "tex_rectangle_shadow")],
+    "arrow.up": [(S, "tex_arrow_up")], "arrow.down": [(S, "tex_arrow_down")],
+    "arrow.left": [(S, "tex_arrow_left")], "arrow.right": [(S, "tex_arrow_right")],
+    "menu.option.background": [(S, "tex_optionmenu_bg")],
+    "menu.option.base": [(S, "tex_optionmenu_base")],
+    "menu.option.line": [(S, "tex_optionmenu_line")],
+    "menu.option.game": [(S, "tex_optionmenu_game")],
+    "menu.option.focus": [(G, "tex_opt_obi")],
+    "focus.nine_patch": [(S, "tex_3x3_focus")], "shadow.nine_patch": [(S, "tex_3x3_shadow")],
+    "focus.button": [(G, "tex_button_focus")], "button.plate": [(G, "tex_button")],
+    "button.plate_shadow": [(G, "tex_button_shadow")],
+    "line.horizontal": [(S, "tex_line")], "line.horizontal_shadow": [(S, "tex_line_shadow")],
+    "dialog.background": [(S, "tex_msgdialog_bg")], "dialog.bar": [(S, "tex_msgdialog_bar")],
+    "infobar.background": [(S, "tex_infobar")],
+    "notification.background": [(S, "tex_notification")],
+    "notification.info": [(S, "tex_notification_info")],
+    "notification.caution": [(S, "tex_notification_caution")],
+    "notification.music": [(S, "tex_notification_music")],
+    "notification.settings": [(S, "tex_notification_settings")],
+    "scroll.base": [(S, "tex_default_scroll_base")],
+    "scroll.slider": [(S, "tex_default_scroll_slider")],
+    "progress.base": [(S, "tex_default_progress_base")],
+    "progress.slider": [(S, "tex_default_progress_slider")],
+    "volume.on": [(S, "tex_default_lvmeter_on")], "volume.off": [(S, "tex_default_lvmeter_off")],
+    "check": [(S, "tex_default_check")], "text.field": [(S, "tex_default_text_field")],
+    "pointer.arrow": [(S, "tex_pointer_arrow")], "pointer.finger": [(S, "tex_pointer_finger")],
+    "list.submenu_arrow": [(G, "tex_arrow_anim")], "list.loading": [(G, "tex_loading_icon")],
+    "list.playing": [(G, "tex_playing")], "list.broken": [(G, "tex_broken_icon")],
+    "list.unknown": [(G, "tex_unknown_icon")],
+    "item.folder": [(G, "item_tex_plain_folder")], "item.game": [(G, "tex_game")],
+    "item.game_folder": [(G, "item_tex_ps3game_folder")], "item.quit": [(G, "tex_quit")],
+    "item.manual": [(G, "tex_manual")], "item.lock": [(G, "tex_lock_icon")],
+    "item.disc": [("explore_category_music", "item_tex_disc_icon")],
+    "item.disc_bd": [(G, "item_tex_disc_bd")], "item.disc_dvd": [(G, "item_tex_disc_dvd")],
+    "item.usb": [("explore_category_music", "item_tex_usb_connection")],
+    "item.sd_card": [("explore_category_music", "item_tex_sd_icon")],
+    "item.media_server": [("explore_category_music", "item_tex_dlna_default")],
+    "item.media_server_scan": [("explore_category_music", "item_tex_dlna_scan")],
+    "item.music": [("explore_category_music", "music_tex_default")],
+    "item.album": [("explore_category_music", "music_tex_album_default")],
+    "item.playlist": [("explore_category_music", "tex_playlist")],
+    "item.now_playing": [("explore_category_music", "tex_now_playing")],
+    "item.photo": [("explore_category_photo", "photo_tex_default")],
+    "item.photo_album": [("explore_category_photo", "photo_tex_album_default")],
+    "item.screenshot": [("explore_category_photo", "tex_screenshot")],
+    "item.camera": [("explore_category_photo", "item_tex_digital_camera")],
+    "item.video": [("explore_category_video", "video_tex_default")],
+    "item.video_album": [("explore_category_video", "video_tex_album_default")],
+    "item.browser": [("explore_category_network", "tex_browser")],
+    "item.downloads": [("explore_category_network", "tex_dl_manage")],
+    "item.search": [("explore_category_network", "tex_kensaku")],
+    "item.online_manual": [("explore_category_network", "tex_onlinemanual")],
+    "item.remote_play": [("explore_category_network", "tex_premo")],
+    "item.store": [("explore_category_psn", "item_tex_ps_store")],
+    "item.account": [("explore_category_psn", "item_tex_account")],
+    "item.trophy": [("explore_category_psn", "item_tex_trophy")],
+    "item.power_off": [("explore_category_user", "tex_power_off")],
+    "item.new_user": [("explore_category_user", "item_tex_NewUser")],
+    "item.user": [("explore_category_user", "user_tex_load")],
+    "item.friend": [("explore_category_friend", "tex_Avatar_Default")],
+    "item.message": [("explore_category_friend", "item_tex_InBox")],
+    "logo.boot": [("custom_render_plugin", "tex_scelogo")],
+    "logo.console": [("custom_render_plugin", "tex_ps3logo")],
+}
+for _k, _v in dict(update="update", game="game", video="bddvd", music="music", chat="chat",
+                   system="console", theme="thema", date_time="datetime", power="power",
+                   printer="printer", accessory="pd", display="display", sound="sound",
+                   security="security", remote_play="remote", network="network").items():
+    ROLES["settings." + _k] = [("explore_category_sysconf", "tex_" + _v)]
+SOUND_ROLES = {"sound." + n: (S, "snd_" + n) for n in
+               ("cursor", "decide", "cancel", "category_decide", "option", "error",
+                "system_ok", "system_ng", "trophy")}
+FONT_ROLES = {"font.ui": "SCE-PS3-NR-R-JPN.TTF", "font.ui_bold": "SCE-PS3-NR-B-JPN.TTF",
+              "font.ui_light": "SCE-PS3-NR-L-JPN.TTF", "font.latin": "SCE-PS3-SR-R-LATIN.TTF",
+              "font.latin_rounded": "SCE-PS3-RD-R-LATIN.TTF",
+              "font.latin_rounded_bold": "SCE-PS3-RD-B-LATIN.TTF",
+              "font.latin_rounded_light": "SCE-PS3-RD-L-LATIN.TTF"}
+
+
+def safe(name):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip(".") or "unnamed"
+
+
+class Out:
+    def __init__(self, root):
+        self.root, self.entries, self.roles = root, [], {}
+        self.by_hash, self.where = {}, {}
+
+    def path(self, rel):
+        p = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        return p
+
+    def json(self, rel, obj):
+        with open(self.path(rel), "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+
+    def add(self, rel, source, resource, **more):
+        e = dict(file=rel, source=source, resource=resource,
+                 size=os.path.getsize(os.path.join(self.root, rel)), **more)
+        self.entries.append(e)
+        return e
+
+    def image(self, folder, stem, label, blob, source):
+        """Save as PNG once per distinct picture; later copies become aliases."""
+        from PIL import Image
+        key = (folder, blob)
+        if key in self.by_hash:
+            rel, dim = self.by_hash[key]
+            self.add(rel, source, label, alias=True, **dim)
+        else:
+            im, note = any_image(blob), {}
+            if label.endswith("_shadow") and im.mode == "RGBA" and im.getpixel((0, 0))[3] == 255:
+                # stored as grey on opaque black: the brightness is the shadow's opacity
+                alpha = im.convert("L")
+                im = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                im.putalpha(alpha)
+                note["converted"] = "alpha from brightness"
+            elif im.mode == "RGBA" and im.getpixel((0, 0)) == (0, 0, 0, 255) and \
+                    im.getextrema()[3][0] == 255 and max(im.convert("L").getextrema()) > 20:
+                note["blend"] = "probably additive: opaque with a black border"
+            rel = "%s/%s.%s.png" % (folder, safe(stem), safe(label)) if stem else \
+                "%s/%s.png" % (folder, safe(label))
+            im.save(self.path(rel))
+            dim = {"width": im.width, "height": im.height, **note}
+            self.by_hash[key] = rel, dim
+            self.add(rel, source, label, **dim)
+        self.where[stem, label] = rel
+        return rel
+
+
+def resolve_grid(node, table):
+    """Replace grid table indices by pixel values for one output height."""
+    for k, i in node.get("grid", {}).items():
+        if i < len(table):
+            node[k] = table[i]
+    for c in node.get("children", []):
+        resolve_grid(c, table)
+
+
+def read_table(b):
+    out = []
+    for line in b.decode("ascii", "replace").splitlines():
+        try:
+            out.append(float(line) if "." in line else int(line))
+        except ValueError:
+            out.append(None)
+    return out
+
+
+def xmbml(b):
+    """The XMB menu definition language: views with ordered items and attributes."""
+    import xml.etree.ElementTree as ET
+    text = b.decode("utf-8-sig", "replace")
+    text = re.sub(r"&(?!(amp|lt|gt|quot|apos|#\w+);)", "&amp;", text)
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        raise ValueError("document type declarations are not accepted")
+    views = {}
+    for v in ET.fromstring(text).iter("View"):
+        attrs = {}
+        for t in v.iter("Table"):
+            attrs[t.get("key")] = {p.get("key"): (p.findtext("String") or "").strip()
+                                   for p in t.iter("Pair")}
+        items = []
+        box = v.find("Items")
+        for it in list(box) if box is not None else []:
+            if not isinstance(it.tag, str):
+                continue
+            d = {"kind": it.tag.lower(), **it.attrib}
+            if it.get("attr") in attrs:
+                d["attributes"] = attrs[it.get("attr")]
+            items.append(d)
+        views[v.get("id")] = items
+    return views
+
+
+def convert(files, out, web, everything=False):
+    from PIL import Image
+    strings, stats = {}, {"rco": 0, "failed": 0}
+    grid = {h: read_table(files[ETC + "layout_grid_table_%s.txt" % h])
+            for h in ("1080", "720", "480", "272") if ETC + "layout_grid_table_%s.txt" % h in files}
+    factor = {h: read_table(files[ETC + "layout_factor_table_%s.txt" % h])
+              for h in grid if ETC + "layout_factor_table_%s.txt" % h in files}
+    if grid:
+        out.json("layout/tables.json", {"grid": grid, "factor": factor})
+
+    for name in sorted(files):
+        if not name.startswith(RES) or not name.endswith(".rco"):
+            continue
+        base = name[len(RES):]
+        visual = everything or RCOS.match(base)
+        stem = base[:-4]
+        try:
+            r = RCO(files[name])
+        except (ValueError, struct.error, zlib.error, IndexError) as e:
+            warn("%s: %s" % (base, e))
+            stats["failed"] += 1
+            continue
+        stats["rco"] += 1
+        text, order = r.strings()
+        if text and visual:
+            strings[stem] = text
+        for e in r.table("image") if visual else ():
+            try:
+                out.image("icons", stem, e["label"] or "img%x" % e["off"], r.blob(e), name)
+            except Exception as x:  # one damaged picture must not stop the rest
+                warn("%s: image %s: %s" % (base, e["label"], x))
+                stats["failed"] += 1
+        for e in r.table("sound"):
+            try:
+                blob = r.blob(e)
+                chans, rate = [], 48000
+                for size, off in e["channels"]:
+                    c, rate = vag_channel(blob[off - e["data"]:off - e["data"] + size])
+                    chans.append(c)
+                rel = "sounds/%s.%s.wav" % (safe(stem), safe(e["label"]))
+                sec = write_wav(out.path(rel), chans, rate)
+                out.add(rel, name, e["label"], rate=rate, channels=len(chans), seconds=round(sec, 4))
+                out.where[stem, e["label"]] = rel
+            except (ValueError, struct.error) as x:
+                warn("%s: sound %s: %s" % (base, e["label"], x))
+                stats["failed"] += 1
+        if not visual:
+            continue
+        tree = {"source": name, "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+                "pages": [r.node(e, order) for e in r.table("object")],
+                "animations": [r.node(e, order) for e in r.table("anim")]}
+        if tree["pages"] or tree["animations"]:
+            if "1080" in grid:
+                for p in tree["pages"]:
+                    resolve_grid(p, grid["1080"])
+            out.json("layout/%s.json" % safe(stem), tree)
+
+    menus = {}
+    for name in sorted(files):
+        m = re.match(RES + r"explore/xmb/(\w+)\.xml$", name)
+        if m:
+            try:
+                menus[m.group(1)] = xmbml(files[name])
+            except Exception as x:
+                warn("%s: %s" % (name, x))
+                stats["failed"] += 1
+    if menus:
+        out.json("layout/menus.json", menus)
+    if strings:
+        out.json("strings/en.json", strings)
+
+    # wave and particle background
+    if RES + "qgl/lines.qrc" in files:
+        q = qrc_files(files[RES + "qgl/lines.qrc"])
+        params = {}
+        for n, b in sorted(q.items()):
+            src = RES + "qgl/lines.qrc"
+            if n.endswith(".mnu"):
+                p = n[:-4].split("/")
+                params.setdefault(p[1] if p[0] == "override" else "default", {})[p[-1]] = parse_mnu(b)
+            elif n.endswith((".dds", ".tga")):
+                try:
+                    out.image("wave", "", n.replace("textures/", "").rsplit(".", 1)[0].replace("/", "_"),
+                              b, src + ":" + n)
+                except Exception as x:
+                    warn("%s: %s" % (n, x))
+            elif re.match(r"lib/(moyou|particles)/\w+\.[fv]po$", n):
+                rel = "wave/shaders/" + n.split("/")[-1]
+                with open(out.path(rel), "wb") as f:
+                    f.write(b)
+                out.add(rel, src, n, format="compiled Cg for RSX; reference only")
+        out.json("wave/params.json", params)
+        colours = {}
+        for part, key in (("rgb", "day"), ("night", "night")):
+            rows = []
+            for m in range(1, 13):
+                rel = out.where.get(("", "month_bg_%s_%02d" % (part, m)))
+                if rel:
+                    im = Image.open(os.path.join(out.root, rel)).convert("RGB")
+                    w, h = im.size
+                    rows.append({"file": rel, **{k: "#%02x%02x%02x" % im.getpixel(p) for k, p in dict(
+                        top_left=(0, 0), top_right=(w - 1, 0), centre=(w // 2, h // 2),
+                        bottom_left=(0, h - 1), bottom_right=(w - 1, h - 1)).items()}})
+            colours[key] = rows
+        out.json("wave/month_colours.json", colours)
+
+    wallpapers(files, out)
+    startup(files, out)
+    if web:
+        web_sounds(web, out)
+    to_48k(out)
+
+    # loose pictures, fonts
+    for name in sorted(files):
+        if re.match(RES + r"explore/(icon|user)/[\w-]+\.png$", name):
+            part = name[len(RES):-4].split("/")
+            out.image("icons", part[0] + "_" + part[1], part[2], files[name], name)
+        elif re.match(r"data/font/[\w-]+\.TTF$", name):
+            rel = "fonts/" + name.split("/")[-1][:-4] + ".ttf"
+            with open(out.path(rel), "wb") as f:
+                f.write(files[name])
+            out.add(rel, name, name.split("/")[-1])
+    for role, cands in ROLES.items():
+        for c in cands:
+            if c in out.where:
+                out.roles[role] = out.where[c]
+                break
+        else:
+            warn("no resource for role " + role)
+    for role, c in SOUND_ROLES.items():
+        if c in out.where:
+            out.roles[role] = out.where[c]
+    for role, n in FONT_ROLES.items():
+        if "data/font/" + n in files:
+            out.roles[role] = "fonts/" + n[:-4] + ".ttf"
+    for part, key in (("rgb", "day"), ("night", "night")):
+        for m in range(1, 13):
+            rel = out.where.get(("", "month_bg_%s_%02d" % (part, m)))
+            if rel:
+                out.roles["wave.month.%s.%02d" % (key, m)] = rel
+    back = {}
+    for role, rel in out.roles.items():
+        back.setdefault(rel, []).append(role)
+    for e in out.entries:
+        e.setdefault("origin", "firmware")
+        if e["file"] in back and not e.get("alias"):
+            e["roles"] = back[e["file"]]
+    out.json("manifest.json", {"version": 1, "roles": dict(sorted(out.roles.items())),
+                               "files": out.entries})
+    return stats
+
+
+COLOUR_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
+                "September", "October", "November", "December")
+
+
+def wallpapers(files, out):
+    """Built-in themes and the month backgrounds, listed in wallpapers/index.json."""
+    from PIL import Image
+    index = []
+    colours = os.path.join(out.root, "wave/month_colours.json")
+    if os.path.exists(colours):
+        with open(colours, encoding="utf-8") as f:
+            table = json.load(f)
+        for i, month in enumerate(COLOUR_NAMES):
+            e = {"id": "wave-%02d" % (i + 1), "name": month, "kind": "wave", "month": i + 1}
+            for key in ("day", "night"):
+                if i < len(table[key]):
+                    src = table[key][i]
+                    e[key] = src
+                    im = Image.open(os.path.join(out.root, src["file"])).convert("RGB")
+                    rel = "wallpapers/wave-%02d-%s.png" % (i + 1, key)
+                    im.resize((1920, 1080), Image.BICUBIC).save(out.path(rel))
+                    out.add(rel, RES + "qgl/lines.qrc", src["file"], width=1920, height=1080,
+                            converted="upscaled from 64x32")
+                    e["file_" + key] = rel
+            index.append(e)
+    for name in sorted(files):
+        if not re.match(RES + r"theme/[\w-]+\.p3t$", name):
+            continue
+        stem = safe(name.split("/")[-1][:-4])
+        t = Tree(files[name])
+        info = next(t.find("info"), {})
+        names = {a.get("locale"): a.get("name") for a in t.find("localizedinfo")}
+        entry = {"id": "theme-" + stem, "name": names.get("en") or info.get("name"), "kind": "image",
+                 "colour_number": next(t.find("color"), {}).get("selection"), "files": [], "icons": {}}
+        for i, a in enumerate(t.find("bgimage")):
+            for k in ("hd", "sd"):
+                if isinstance(a.get(k), bytes):
+                    im = any_image(a[k]).convert("RGB")
+                    rel = "wallpapers/theme-%s-%d-%s.png" % (stem, i + 1, k)
+                    im.save(out.path(rel))
+                    out.add(rel, name, "bgimage%d.%s" % (i + 1, k), width=im.width, height=im.height)
+                    if k == "hd":
+                        entry["files"].append(rel)
+                        out.roles["wallpaper.theme-%s.%d" % (stem, i + 1)] = rel
+                        c = im.resize((3, 3), Image.BOX)
+                        entry.setdefault("colours", ["#%02x%02x%02x" % c.getpixel((x, y))
+                                                     for y in range(3) for x in range(3)])
+        for a in t.find("icon"):
+            try:
+                entry["icons"][a["id"]] = out.image(
+                    "icons", "theme_" + stem, a["id"], zlib.decompress(a["src"]), name)
+            except Exception as x:
+                warn("%s: %s: %s" % (name, a.get("id"), x))
+        if isinstance(info.get("preview"), bytes):
+            entry["preview"] = out.image("wallpapers", "theme-" + stem, "preview",
+                                         zlib.decompress(info["preview"]), name)
+        index.append(entry)
+    if index:
+        out.json("wallpapers/index.json", index)
+
+
+def startup(files, out):
+    """Start-up scene (logo textures, script) and the start-up sound."""
+    raf = files.get(RES + "coldboot.raf")
+    if raf:
+        t = Tree(raf)
+        parts = {a["id"]: a["src"] for a in t.find("file")}
+        for n, b in parts.items():
+            if n.endswith(".gtf"):
+                rel = "boot/%s.png" % safe(n[:-4])
+                im = gtf_image(b)
+                im.save(out.path(rel))
+                out.add(rel, RES + "coldboot.raf", n, width=im.width, height=im.height,
+                        converted="8-bit texture used as alpha of white")
+                out.roles["boot." + n[:-4].replace("new_", "")] = rel
+            elif n.endswith(".jsx"):
+                with open(out.path("boot/coldboot.script.txt"), "w", encoding="utf-8") as f:
+                    f.write(vsmx_listing(b))
+        out.json("boot/coldboot.scene.json", {
+            "source": RES + "coldboot.raf",
+            **{k: list(t.find(k)) for k in ("camera", "light", "actor")}})
+    for kind in ("stereo", "multi"):
+        src = RES + "coldboot_%s.ac3" % kind
+        if src not in files:
+            continue
+        if not shutil.which("ffmpeg"):
+            warn("ffmpeg not found: the start-up sound was skipped")
+            break
+        rel = "sounds/boot.wav" if kind == "stereo" else "sounds/boot_%s.wav" % kind
+        if not ac3_to_wav(files[src], out.path(rel)):
+            warn(src + ": ffmpeg could not decode it")
+            continue
+        out.add(rel, src, "coldboot_" + kind)
+        out.roles["sound.boot" if kind == "stereo" else "sound.boot_" + kind] = rel
+    # store sounds are separate left/right or single files
+    store = {n[len(RES + "newstore/sound/"):-4]: b for n, b in files.items()
+             if n.startswith(RES + "newstore/sound/") and n.endswith(".vag")}
+    for n in sorted(store):
+        if "-R" in n:
+            continue
+        chans, rate = [], 48000
+        for part in (n, n.replace("-L", "-R")) if "-L" in n else (n,):
+            c, rate = vag_channel(store[part])
+            chans.append(c)
+        rel = "sounds/store.%s.wav" % safe(n.replace("-L", ""))
+        sec = write_wav(out.path(rel), chans, rate)
+        out.add(rel, RES + "newstore/sound/" + n + ".vag", n, rate=rate, channels=len(chans),
+                seconds=round(sec, 4))
+
+
+WEB = "https://archive.org/download/ps3-startup-sound-rip/"
+WEB_SOUNDS = (  # file, sha256, output name, role
+    ("gameboot_stereo.ac3", "a0a6cbc78a9358b5d49ae49b0649e8ed027a6480f182f1e099ae21453f4f1bc5",
+     "gameboot", "sound.gameboot"),
+    ("gameboot_multi.ac3", "f66c3e4d90b6589d89c026b494531481a57c431aa51c1850e0c7102178a42d4c",
+     "gameboot_multi", "sound.gameboot_multi"),
+    ("coldboot_stereo.ac3", "a6386020c0749be3c0e378e6e2476090a9de08acc24fecfc187d1ffb2df2e3a9",
+     "boot_old", "sound.boot_old"),
+)
+
+
+def web_sounds(cache, out):
+    """Sounds that the firmware names but does not contain; cache = download directory."""
+    if not shutil.which("ffmpeg"):
+        warn("ffmpeg not found: the web sounds were skipped")
+        return
+    os.makedirs(cache, exist_ok=True)
+    for name, sha, stem, role in WEB_SOUNDS:
+        path = os.path.join(cache, name)
+        try:
+            if os.path.exists(path):
+                with open(path, "rb") as f:
+                    data = f.read()
+            else:
+                with urllib.request.urlopen(WEB + name, timeout=60) as f:
+                    data = f.read(4 << 20)
+        except OSError as x:
+            warn("%s: %s" % (name, x))
+            continue
+        if hashlib.sha256(data).hexdigest() != sha:
+            warn(name + ": wrong checksum, not used")
+            continue
+        if not os.path.exists(path):
+            with open(path, "wb") as f:
+                f.write(data)
+        rel = "sounds/%s.wav" % stem
+        if ac3_to_wav(data, out.path(rel)):
+            out.add(rel, WEB + name, name[:-4], origin="web", url=WEB + name, sha256=sha)
+            out.roles[role] = rel
+        else:
+            warn(name + ": ffmpeg could not decode it")
+
+
+def ac3_to_wav(data, path):
+    return subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "ac3", "-i", "pipe:0", "-ar", "48000",
+                           "-c:a", "pcm_s16le", "-f", "wav", path], input=data).returncode == 0
+
+
+def to_48k(out):
+    """Resample the few sounds that are not 48 kHz."""
+    for e in out.entries:
+        path = os.path.join(out.root, e["file"])
+        if not e["file"].endswith(".wav") or e.get("alias"):
+            continue
+        with wave.open(path) as w:
+            rate = w.getframerate()
+        if rate == 48000:
+            continue
+        if not shutil.which("ffmpeg"):
+            warn("%s stays at %d Hz: ffmpeg not found" % (e["file"], rate))
+            continue
+        tmp = path + ".tmp"
+        if subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-ar", "48000", "-c:a", "pcm_s16le",
+                           "-f", "wav", tmp]).returncode == 0:
+            os.replace(tmp, path)
+            e.update(size=os.path.getsize(path), rate=48000, source_rate=rate)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("pup", nargs="?", help="your own PS3UPDAT.PUP")
+    ap.add_argument("-o", "--output", required=True, metavar="ASSETDIR")
+    ap.add_argument("--keys", default=os.environ.get("ZRN_XMB_KEYS"), metavar="FILE",
+                    help="key_vault.h or source tree of RPCS3, or a JSON key file")
+    ap.add_argument("--dev-flash", metavar="DIR", help="use an unpacked dev_flash instead of a PUP")
+    ap.add_argument("--all", action="store_true", help="convert every RCO, not only the XMB's")
+    ap.add_argument("--web", metavar="DIR",
+                    help="also use the older sounds from archive.org; DIR keeps the downloads")
+    a = ap.parse_args()
+    if bool(a.pup) == bool(a.dev_flash):
+        ap.error("give either PS3UPDAT.PUP or --dev-flash DIR")
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        sys.exit("error: python-pillow is needed")
+
+    def wanted(n):
+        return n.startswith((RES, ETC, "data/font/")) and not n.startswith(RES + "silk")
+    if a.pup:
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            sys.exit("error: python-cryptography is needed to read a PUP")
+        files = unpack_pup(a.pup, load_keys(a.keys), wanted)
+    else:
+        files = read_dev_flash(a.dev_flash, wanted)
+    if not any(n.startswith(RES) for n in files):
+        sys.exit("error: no vsh/resource files found")
+    out = Out(a.output)
+    os.makedirs(a.output, exist_ok=True)
+    stats = convert(files, out, a.web, a.all)
+    count = {}
+    for e in out.entries:
+        if not e.get("alias"):
+            k = e["file"].split("/")[0]
+            count[k] = count.get(k, 0) + 1
+    print("read %d files, %d resource containers; wrote %s; %d roles; %d problems" % (
+        len(files), stats["rco"], ", ".join("%d %s" % (v, k) for k, v in sorted(count.items())),
+        len(out.roles), stats["failed"]))
+
+
+if __name__ == "__main__":
+    main()
