@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="zrn_xmb_v1">
+  <description summary="private protocol between zrn-xmb-comp and zrn-xmb-shell">
+    Lets the menu shell learn when it is summoned and whether an app is open,
+    and lets it ask the compositor to close or refocus the app or to end the
+    session. Private to zrn-xmb; both sides are always built together.
+  </description>
+
+  <interface name="zrn_xmb_manager_v1" version="1">
+    <description summary="menu shell control">
+      The "active app" is the toplevel that has, or last had, keyboard focus.
+
+      A client that binds this global is sent one app_state event at once.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager object"/>
+    </request>
+
+    <request name="close_active">
+      <description summary="ask the active app to close">
+        Sends a close request to the active app. The app may refuse or show a
+        dialog. Does nothing when no app is open.
+      </description>
+    </request>
+
+    <request name="focus_app">
+      <description summary="give keyboard focus back to the active app">
+        Raises and focuses the active app. A shell surface that still holds
+        exclusive keyboard interactivity on the top or overlay layer keeps the
+        focus until it gives that up. Does nothing when no app is open.
+      </description>
+    </request>
+
+    <request name="quit_session">
+      <description summary="end the session"/>
+    </request>
+
+    <event name="menu_toggle">
+      <description summary="the user asked for the menu">
+        Super was pressed and released alone, or the gamepad Guide button was
+        pressed.
+      </description>
+    </event>
+
+    <event name="app_state">
+      <description summary="number of open apps and the active one">
+        Sent once on bind and again on every change. With no app open, running
+        is 0 and both strings are empty.
+      </description>
+      <arg name="running" type="uint" summary="number of mapped toplevels"/>
+      <arg name="app_id" type="string" summary="app id (or X11 class) of the active app"/>
+      <arg name="title" type="string" summary="title of the active app"/>
+    </event>
+  </interface>
+</protocol>

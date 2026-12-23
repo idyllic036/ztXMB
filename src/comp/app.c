@@ -1,0 +1,460 @@
+/*
+ * Application windows. An app covers its output, or is centred when it is a
+ * dialog or has a fixed size. The parts shared with X11 windows come first,
+ * then xdg-shell. xwayland.c does the X11 side.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>
+
+#include "server.h"
+
+struct wlr_surface *app_surface(struct app *a) {
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		return a->xs->surface;
+	}
+#endif
+	return a->xdg->base->surface;
+}
+
+const char *app_id(struct app *a) {
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		return a->xs->class;
+	}
+#endif
+	return a->xdg->app_id;
+}
+
+const char *app_title(struct app *a) {
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		return a->xs->title;
+	}
+#endif
+	return a->xdg->title;
+}
+
+/* The window that this one is a dialog of, if that is on screen. */
+struct app *app_parent(struct app *a) {
+	struct app *p = NULL;
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		p = a->xs->parent ? a->xs->parent->data : NULL;
+	} else
+#endif
+	if (a->xdg->parent) {
+		p = a->xdg->parent->base->data;
+	}
+	return p && p != a && p->mapped && !p->unmanaged ? p : NULL;
+}
+
+struct app *app_root(struct app *a) {
+	struct app *p;
+	for (int i = 0; i < 16 && (p = app_parent(a)); i++) {
+		a = p;
+	}
+	return a;
+}
+
+void app_close(struct app *a) {
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		wlr_xwayland_surface_close(a->xs);
+		return;
+	}
+#endif
+	wlr_xdg_toplevel_send_close(a->xdg);
+}
+
+void app_set_activated(struct app *a, bool activated) {
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		if (activated) {
+			wlr_xwayland_surface_set_minimized(a->xs, false);
+		}
+		wlr_xwayland_surface_activate(a->xs, activated);
+		if (activated && wlr_xwayland_surface_icccm_input_model(a->xs) ==
+				WLR_ICCCM_INPUT_MODEL_GLOBAL) {
+			wlr_xwayland_surface_offer_focus(a->xs);
+		}
+		return;
+	}
+#endif
+	if (a->xdg->base->initialized) {
+		wlr_xdg_toplevel_set_activated(a->xdg, activated);
+	}
+}
+
+bool app_create_tree(struct app *a, struct wlr_scene_tree *parent) {
+	static const float black[4] = {0, 0, 0, 1};
+	a->tree = wlr_scene_tree_create(parent);
+	if (!a->tree) {
+		return false;
+	}
+	a->tree->node.data = a;
+	a->backdrop = wlr_scene_rect_create(a->tree, 0, 0, black);
+	a->content = a->type == APP_XDG ?
+		wlr_scene_xdg_surface_create(a->tree, a->xdg->base) :
+		wlr_scene_subsurface_tree_create(a->tree, app_surface(a));
+	a->popups = wlr_scene_tree_create(a->tree);
+	if (!a->backdrop || !a->content || !a->popups) {
+		wlr_scene_node_destroy(&a->tree->node);
+		a->tree = NULL;
+		return false;
+	}
+	wlr_scene_node_set_enabled(&a->backdrop->node, false);
+	return true;
+}
+
+static struct wlr_box app_area(struct app *a) {
+	return a->fullscreen && !a->floating ? a->output->box : a->output->usable;
+}
+
+static bool wants_float(struct app *a) {
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		return xwin_wants_float(a);
+	}
+#endif
+	struct wlr_xdg_toplevel_state *st = &a->xdg->current;
+	return a->xdg->parent || (st->min_width > 0 && st->min_height > 0 &&
+		st->min_width == st->max_width && st->min_height == st->max_height);
+}
+
+/* Tell the app what size and state it should have. */
+void app_layout(struct app *a) {
+	if (a->unmanaged || !a->tree) {
+		return;
+	}
+	a->floating = !a->asked_fullscreen && wants_float(a);
+	if (a->type == APP_XDG && !a->xdg->base->initialized) {
+		return;
+	}
+	struct wlr_box area = {0};
+	if (a->output) {
+		area = app_area(a);
+		wlr_scene_node_set_position(&a->tree->node, area.x, area.y);
+		wlr_scene_rect_set_size(a->backdrop, area.width, area.height);
+	}
+	wlr_scene_node_set_enabled(&a->backdrop->node,
+		a->fullscreen && !a->floating);
+
+	if (a->type == APP_XDG) {
+		bool fill = !a->floating;
+		wlr_xdg_toplevel_set_fullscreen(a->xdg, fill && a->fullscreen);
+		wlr_xdg_toplevel_set_maximized(a->xdg, fill && !a->fullscreen);
+		if (a->output) {
+			wlr_xdg_toplevel_set_bounds(a->xdg, area.width, area.height);
+			wlr_xdg_toplevel_set_size(a->xdg, fill ? area.width : 0,
+				fill ? area.height : 0);
+		}
+	}
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		wlr_xwayland_surface_set_fullscreen(a->xs, !a->floating && a->fullscreen);
+		wlr_xwayland_surface_set_maximized(a->xs, !a->floating && !a->fullscreen,
+			!a->floating && !a->fullscreen);
+	}
+#endif
+	app_place(a);
+}
+
+/* Put the content where it belongs, given the size that the app chose. */
+void app_place(struct app *a) {
+	if (a->unmanaged || !a->output || !a->mapped) {
+		return;
+	}
+	struct wlr_box area = app_area(a), geo = {0};
+	if (a->type == APP_XDG) {
+		geo = a->xdg->base->geometry;
+	}
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		geo.width = a->floating ? a->xs->width : area.width;
+		geo.height = a->floating ? a->xs->height : area.height;
+	}
+#endif
+	/* Dialogs sit in the middle of their parent, but always on the output. */
+	struct wlr_box in = {0, 0, area.width, area.height};
+	struct app *p = a->floating ? app_parent(a) : NULL;
+	if (p && p->output == a->output) {
+		int lx, ly;
+		wlr_scene_node_coords(&p->content->node, &lx, &ly);
+		struct wlr_surface_state *st = &app_surface(p)->current;
+		struct wlr_box pb = {lx - area.x, ly - area.y, st->width, st->height};
+		if (p->type == APP_XDG) {
+			pb.width = p->xdg->base->geometry.width;
+			pb.height = p->xdg->base->geometry.height;
+		}
+		if (!wlr_box_empty(&pb)) {
+			in = pb;
+		}
+	}
+	int x = in.x + (in.width - geo.width) / 2;
+	int y = in.y + (in.height - geo.height) / 2;
+	x = x > area.width - geo.width ? area.width - geo.width : x;
+	y = y > area.height - geo.height ? area.height - geo.height : y;
+	x = x < 0 ? 0 : x;
+	y = y < 0 ? 0 : y;
+	wlr_scene_node_set_position(&a->content->node, x, y);
+	wlr_scene_node_set_position(&a->popups->node, x, y);
+
+	/* Never spill over to the next output; this also cuts off shadows. */
+	struct wlr_box clip = {geo.x, geo.y,
+		geo.width < area.width ? geo.width : area.width,
+		geo.height < area.height ? geo.height : area.height};
+	wlr_scene_subsurface_tree_set_clip(&a->content->node,
+		a->floating ? NULL : &clip);
+
+#if ZRN_XWAYLAND
+	if (a->type == APP_X11) {
+		xwin_configure(a, area.x + x, area.y + y, geo.width, geo.height);
+	}
+#endif
+}
+
+void app_set_output(struct app *a, struct output *o) {
+	a->output = o;
+	app_layout(a);
+}
+
+static void remember_output(struct app *a) {
+	if (a->output) {
+		snprintf(a->output_name, sizeof(a->output_name), "%s",
+			a->output->wlr->name);
+	}
+}
+
+void app_mapped(struct app *a) {
+	struct server *s = a->s;
+	a->mapped = true;
+	wl_list_insert(&s->apps, &a->link);
+	struct app *p = app_parent(a);
+	if (!a->output || !a->output->in_layout) {
+		a->output = output_target(s);
+	}
+	if (p && p->output) {
+		a->output = p->output;
+	}
+	remember_output(a);
+	app_layout(a);
+	focus_app(s, a);
+}
+
+void app_unmapped(struct app *a) {
+	struct server *s = a->s;
+	struct app *next = app_parent(a);
+	a->mapped = false;
+	wl_list_remove(&a->link);
+	if (s->activated == a) {
+		s->activated = NULL;
+	}
+	if (s->active != a) {
+		focus_update(s);
+		return;
+	}
+	s->active = NULL;
+	if (!next && !wl_list_empty(&s->apps)) {
+		next = wl_container_of(s->apps.next, next, link);
+	}
+	if (next) {
+		focus_app(s, next);
+	} else {
+		focus_update(s);
+	}
+}
+
+/* --- xdg-shell ---------------------------------------------------------- */
+
+static void on_commit(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, commit);
+	if (a->xdg->base->initial_commit) {
+		a->fullscreen = a->asked_fullscreen || !a->s->conf.start_maximized;
+		wlr_xdg_toplevel_set_wm_capabilities(a->xdg,
+			WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
+		if (a->deco) {
+			wlr_xdg_toplevel_decoration_v1_set_mode(a->deco,
+				WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+		}
+		struct app *p = app_parent(a);
+		if (!a->output) {
+			a->output = p && p->output ? p->output : output_target(a->s);
+		}
+		app_layout(a);
+	} else if (a->mapped) {
+		app_place(a);
+	}
+}
+
+static void on_map(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, map);
+	app_mapped(a);
+}
+
+static void on_unmap(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, unmap);
+	app_unmapped(a);
+	/* It may map again later, as a new window. */
+	a->asked_fullscreen = false;
+	a->output = NULL;
+}
+
+static void on_request_fullscreen(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, request_fullscreen);
+	struct wlr_xdg_toplevel_requested *r = &a->xdg->requested;
+	a->fullscreen = a->asked_fullscreen = r->fullscreen;
+	struct output *o = r->fullscreen && r->fullscreen_output ?
+		r->fullscreen_output->data : NULL;
+	if (o && o->in_layout) {
+		a->output = o;
+		remember_output(a);
+	}
+	app_layout(a);
+}
+
+/* These have no effect here, but the protocol wants an answer. */
+static void on_request_maximize(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, request_maximize);
+	if (a->xdg->base->initialized) {
+		wlr_xdg_surface_schedule_configure(a->xdg->base);
+	}
+}
+
+static void on_request_minimize(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, request_minimize);
+	if (a->xdg->base->initialized) {
+		wlr_xdg_surface_schedule_configure(a->xdg->base);
+	}
+}
+
+static void on_set_title(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, set_title);
+	shell_send_state(a->s);
+}
+
+static void on_set_app_id(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, set_app_id);
+	shell_send_state(a->s);
+}
+
+static void on_set_parent(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, set_parent);
+	if (a->mapped) {
+		app_layout(a);
+	}
+}
+
+static void on_new_popup(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, new_popup);
+	popup_create(data, a->popups, a);
+}
+
+static void on_destroy(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, destroy);
+	struct wl_listener *all[] = {&a->map, &a->unmap, &a->commit, &a->destroy,
+		&a->new_popup, &a->request_fullscreen, &a->request_maximize,
+		&a->request_minimize, &a->set_title, &a->set_app_id, &a->set_parent,
+		&a->deco_mode, &a->deco_destroy};
+	for (size_t i = 0; i < sizeof(all) / sizeof(*all); i++) {
+		unlisten(all[i]);
+	}
+	a->xdg->base->data = NULL;
+	wl_list_remove(&a->all_link);
+	wlr_scene_node_destroy(&a->tree->node);
+	free(a);
+}
+
+static void on_new_toplevel(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_toplevel);
+	struct wlr_xdg_toplevel *t = data;
+	struct app *a = calloc(1, sizeof(*a));
+	if (a) {
+		a->kind = OWNER_APP;
+		a->s = s;
+		a->type = APP_XDG;
+		a->xdg = t;
+	}
+	if (!a || !app_create_tree(a, s->apps_tree)) {
+		free(a);
+		wl_resource_post_no_memory(t->resource);
+		return;
+	}
+	t->base->data = a;
+	wl_list_insert(&s->all_apps, &a->all_link);
+
+	listen(&t->base->surface->events.map, &a->map, on_map);
+	listen(&t->base->surface->events.unmap, &a->unmap, on_unmap);
+	listen(&t->base->surface->events.commit, &a->commit, on_commit);
+	listen(&t->base->events.new_popup, &a->new_popup, on_new_popup);
+	listen(&t->events.destroy, &a->destroy, on_destroy);
+	listen(&t->events.request_fullscreen, &a->request_fullscreen,
+		on_request_fullscreen);
+	listen(&t->events.request_maximize, &a->request_maximize,
+		on_request_maximize);
+	listen(&t->events.request_minimize, &a->request_minimize,
+		on_request_minimize);
+	listen(&t->events.set_title, &a->set_title, on_set_title);
+	listen(&t->events.set_app_id, &a->set_app_id, on_set_app_id);
+	listen(&t->events.set_parent, &a->set_parent, on_set_parent);
+}
+
+/* --- decorations: always "server side", and the server draws none ------- */
+
+static void on_deco_mode(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, deco_mode);
+	if (a->xdg->base->initialized) {
+		wlr_xdg_toplevel_decoration_v1_set_mode(a->deco,
+			WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	}
+}
+
+static void on_deco_destroy(struct wl_listener *l, void *data) {
+	struct app *a = wl_container_of(l, a, deco_destroy);
+	unlisten(&a->deco_mode);
+	unlisten(&a->deco_destroy);
+	a->deco = NULL;
+}
+
+static void on_new_decoration(struct wl_listener *l, void *data) {
+	struct wlr_xdg_toplevel_decoration_v1 *d = data;
+	struct app *a = d->toplevel->base->data;
+	if (!a || a->deco) {
+		return;
+	}
+	a->deco = d;
+	listen(&d->events.request_mode, &a->deco_mode, on_deco_mode);
+	listen(&d->events.destroy, &a->deco_destroy, on_deco_destroy);
+	on_deco_mode(&a->deco_mode, NULL);
+}
+
+/* An app hands over focus to another one, e.g. a link opens the browser. */
+static void on_activate(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, xdg_activate);
+	struct wlr_xdg_activation_v1_request_activate_event *e = data;
+	struct wlr_xdg_toplevel *t =
+		wlr_xdg_toplevel_try_from_wlr_surface(e->surface);
+	struct app *a = t ? t->base->data : NULL;
+	if (a && a->mapped && e->token->seat) {
+		focus_app(s, a);
+	}
+}
+
+void app_init(struct server *s) {
+	wl_list_init(&s->apps);
+	wl_list_init(&s->all_apps);
+	struct wlr_xdg_shell *shell = wlr_xdg_shell_create(s->display, 6);
+	listen(&shell->events.new_toplevel, &s->new_toplevel, on_new_toplevel);
+	listen(&wlr_xdg_decoration_manager_v1_create(s->display)
+		->events.new_toplevel_decoration, &s->new_decoration, on_new_decoration);
+	listen(&wlr_xdg_activation_v1_create(s->display)->events.request_activate,
+		&s->xdg_activate, on_activate);
+}
+
+void app_finish(struct server *s) {
+	unlisten(&s->new_toplevel);
+	unlisten(&s->new_decoration);
+	unlisten(&s->xdg_activate);
+}

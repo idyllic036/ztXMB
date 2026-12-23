@@ -1,0 +1,121 @@
+/* "key = value" file. See docs/compositor.md for the keys. */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "server.h"
+
+static const struct { const char *key, *def; } commands[CMD_COUNT] = {
+	[CMD_VOLUME_UP] = {"volume_up",
+		"wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"},
+	[CMD_VOLUME_DOWN] = {"volume_down",
+		"wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"},
+	[CMD_MUTE] = {"mute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"},
+	[CMD_MIC_MUTE] = {"mic_mute",
+		"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"},
+	[CMD_BRIGHTNESS_UP] = {"brightness_up", "brightnessctl set 5%+"},
+	[CMD_BRIGHTNESS_DOWN] = {"brightness_down",
+		"brightnessctl --min-value=1 set 5%-"},
+	[CMD_PLAY] = {"media_play", ""},
+	[CMD_NEXT] = {"media_next", ""},
+	[CMD_PREV] = {"media_prev", ""},
+};
+
+static char *trim(char *p) {
+	while (isspace((unsigned char)*p)) {
+		p++;
+	}
+	char *end = p + strlen(p);
+	while (end > p && isspace((unsigned char)end[-1])) {
+		*--end = '\0';
+	}
+	return p;
+}
+
+static bool parse_bool(const char *v) {
+	return !strcmp(v, "true") || !strcmp(v, "yes") || !strcmp(v, "1") ||
+		!strcmp(v, "on");
+}
+
+static int parse_int(const char *v, int lo, int hi) {
+	long n = strtol(v, NULL, 10);
+	return n < lo ? lo : n > hi ? hi : (int)n;
+}
+
+static void set(struct config *c, const char *key, const char *v) {
+	for (int i = 0; i < CMD_COUNT; i++) {
+		if (!strcmp(key, commands[i].key)) {
+			free(c->cmd[i]);
+			c->cmd[i] = strdup(v);
+			return;
+		}
+	}
+	if (!strcmp(key, "tap")) {
+		c->tap = parse_bool(v);
+	} else if (!strcmp(key, "natural_scroll")) {
+		c->natural_scroll = parse_bool(v);
+	} else if (!strcmp(key, "window_state")) {
+		c->start_maximized = !strcmp(v, "maximized");
+	} else if (!strcmp(key, "repeat_rate")) {
+		c->repeat_rate = parse_int(v, 0, 1000);
+	} else if (!strcmp(key, "repeat_delay")) {
+		c->repeat_delay = parse_int(v, 1, 10000);
+	} else if (!strcmp(key, "cursor_hide_ms")) {
+		c->cursor_hide_ms = parse_int(v, 0, 3600000);
+	} else {
+		wlr_log(WLR_ERROR, "config: unknown key '%s'", key);
+	}
+}
+
+static bool load_file(struct config *c, const char *path) {
+	FILE *f = fopen(path, "re");
+	if (!f) {
+		return false;
+	}
+	wlr_log(WLR_INFO, "config: %s", path);
+	char *line = NULL;
+	size_t cap = 0;
+	while (getline(&line, &cap, f) >= 0) {
+		char *p = trim(line);
+		char *eq = strchr(p, '=');
+		if (*p == '#' || !eq) {
+			continue;
+		}
+		*eq = '\0';
+		set(c, trim(p), trim(eq + 1));
+	}
+	free(line);
+	fclose(f);
+	return true;
+}
+
+void config_load(struct config *c, const char *path) {
+	*c = (struct config){
+		.tap = true, .natural_scroll = true,
+		.repeat_rate = 25, .repeat_delay = 600, .cursor_hide_ms = 3000,
+	};
+	for (int i = 0; i < CMD_COUNT; i++) {
+		c->cmd[i] = strdup(commands[i].def);
+	}
+	if (path) {
+		if (!load_file(c, path)) {
+			wlr_log_errno(WLR_ERROR, "config: cannot open %s", path);
+		}
+		return;
+	}
+	char buf[4096];
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	snprintf(buf, sizeof(buf), "%s%s/zrn-xmb/comp.conf",
+		xdg && *xdg ? xdg : home ? home : "",
+		xdg && *xdg ? "" : "/.config");
+	if (!load_file(c, buf)) {
+		load_file(c, "/etc/zrn-xmb/comp.conf");
+	}
+}
+
+void config_free(struct config *c) {
+	for (int i = 0; i < CMD_COUNT; i++) {
+		free(c->cmd[i]);
+	}
+}
