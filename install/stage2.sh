@@ -13,7 +13,13 @@ get packages-games.txt /tmp/pg.txt
 get PKGBUILD $W/PKGBUILD; get zrn-xmb-src.tar.gz $W/zrn-xmb-src.tar.gz
 arch-chroot $R chown -R zerone: /home/zerone/.zrn-build
 echo "ZRN-STEP games"
-arch-chroot $R pacman -Syu --needed --noconfirm --noprogressbar $(grep -v '^#' /tmp/pg.txt)
+cp $R/etc/pacman.d/mirrorlist /tmp/ml
+sed -i '1i CacheServer = http://10.0.2.2:8917/pkg' $R/etc/pacman.d/mirrorlist
+for try in 1 2 3 4 5 6 7 8; do
+arch-chroot $R pacman -Syu --disable-download-timeout --needed --noconfirm --noprogressbar $(grep -v '^#' /tmp/pg.txt) && break
+echo "ZRN-RETRY $try"; [ $try -lt 8 ]; sleep 10
+done
+cp /tmp/ml $R/etc/pacman.d/mirrorlist
 echo "ZRN-STEP xmb"
 arch-chroot $R runuser -u zerone -- bash -c 'cd ~/.zrn-build && makepkg -f --noconfirm'
 arch-chroot $R bash -c 'pacman -U --noconfirm --noprogressbar /home/zerone/.zrn-build/zrn-xmb-*.pkg.tar.zst'

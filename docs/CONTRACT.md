@@ -39,6 +39,26 @@ RTX 3050 Mobile (nvidia-open), 1920x1080@144 internal panel, optional HDMI TV.
 - Gamepad: the shell reads evdev directly for navigation; the compositor only
   watches BTN_MODE.
 
+## Displays (user decision, 2026-12-23)
+- If any external display is connected, use only external ones: never enable
+  the internal panel (eDP/LVDS/DSI), not even for one frame at start. When the
+  last external display goes away, enable the internal one, and move windows
+  over; when one comes back, switch again.
+- Per-display mode table, matched on EDID make + model. Built in:
+  the user's Panasonic TV, EDID make `MEI`, product 0xa296, name
+  `Panasonic-TV`, -> 1366x768@59.79 scale 1. Its EDID prefers 1280x720@50 and
+  also lists 1920x1080, but the panel is 1366x768, so anything else is
+  rescaled. If the mode is missing from the list, set it as a custom mode;
+  then fall back to 1280x720@60, then to the preferred mode.
+- The internal panel is CMN 0x1521 (N156HRA-EA1), 1920x1080@144.
+- Everything must be laid out properly at 1366x768.
+
+## Start-up (user decision, 2026-12-23)
+The start should replicate the PS3: its boot chime and boot sequence, then the
+wave and the menu, with its wallpapers/themes selectable in Settings. Uses the
+extracted assets (`sounds/boot*.wav`, `wallpapers/*`), once per login session;
+the chime can be switched off.
+
 ## Assets
 Search order: `$ZRN_XMB_ASSETS`, `$XDG_DATA_HOME/zrn-xmb/assets`,
 `/usr/share/zrn-xmb/assets`. Layout: `icons/*.png`, `sounds/*.wav`,
