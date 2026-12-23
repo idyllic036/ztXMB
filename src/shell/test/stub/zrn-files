@@ -1,0 +1,68 @@
+#!/usr/bin/python3 -I
+# Test stand-in for zrn-files: really works, but only below $ZRN_STUB, and takes
+# $ZRN_STUB/slow seconds for a copy. Prints what the contract says.
+import json, os, shutil, signal, sys, time
+stub = os.environ["ZRN_STUB"]
+a = [os.fsencode(x) for x in sys.argv[1:]]
+with open(stub + "/calls", "ab") as f:
+    f.write(b"zrn-files " + b"\t".join(a) + b"\n")
+
+
+def say(**k):
+    print(json.dumps(k), flush=True)
+
+
+def fail(why):
+    say(ok=False, why=why)
+    sys.exit(1)
+
+
+def cancel(*_):
+    with open(stub + "/calls", "a") as f:
+        f.write("zrn-files cancelled\n")
+    fail("Cancelled.")
+
+
+def free(folder, name):
+    p, n, (stem, ext) = os.path.join(folder, name), 1, os.path.splitext(name)
+    while os.path.lexists(p):
+        n += 1
+        p = os.path.join(folder, stem + b" (%d)" % n + ext)
+    return p
+
+
+signal.signal(signal.SIGTERM, cancel)
+for p in a[1:] if a[0] not in (b"rename", b"mkdir") else a[1:2]:
+    if not os.path.realpath(p).startswith(os.fsencode(os.path.realpath(stub)) + b"/"):
+        fail("This cannot be changed here.")
+if a[0] in (b"copy", b"move", b"delete"):
+    try:
+        slow = float(open(stub + "/slow").read())
+    except OSError:
+        slow = 0
+    name = os.path.basename(a[-1]).decode("utf-8", "replace")
+    for i in range(int(slow * 20)):
+        say(event="progress", done=int(1e9 * i / (slow * 20)), total=10**9, name=name)
+        time.sleep(0.05)
+    if os.path.exists(stub + "/full"):
+        fail("There is not enough free space.")
+    for s in a[1:] if a[0] == b"delete" else a[2:]:
+        if a[0] == b"delete":
+            shutil.rmtree(s) if os.path.isdir(s) and not os.path.islink(s) else os.unlink(s)
+        elif a[0] == b"move":
+            os.rename(s, free(a[1], os.path.basename(s)))
+        elif os.path.isdir(s):
+            shutil.copytree(s, free(a[1], os.path.basename(s)), symlinks=True)
+        else:
+            shutil.copy2(s, free(a[1], os.path.basename(s)))
+    say(ok=True)
+elif a[0] == b"rename":
+    new = os.path.join(os.path.dirname(a[1]), a[2])
+    if os.path.lexists(new):
+        fail("This name exists already.")
+    os.rename(a[1], new)
+    say(ok=True, path=new.decode("utf-8", "replace"))
+elif a[0] == b"mkdir":
+    new = free(a[1], a[2])
+    os.mkdir(new)
+    say(ok=True, path=new.decode("utf-8", "replace"))

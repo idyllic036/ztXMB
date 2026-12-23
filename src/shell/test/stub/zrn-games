@@ -1,6 +1,17 @@
 #!/bin/sh
 # Test stand-in for zrn-games: answers with the format of docs/CONTRACT.md.
+# scan prints $ZRN_STUB/scan, after the seconds in $ZRN_STUB/scan-slow; choose keeps its input.
+[ -z "$ZRN_STUB" ] || echo "zrn-games $*" >> "$ZRN_STUB/calls"
 case $1 in
+scan)
+trap 'echo "scan ended early" >> "$ZRN_STUB/calls"; exit 143' TERM
+n=0
+while [ $n -lt $(($(cat "$ZRN_STUB/scan-slow" 2>/dev/null || echo 0) * 10)) ]; do
+n=$((n + 1)); echo "{\"event\":\"progress\",\"folders\":$((n * 7)),\"found\":$((n / 4))}"; sleep 0.1
+done
+cat "$ZRN_STUB/scan" 2>/dev/null || echo '{"event":"done","games":0,"left_out":0}'
+;;
+choose) cat > "$ZRN_STUB/chosen"; echo '{"ok":true,"added":1,"removed":0}' ;;
 list) cat <<'E'
 {"id":"ps3-1","name":"Need for Speed: Most Wanted","system":"ps3","path":"/g/PS3/NFS (USA) $HOME;x.iso","icon":null,"profile":"racing","ready":true,"why":null}
 {"id":"ps3-2","name":"Gran Turismo 5","system":"ps3","path":"/g/PS3/GT5","icon":null,"profile":"racing","ready":false,"why":"The PS3 firmware is not installed yet."}

@@ -1,4 +1,5 @@
 /* Display Settings: backlight, overscan, and the log on the internal panel. */
+#include "boot.h"
 #include "settings.h"
 #include "util.h"
 #include <math.h>
@@ -87,6 +88,29 @@ static void act_overscan(Item *it)
         g_snprintf(t, sizeof t, "%d%%", i);
         panel_add(i ? t : SYS("msg_off", "Off"), i == cur, set_overscan, NULL, i);
     }
+    panel_show();
+}
+
+static const char *seconds(int n)
+{
+    static char t[24];
+    g_snprintf(t, sizeof t, n == 1 ? "%d second" : "%d seconds", n);
+    return n ? t : SYS("msg_off", "Off");
+}
+
+static void set_delay(const char *arg, int v)
+{
+    (void)arg;
+    config_set_int("boot_delay", v);
+    ui_rebuild("set:display");
+}
+
+static void act_delay(Item *it)
+{
+    int cur = boot_delay();
+    panel_begin(it->title);
+    for (int i = 0; i <= 10; i++)
+        panel_add(seconds(i), i == cur, set_delay, NULL, i);
     panel_show();
 }
 
@@ -245,4 +269,6 @@ void display_populate(Level *l)
     g_snprintf(v, sizeof v, "%d%%", o);
     set_row(l, "overscan", "Display Area", "Set this option if the edges of the screen are cut off by the TV.",
             o ? v : SYS("msg_off", "Off"), act_overscan);
+    set_row(l, "delay", "Start-Up Delay", "Sets how long the screen stays black before the start-up sequence. A TV "
+            "needs time to show the picture.", seconds(boot_delay()), act_delay);
 }

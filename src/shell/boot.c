@@ -18,9 +18,11 @@ static struct {
     bool play, logo, started, chime, ready, drawn;
     Sound sound;
     double asked, t0, skipped; /* < 0 = not yet */
+    double black;              /* since when the display shows black; < 0 = not yet */
+    int delay;                 /* default for this display, in seconds */
     GLuint prog, vbo;
     GLint u_rect, u_light, u_att, u_col, u_alpha;
-} B = {.skipped = -1};
+} B = {.skipped = -1, .black = -1};
 
 bool boot_first_time(void)
 {
@@ -42,6 +44,7 @@ void boot_init(bool play)
     B.asked = app.now;
     int sound = config_int("boot_sound", 1);
     B.chime = play && sound;
+    audio_hold(B.chime); /* an HDMI link needs a moment to wake up: silence until then */
     B.sound = sound == 2 ? SND_BOOT_OLD : SND_BOOT;
     B.logo = play && asset_tex("boot.logo") != NULL;
     if (!B.logo)
@@ -67,6 +70,27 @@ void boot_init(bool play)
     glBufferData(GL_ARRAY_BUFFER, sizeof q, q, GL_STATIC_DRAW);
 }
 
+void boot_display(const char *name)
+{
+    static const char *const external[] = {"HDMI", "DP", "DVI", "VGA"};
+    int delay = 0;
+    for (unsigned i = 0; name && i < G_N_ELEMENTS(external); i++)
+        if (g_str_has_prefix(name, external[i]))
+            delay = 3;
+    /* A TV that is gone for a moment comes back: do not begin on the laptop meanwhile. */
+    B.delay = B.started ? delay : MAX(B.delay, delay);
+    if (B.started)
+        return;
+    B.drawn = false; /* nothing was seen on this one yet */
+    B.black = -1;
+}
+
+int boot_delay(void)
+{
+    int s = config_int("boot_delay", -1);
+    return s < 0 ? B.delay : MIN(s, 10);
+}
+
 void boot_ready(void)
 {
     if (B.ready)
@@ -85,6 +109,12 @@ void boot_step(void)
         return;
     if (B.started)
         return;
+    /* A TV shows nothing for a while after its mode was set. */
+    if (B.black < 0)
+        B.black = app.now;
+    int wait = B.play ? boot_delay() : 0;
+    if (app.now - B.black < wait)
+        return;
     /* Picture and sound start together; the screen stays black until then. */
     if (B.chime && !app.offscreen && !audio_ready() && app.now - B.asked < AUDIO_WAIT)
         return;
@@ -92,6 +122,9 @@ void boot_step(void)
     B.t0 = app.now;
     if (B.chime)
         audio_play(B.sound);
+    audio_hold(false);
+    if (wait)
+        g_printerr("start-up: began after %.2f s of black\n", app.now - B.black);
 }
 
 static double now(void) { return B.started ? app.now - B.t0 : 0; }
@@ -114,6 +147,7 @@ void boot_skip(void)
     if (!B.started) {
         B.started = true;
         B.t0 = app.now;
+        audio_hold(false);
     }
     B.skipped = app.now;
     audio_boot_stop(0.4f);

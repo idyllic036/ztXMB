@@ -10,6 +10,7 @@ void audio_init(bool enabled);   /* false: never connects (tests) */
 void audio_set_muted(bool muted);
 void audio_play(Sound s);
 bool audio_ready(void);          /* the server has accepted the stream */
+void audio_hold(bool on);        /* keep the sound card awake with silence */
 void audio_boot_stop(float fade_s);
 void audio_shutdown(void);
 #endif

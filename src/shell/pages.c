@@ -1,0 +1,392 @@
+#include "audio.h"
+#include "pages_state.h"
+#include "ui_state.h"
+#include "util.h"
+#include <string.h>
+
+#define NAME_BYTES 255 /* the longest file name */
+
+Page page;
+
+static void row_free(void *p)
+{
+    SelectRow *r = p;
+    g_free(r->name);
+    g_free(r->info);
+    g_free(r->note);
+    g_free(r->arg);
+    g_free(r);
+}
+
+static void begin(PageKind kind, const char *title, const char *arg)
+{
+    if (!page.rows) {
+        page.rows = g_ptr_array_new_with_free_func(row_free);
+        page.text = g_string_new(NULL);
+        spring_set(&page.show, 0, M.MS_DIALOG);
+        spring_set(&page.pos, 0, M.MS_ITEM);
+    }
+    char *t = g_strdup(title), *a = g_strdup(arg); /* they may belong to the page before */
+    g_free(page.title);
+    g_free(page.arg);
+    page.title = t;
+    page.arg = a;
+    g_clear_pointer(&page.status, g_free);
+    g_ptr_array_set_size(page.rows, 0);
+    page.kind = kind;
+    page.open = false;
+    page.cancel = NULL;
+    page.deaf_until = 0;
+}
+
+static void show(void)
+{
+    page.open = true;
+    page.opened = page.moved = app.now;
+    page.show.to = 1;
+    page.show.rate = ease_rate(M.MS_DIALOG);
+}
+
+bool page_open(void) { return page.open; }
+
+void page_close(void)
+{
+    page.open = false;
+    page.show.to = 0;
+    page.show.rate = ease_rate(200);
+}
+
+float page_covers(void) { return page.kind == PAGE_TEXT ? 0 : smooth01(page.show.x); }
+
+void page_step(float dt)
+{
+    spring_step(&page.show, dt);
+    spring_step(&page.pos, dt);
+}
+
+void page_hidden(void)
+{
+    /* Work goes on; a question is not kept for later. */
+    if (page.open && page.kind != PAGE_PROGRESS)
+        page_close();
+}
+
+/* ---- list with check marks -------------------------------------------- */
+
+void select_begin(const char *title, bool need_one, SelectDone done, const char *arg)
+{
+    begin(PAGE_SELECT, title, arg);
+    page.need_one = need_one;
+    page.select_done = done;
+    page.sel = 0;
+    page.button = -1;
+    page.notes = false;
+}
+
+void select_add(const char *name, const char *info, const char *note, const char *arg, bool on)
+{
+    SelectRow *r = g_new0(SelectRow, 1);
+    *r = (SelectRow){g_strdup(name), g_strdup(info), g_strdup(note), g_strdup(arg), on, -100};
+    g_ptr_array_add(page.rows, r);
+    page.notes |= note != NULL;
+}
+
+void select_show(const char *cursor, bool unasked)
+{
+    if (!page.rows->len)
+        return;
+    for (unsigned i = 0; cursor && i < page.rows->len; i++)
+        if (!g_strcmp0(((SelectRow *)page.rows->pdata[i])->arg, cursor))
+            page.sel = i;
+    spring_set(&page.pos, page.sel, M.MS_ITEM);
+    show();
+    if (unasked)
+        page.deaf_until = app.now + 0.7;
+}
+
+bool select_is(SelectDone done, const char *arg)
+{
+    return page.open && page.kind == PAGE_SELECT && page.select_done == done && !g_strcmp0(page.arg, arg);
+}
+
+int select_marked(void)
+{
+    int n = 0;
+    for (unsigned i = 0; i < page.rows->len; i++)
+        n += ((SelectRow *)page.rows->pdata[i])->on;
+    return n;
+}
+
+static void mark(SelectRow *r, bool on)
+{
+    if (r->on != on)
+        r->changed = app.now;
+    r->on = on;
+}
+
+static void select_ok(void)
+{
+    GPtrArray *rows = page.rows; /* done may open the next page */
+    char *arg = g_strdup(page.arg);
+    page.rows = g_ptr_array_new_with_free_func(row_free);
+    page_close();
+    page.select_done(rows, arg);
+    g_ptr_array_free(rows, TRUE);
+    g_free(arg);
+}
+
+static void select_move(int by)
+{
+    int n = page.rows->len, *at = page.button < 0 ? &page.sel : &page.button;
+    int to = CLAMP(*at + by, 0, (page.button < 0 ? n : SELECT_BUTTONS) - 1);
+    if (to == *at)
+        return;
+    *at = to;
+    page.pos.to = page.sel;
+    page.moved = app.now;
+    audio_play(SND_CURSOR);
+}
+
+static void select_side(int button)
+{
+    if ((page.button < 0) == (button < 0))
+        return;
+    page.button = button;
+    page.moved = app.now;
+    audio_play(SND_CURSOR);
+}
+
+static void select_button(Button b, int step)
+{
+    switch (b) {
+    case B_UP: select_move(-step); break;
+    case B_DOWN: select_move(step); break;
+    case B_PAGE_UP: select_move(-10); break;
+    case B_PAGE_DOWN: select_move(10); break;
+    case B_LEFT: select_side(-1); break;
+    case B_RIGHT: select_side(SELECT_OK); break;
+    case B_CROSS:
+        if (page.button < 0) {
+            SelectRow *r = page.rows->pdata[page.sel];
+            mark(r, !r->on);
+        } else if (page.button != SELECT_OK) {
+            for (unsigned i = 0; i < page.rows->len; i++)
+                mark(page.rows->pdata[i], page.button == SELECT_ALL);
+        } else if (page.need_one && !select_marked()) {
+            break;
+        } else {
+            audio_play(SND_DECIDE);
+            select_ok();
+            break;
+        }
+        audio_play(SND_DECIDE);
+        break;
+    case B_CIRCLE:
+        audio_play(SND_CANCEL);
+        page_close();
+        break;
+    default: break;
+    }
+}
+
+/* ---- progress --------------------------------------------------------- */
+
+void progress_show(const char *text, void (*cancel)(void))
+{
+    bool again = page.open && page.kind == PAGE_PROGRESS; /* only the text changes */
+    float part = again ? page.part : -1;
+    char *status = again ? g_strdup(page.status) : NULL;
+    begin(PAGE_PROGRESS, text, NULL);
+    page.cancel = cancel;
+    page.part = part;
+    page.status = status;
+    if (again)
+        page.open = true;
+    else
+        show();
+}
+
+void progress_update(float part, const char *status)
+{
+    page.part = fminf(part, 1);
+    g_free(page.status);
+    page.status = g_strdup(status);
+}
+
+/* ---- text entry ------------------------------------------------------- */
+
+#define SETS 3
+static const char *const keys[SETS][KEY_ROWS] = {
+    {"1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-"},
+    {"!@#$%^&()_", "+=[]{};~`'", "€£§°²³µ«»·", "¡¿®©™–…×÷¢"},
+    {"äöüßàáâãåæ", "çèéêëìíîïñ", "òóôõøœùúûý", "ăąćčęłńşśž"}};
+
+void key_label(int row, int col, char out[8])
+{
+    gunichar c = g_utf8_get_char(g_utf8_offset_to_pointer(keys[page.set][row], col));
+    if (page.shift && page.set != 1 && c != 0xdf) /* there is no single capital sharp s in common use */
+        c = g_unichar_toupper(c);
+    out[g_unichar_to_utf8(c, out)] = 0;
+}
+
+const char *key_name(int key)
+{
+    static const char *const next[SETS] = {"Symbols", "Accents", "Letters"};
+    return key == KEY_DELETE ? "Delete" : key == KEY_SHIFT ? "Shift" : key == KEY_SET ? next[page.set]
+                                                                     : tr("system_plugin/msg_ok", "OK");
+}
+
+void text_show(const char *title, const char *initial, TextDone done, const char *arg)
+{
+    begin(PAGE_TEXT, title, arg);
+    char *ok = g_utf8_make_valid(initial, -1);
+    g_string_assign(page.text, ok);
+    g_free(ok);
+    page.at = page.text->len;
+    page.row = 1;
+    page.col = page.set = page.shift = 0;
+    page.text_done = done;
+    show();
+}
+
+bool page_wants_text(void) { return page.open && page.kind == PAGE_TEXT; }
+
+static void insert(const char *s)
+{
+    for (; *s; s = g_utf8_next_char(s)) {
+        gunichar c = g_utf8_get_char_validated(s, -1);
+        if (c == (gunichar)-1 || c == (gunichar)-2)
+            return;
+        int n = g_utf8_skip[(unsigned char)*s];
+        if (!g_unichar_isprint(c) || c == '/' || page.text->len + n > NAME_BYTES)
+            continue;
+        g_string_insert_len(page.text, page.at, s, n);
+        page.at += n;
+    }
+}
+
+static void text_ok(void)
+{
+    char *text = g_strdup(page.text->str), *arg = g_strdup(page.arg);
+    page_close();
+    page.text_done(text, arg);
+    g_free(text);
+    g_free(arg);
+}
+
+void page_type(EditKey k, const char *s)
+{
+    if (!page_wants_text() || app.now < page.deaf_until)
+        return;
+    char *text = page.text->str, *at = text + page.at;
+    char *before = page.at ? g_utf8_prev_char(at) : at, *after = *at ? g_utf8_next_char(at) : at;
+    switch (k) {
+    case EDIT_TEXT: insert(s); break;
+    case EDIT_LEFT: page.at = before - text; break;
+    case EDIT_RIGHT: page.at = after - text; break;
+    case EDIT_HOME: page.at = 0; break;
+    case EDIT_END: page.at = page.text->len; break;
+    case EDIT_DELETE: g_string_erase(page.text, page.at, after - at); break;
+    case EDIT_BACKSPACE:
+        page.at = before - text;
+        g_string_erase(page.text, page.at, at - before);
+        break;
+    case EDIT_OK:
+        audio_play(SND_DECIDE);
+        if (page.text->len)
+            text_ok();
+        else
+            dialog_message(NULL, tr("explore_plugin_full/msg_error_no_name",
+                                    "No name has been entered.\nEnter a name of at least 1 character."));
+        break;
+    case EDIT_CANCEL:
+        audio_play(SND_CANCEL);
+        page_close();
+        break;
+    }
+}
+
+static void press_key(void)
+{
+    if (page.row == KEY_ROWS) {
+        page_type(EDIT_TEXT, " ");
+    } else if (page.col < KEY_COLS) {
+        char c[8];
+        key_label(page.row, page.col, c);
+        page_type(EDIT_TEXT, c);
+        page.shift = page.shift == 2 ? 2 : 0;
+    } else if (page.row == KEY_DELETE) {
+        page_type(EDIT_BACKSPACE, NULL);
+    } else if (page.row == KEY_SHIFT) {
+        page.shift = (page.shift + 1) % 3;
+    } else if (page.row == KEY_SET) {
+        page.set = (page.set + 1) % SETS;
+    } else {
+        page_type(EDIT_OK, NULL);
+        return;
+    }
+    audio_play(SND_DECIDE);
+}
+
+static void text_button(Button b)
+{
+    int row = page.row, col = page.col;
+    switch (b) {
+    case B_UP: page.row = (row + KEY_ROWS) % (KEY_ROWS + 1); break;
+    case B_DOWN: page.row = (row + 1) % (KEY_ROWS + 1); break;
+    case B_LEFT: page.col = row == KEY_ROWS ? col : (col + KEY_COLS) % (KEY_COLS + 1); break;
+    case B_RIGHT: page.col = row == KEY_ROWS ? col : (col + 1) % (KEY_COLS + 1); break;
+    case B_PAGE_UP: page_type(EDIT_LEFT, NULL); break;
+    case B_PAGE_DOWN: page_type(EDIT_RIGHT, NULL); break;
+    case B_CROSS: press_key(); break;
+    case B_SQUARE: page_type(EDIT_BACKSPACE, NULL); break;
+    case B_TRIANGLE: page_type(EDIT_TEXT, " "); break;
+    case B_START: page_type(EDIT_OK, NULL); break;
+    case B_CIRCLE: page_type(EDIT_CANCEL, NULL); break;
+    default: break;
+    }
+    if (row != page.row || col != page.col) {
+        page.moved = app.now;
+        audio_play(SND_CURSOR);
+    }
+}
+
+/* ---- input ------------------------------------------------------------ */
+
+void page_button(Button b, bool repeat)
+{
+    static int held; /* rows moved while the key is held: the step grows as in the menu */
+    if (app.now < page.deaf_until)
+        return;
+    int step = repeat ? held / 10 + 1 : 1;
+    held = repeat && (b == B_UP || b == B_DOWN) ? held + step : 0;
+    if (page.kind == PAGE_SELECT) {
+        select_button(b, step);
+    } else if (page.kind == PAGE_TEXT) {
+        text_button(b);
+    } else if (b == B_CIRCLE && page.cancel) {
+        audio_play(SND_CANCEL);
+        page.cancel();
+    }
+}
+
+void page_click(int kind, int index)
+{
+    if (kind == HIT_ROW && page.kind == PAGE_SELECT && index < (int)page.rows->len) {
+        page.button = -1;
+        page.sel = index;
+        page.pos.to = index;
+        page.moved = app.now;
+    } else if (kind == HIT_BUTTON && page.kind == PAGE_SELECT) {
+        page.button = index;
+        page.moved = app.now;
+    } else if (kind == HIT_KEY && page.kind == PAGE_TEXT) {
+        page.row = index / (KEY_COLS + 1);
+        if (page.row < KEY_ROWS)
+            page.col = index % (KEY_COLS + 1);
+        page.moved = app.now;
+    } else {
+        return;
+    }
+    page_button(B_CROSS, false);
+}

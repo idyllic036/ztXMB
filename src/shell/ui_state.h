@@ -43,7 +43,8 @@ typedef struct {
     int num;
 } Dialog;
 
-typedef enum { HIT_CATEGORY, HIT_ITEM, HIT_CRUMB, HIT_PANEL, HIT_SLIDER, HIT_DIALOG } HitKind;
+typedef enum { HIT_CATEGORY, HIT_ITEM, HIT_CRUMB, HIT_PANEL, HIT_SLIDER, HIT_DIALOG,
+               HIT_ROW, HIT_BUTTON, HIT_KEY /* pages */ } HitKind;
 typedef struct { HitKind kind; int index; float x, y, w, h; } Hit;
 
 typedef struct {

@@ -1,4 +1,6 @@
+#include "boot.h"
 #include "gameboot.h"
+#include "pages.h"
 #include "ui.h"
 #include "audio.h"
 #include "ui_state.h"
@@ -118,6 +120,12 @@ void ui_pop(void)
     ui.moved_at = app.now;
 }
 
+void ui_pop_to(int depth)
+{
+    while (ui.depth > depth)
+        ui_pop();
+}
+
 static void rebuild(Level *l)
 {
     Item *cur = l->items->len ? l->items->pdata[l->sel] : NULL;
@@ -163,6 +171,16 @@ void ui_select_category(const char *key, const char *item_key)
         ui.cat = i;
         ui.cat_pos.to = i;
         for (unsigned k = 0; item_key && k < l->items->len; k++)
+            if (!g_strcmp0(((Item *)l->items->pdata[k])->key, item_key))
+                l->sel = k;
+    }
+}
+
+void ui_select_item(const char *level_key, const char *item_key)
+{
+    for (int i = 0; i < ui.depth; i++) {
+        Level *l = ui.stack->pdata[i];
+        for (unsigned k = 0; !strcmp(l->key, level_key) && k < l->items->len; k++)
             if (!g_strcmp0(((Item *)l->items->pdata[k])->key, item_key))
                 l->sel = k;
     }
@@ -243,6 +261,24 @@ static void panel_close(void)
 {
     ui.panel.open = false;
     ui.panel.show.to = 0;
+}
+
+bool ui_leave(bool (*gone)(const Level *l, const char *arg), const char *arg)
+{
+    for (int i = 0; i < ui.depth; i++) {
+        if (!gone(ui.stack->pdata[i], arg))
+            continue;
+        ui_pop_to(i);
+        panel_close(); /* it was about something in there */
+        return true;
+    }
+    return false;
+}
+
+bool ui_idle(void)
+{
+    return app.mode == MODE_HOME && !boot_locked() && !app.running && !ui.launching && !gameboot_running() &&
+           !ui.depth && !ui.dlg.open && !ui.panel.open && !page_open();
 }
 
 static void slider_set(int v)
@@ -331,6 +367,7 @@ static void dialog_begin(DialogKind kind, const char *title, const char *body)
 
 void dialog_message(const char *title, const char *body) { dialog_begin(DLG_MESSAGE, title, body); }
 void dialog_busy(const char *body) { dialog_begin(DLG_BUSY, NULL, body); }
+bool ui_dialog_open(void) { return ui.dlg.open; }
 bool dialog_is_busy(void) { return ui.dlg.open && ui.dlg.kind == DLG_BUSY; }
 
 static bool capturing;
@@ -480,6 +517,11 @@ static void move_category(int by, bool repeat)
     audio_play(SND_CATEGORY);
 }
 
+bool ui_typing(void)
+{
+    return app.mode != MODE_HIDDEN && page_wants_text() && !ui.dlg.open && !ui.launching;
+}
+
 void ui_button(Button b, bool repeat)
 {
     if (app.mode == MODE_HIDDEN || app.now < deaf_until)
@@ -498,6 +540,10 @@ void ui_button(Button b, bool repeat)
     }
     if (ui.panel.open) {
         panel_button(b);
+        return;
+    }
+    if (page_open()) {
+        page_button(b, repeat);
         return;
     }
     Item *it = ui_selected();
@@ -551,6 +597,8 @@ void ui_button(Button b, bool repeat)
             }
         }
         break;
+    case B_SQUARE:
+    case B_START:
     case B_NONE:
         break;
     }
@@ -588,6 +636,13 @@ void ui_click(float x, float y, int button)
         } else {
             ui_button(B_CIRCLE, false);
         }
+        return;
+    }
+    if (page_open()) {
+        if (button == 1)
+            ui_button(B_CIRCLE, false);
+        else if (h)
+            page_click(h->kind, h->index);
         return;
     }
     if (!h)
@@ -633,6 +688,7 @@ void ui_step(float dt)
     spring_step(&ui.panel.pos, dt);
     spring_step(&ui.panel.bar, dt);
     spring_step(&ui.dlg.show, dt);
+    page_step(dt);
     for (unsigned i = 0; i < ui.cats->len; i++)
         step_level(ui.cats->pdata[i], dt);
     for (unsigned i = 0; i < ui.stack->len; i++)
@@ -649,6 +705,7 @@ void ui_mode_changed(Mode mode)
     if (mode == MODE_HIDDEN) {
         panel_close();
         dialog_close();
+        page_hidden();
         ui_launch_done();
     }
 }

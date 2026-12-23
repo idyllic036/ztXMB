@@ -6,6 +6,9 @@
  *   app:TITLE  an app opened           noapp             it closed
  *   toggle     Super / Guide button    nosync            stop waiting for loads
  *   click:X:Y  mouse click             notify:TEXT       on-screen message
+ *   square start         buttons for the text entry      type:TEXT  typed on a keyboard
+ *   sleep:N    N milliseconds of real time, for programs that run on
+ *   state      print what is in front and where the cursor is
  *   perf:N     time N frames          bare             only the background */
 #include "app.h"
 #include "gfx.h"
@@ -13,7 +16,8 @@
 #include "notify.h"
 #include "images.h"
 #include "scene.h"
-#include "ui.h"
+#include "pages_state.h"
+#include "ui_state.h"
 #include "util.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -161,11 +165,45 @@ static void perf(int n)
            (g_get_monotonic_time() - from) / 1000.0 / n, cpu / 1000.0 / n);
 }
 
+/* One line, for tests: "state column=... item=..." and what lies over it. */
+static void state(void)
+{
+    const Item *it = ui_selected();
+    GString *s = g_string_new("state");
+    g_string_append_printf(s, " column=%s item=%s", ui_level()->key, it ? it->title : "");
+    if (it && it->sub)
+        g_string_append_printf(s, " (%s)", it->sub);
+    if (ui.panel.open && !ui.panel.slider) {
+        const PanelEntry *e = ui.panel.entries->pdata[ui.panel.sel];
+        g_string_append_printf(s, " panel=%s of", e->label);
+        for (unsigned i = 0; i < ui.panel.entries->len; i++)
+            g_string_append_printf(s, "%s%s", i ? "|" : " ", ((PanelEntry *)ui.panel.entries->pdata[i])->label);
+    }
+    if (page.open && page.kind == PAGE_SELECT) {
+        const SelectRow *r = page.rows->pdata[page.sel];
+        g_string_append_printf(s, " list=%s row=%s marked=%d/%u button=%d", page.title, r->name, select_marked(),
+                               page.rows->len, page.button);
+    } else if (page.open && page.kind == PAGE_TEXT) {
+        g_string_append_printf(s, " text=%s", page.text->str);
+    } else if (page.open) {
+        g_string_append_printf(s, " progress=%.2f %s", page.part, page.status ? page.status : "");
+    }
+    if (ui.dlg.open)
+        g_string_append_printf(s, " dialog=%s", ui.dlg.body ? ui.dlg.body : ui.dlg.title);
+    if (notify_text())
+        g_string_append_printf(s, " message=%s", notify_text());
+    g_strdelimit(s->str, "\n", '/');
+    puts(s->str);
+    fflush(stdout);
+    g_string_free(s, TRUE);
+}
+
 static void word(const char *w)
 {
     static const struct { const char *name; Button b; } keys[] = {
         {"up", B_UP}, {"down", B_DOWN}, {"left", B_LEFT}, {"right", B_RIGHT}, {"enter", B_CROSS},
-        {"back", B_CIRCLE}, {"menu", B_TRIANGLE}, {"pageup", B_PAGE_UP}, {"pagedown", B_PAGE_DOWN}};
+        {"back", B_CIRCLE}, {"menu", B_TRIANGLE}, {"pageup", B_PAGE_UP}, {"pagedown", B_PAGE_DOWN},
+        {"square", B_SQUARE}, {"start", B_START}};
     for (unsigned i = 0; i < G_N_ELEMENTS(keys); i++)
         if (!strcmp(w, keys[i].name)) {
             scene_button(keys[i].b, false);
@@ -182,13 +220,23 @@ static void word(const char *w)
         app_state_changed(0, "", "");
     else if (!strcmp(w, "toggle"))
         app_menu_toggle();
+    else if (!strcmp(w, "state"))
+        state();
     else if (!strcmp(w, "nosync"))
         sync_on = false;
     else if (!strcmp(w, "bare"))
         bare = true;
     else if (g_str_has_prefix(w, "notify:"))
         notify("caution", w + 7);
-    else if (g_str_has_prefix(w, "perf:"))
+    else if (g_str_has_prefix(w, "type:"))
+        scene_type(EDIT_TEXT, w + 5, false);
+    else if (g_str_has_prefix(w, "sleep:")) {
+        gint64 until = g_get_monotonic_time() + atoi(w + 6) * 1000LL;
+        while (g_get_monotonic_time() < until) {
+            run_ms(16);
+            g_usleep(10000);
+        }
+    } else if (g_str_has_prefix(w, "perf:"))
         perf(MAX(1, atoi(w + 5)));
     else if (g_str_has_prefix(w, "click:")) {
         int x = 0, y = 0;

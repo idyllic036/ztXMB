@@ -4,6 +4,7 @@
 #include "apps.h"
 #include "audio.h"
 #include "boot.h"
+#include "drives.h"
 #include "gameboot.h"
 #include "games.h"
 #include "gamepad.h"
@@ -29,9 +30,15 @@ time_t app_walltime(void) { return time(NULL) + app.time_offset; }
 
 /* ---- the columns ---- */
 
-static void photo_populate(Level *l) { media_root(MEDIA_PHOTO, l); apps_add_folder(l, COL_PHOTO); }
-static void music_populate(Level *l) { media_root(MEDIA_MUSIC, l); apps_add_folder(l, COL_MUSIC); }
-static void video_populate(Level *l) { media_root(MEDIA_VIDEO, l); apps_add_folder(l, COL_VIDEO); }
+static void add_media(Level *l, MediaKind k)
+{
+    drives_add_items(l, k);
+    media_root(k, l);
+}
+
+static void photo_populate(Level *l) { add_media(l, MEDIA_PHOTO); apps_add_folder(l, COL_PHOTO); }
+static void music_populate(Level *l) { add_media(l, MEDIA_MUSIC); apps_add_folder(l, COL_MUSIC); }
+static void video_populate(Level *l) { add_media(l, MEDIA_VIDEO); apps_add_folder(l, COL_VIDEO); }
 
 static void net_populate(Level *l)
 {
@@ -104,6 +111,7 @@ bool scene_init(bool boot)
     power_refresh();
     audio_set_muted(!config_int("sounds", 1));
     boot_init(boot);
+    drives_init();
     g_timeout_add_seconds(1, every_second, NULL);
     WaveLook first = {0};
     look_at(&first, 1920, 1080);
@@ -215,7 +223,8 @@ void scene_draw(int w, int h, bool menu)
         if (app.mode != MODE_HOME || cover.x < 1)
             k.fade *= lerpf(0.55f, 1, cover.x); /* darker, so that text stays readable */
         wave_draw(w, h, wave_time, &k);
-        boot_drawn();
+        if (menu)
+            boot_drawn();
     }
     if (menu) {
         boot_draw(w, h);
@@ -237,4 +246,12 @@ void scene_button(int b, bool repeat)
     if (swallowed || boot_locked())
         return;
     ui_button(b, repeat);
+}
+
+bool scene_typing(void) { return ui_typing() && !boot_locked(); }
+
+void scene_type(EditKey k, const char *text, bool repeat)
+{
+    if (!repeat || (k != EDIT_OK && k != EDIT_CANCEL))
+        page_type(k, text);
 }

@@ -286,6 +286,20 @@ void json_free(Json *j)
     g_free(j);
 }
 
+void json_quote(GString *out, const char *s)
+{
+    g_string_append_c(out, '"');
+    for (; *s; s++) {
+        if (*s == '"' || *s == '\\')
+            g_string_append_c(out, '\\');
+        if ((unsigned char)*s < 0x20)
+            g_string_append_printf(out, "\\u%04x", *s);
+        else
+            g_string_append_c(out, *s);
+    }
+    g_string_append_c(out, '"');
+}
+
 const Json *json_get(const Json *obj, const char *key)
 {
     if (!obj || obj->type != J_OBJ)
@@ -548,16 +562,23 @@ void proc_run(const char *const *argv, int timeout_ms, ProcDone done, void *user
     g_child_watch_add(p->pid, proc_exited, p);
 }
 
-void proc_change(const char *const *argv, int timeout_ms, ProcDone done, void *user)
+bool proc_pretend(const char *const *argv)
 {
-    if (!app.dry_run) {
-        proc_run(argv, timeout_ms, done, user);
-        return;
-    }
+    static const char *const stand_ins[] = {"zrn-drives", "zrn-games", "zrn-files", NULL};
+    if (!app.dry_run || (app.run_tools && g_strv_contains(stand_ins, argv[0])))
+        return false;
     char *line = g_strjoinv(" ", (char **)argv);
     g_printerr("dry-run: %s\n", line);
     g_free(line);
-    finish_later(done, user, true);
+    return true;
+}
+
+void proc_change(const char *const *argv, int timeout_ms, ProcDone done, void *user)
+{
+    if (proc_pretend(argv))
+        finish_later(done, user, true);
+    else
+        proc_run(argv, timeout_ms, done, user);
 }
 
 bool have_program(const char *name)
@@ -587,6 +608,17 @@ char *read_file_line(const char *path)
         return NULL;
     }
     return s;
+}
+
+bool proc_said_ok(bool ok, const char *out)
+{
+    char *text = g_strchomp(g_strdup(out)), *last = strrchr(text, '\n');
+    Json *j = ok ? json_parse(last ? last + 1 : text) : NULL;
+    if (json_get(j, "ok") && !json_true(j, "ok"))
+        ok = false;
+    json_free(j);
+    g_free(text);
+    return ok;
 }
 
 const char *proc_error(const char *out, const char *fallback)

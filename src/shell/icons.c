@@ -45,6 +45,8 @@ static const struct { const char *name, *svg; } icons[] = {
     {"keyboard", "<path fill-rule='evenodd' d='M7 15h50a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V19a4 4 0 0 1 4-4zm3 6v6h6v-6zm10 0v6h6v-6zm10 0v6h6v-6zm10 0v6h6v-6zm10 0v6h5v-6zM10 31v5h6v-5zm10 0v5h6v-5zm10 0v5h6v-5zm10 0v5h6v-5zm10 0v5h5v-5zM17 39.500V44h30v-4.500z'/>"},
     /* ---- content ---- */
     {"folder", "<path d='M8 11h17l6 7h25a4 4 0 0 1 4 4v3H4V15a4 4 0 0 1 4-4z'/><path d='M4 28h56v21a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z'/>"},
+    {"game-file", PAGE "<path d='M17 30h30v16H17z'/>"},
+    {"usb", "<path fill-rule='evenodd' d='M6 20h37v24H6a3 3 0 0 1-3-3V23a3 3 0 0 1 3-3zm41 4h11a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H47z'/>"},
     {"file", PAGE},
     {"file-photo", PAGE "<path d='M18 48l8-13 6 8 4-5 8 10z'/><circle cx='24' cy='29' r='3.500'/>"},
     {"file-music", "<path fill-rule='evenodd' d='M32 3a29 29 0 1 1 0 58 29 29 0 0 1 0-58zm0 20a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'/><circle cx='32' cy='32' r='3.500'/>"},
@@ -66,6 +68,8 @@ static const struct { const char *name, *svg; } icons[] = {
     {"btn-cross", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><path d='M21 21l22 22M43 21L21 43' stroke-width='5'/></g>"},
     {"btn-circle", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><circle cx='32' cy='32' r='13' stroke-width='5'/></g>"},
     {"btn-triangle", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><path d='M32 17l14 24H18z' stroke-width='5'/></g>"},
+    {"btn-square", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><path d='M21 21h22v22H21z' stroke-width='5'/></g>"},
+    {"btn-x", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><path d='M23 19l18 26M41 19L23 45' stroke-width='5'/></g>"},
     {"btn-a", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><path d='M21 45l11-27 11 27M25 37h14' stroke-width='5'/></g>"},
     {"btn-b", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><path d='M24 19v26h10a7 7 0 0 0 0-14h-10h8a6 6 0 0 0 0-12z' stroke-width='5'/></g>"},
     {"btn-y", "<g fill='none' stroke='#fff' stroke-width='4'><circle cx='32' cy='32' r='28'/><path d='M21 18l11 14 11-14M32 32v14' stroke-width='5'/></g>"},
@@ -76,7 +80,7 @@ static const struct { const char *name, *svg; } icons[] = {
 static const char *const alias[][2] = {
     {"power-save", "power"}, {"set-network", "network"}, {"set-game", "game"}, {"set-system", "info"},
     {"folder-photo", "folder"}, {"folder-music", "folder"}, {"folder-video", "folder"},
-    {"game-folder", "folder"},
+    {"game-folder", "folder"}, {"file-manager", "folder"},
 };
 
 bool icon_is_mark(const char *name)
@@ -120,6 +124,7 @@ static const char *const roles[][2] = {
     {"folder-music", "item.album"},
     {"folder-video", "item.video_album"},
     {"game-folder", "item.game_folder"},
+    {"file-manager", "item.folder"},
     {"file-photo", "item.photo"},
     {"file-music", "item.music"},
     {"file-video", "item.video"},
@@ -133,6 +138,8 @@ static const char *const roles[][2] = {
     {"btn-cross", "button.cross"},
     {"btn-circle", "button.circle"},
     {"btn-triangle", "button.triangle"},
+    {"btn-square", "button.square"},
+    {"usb", "item.usb"},
     {"arrow-left", "arrow.left"},
     {"arrow-right", "arrow.right"},
 };

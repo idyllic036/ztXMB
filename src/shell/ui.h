@@ -38,6 +38,13 @@ void item_icon(Item *it, ImgKind kind, const char *name, const char *fallback);
 void ui_note(Level *l, const char *text);
 void ui_push(const char *key, const char *title, Populate p, const char *arg);
 void ui_pop(void);
+void ui_pop_to(int depth);
+/* Leaves the lowest open column for which gone() is true and all above it. */
+bool ui_leave(bool (*gone)(const Level *l, const char *arg), const char *arg);
+/* Puts the cursor of that open column on an item, if it is there. */
+void ui_select_item(const char *level_key, const char *item_key);
+/* The menu itself is in front: no program, dialog, panel, page or sub-screen. */
+bool ui_idle(void);
 /* Rebuilds every open column whose key starts with prefix, keeping the
  * selection on the same item. Call it when the data behind it changed. */
 void ui_rebuild(const char *prefix);
@@ -61,6 +68,7 @@ void dialog_line(const char *key, const char *value);
 void dialog_busy(const char *body);   /* spinner until dialog_close() */
 void dialog_close(void);
 bool dialog_is_busy(void);
+bool ui_dialog_open(void);
 void dialog_capture(const char *body);  /* all input is swallowed ... */
 void dialog_capture_done(void);         /* ... until this */
 bool ui_level_open(const char *prefix); /* such a column has the focus */
@@ -70,6 +78,7 @@ void ui_launch_done(void);
 
 /* ---- platform side ---- */
 void ui_button(Button b, bool repeat);
+bool ui_typing(void);        /* the keyboard is for a text, not for the menu */
 unsigned ui_repeat_ms(void); /* time to the next repeat of a held direction */
 void ui_click(float x, float y, int button);  /* 0 left, 1 right, 2 back */
 void ui_wheel(int steps);

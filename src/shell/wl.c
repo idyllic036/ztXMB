@@ -276,6 +276,8 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *l, uint32_
     if (o->frame)
         wl_callback_destroy(o->frame);
     o->frame = NULL;
+    if (menu_out(o)) /* it is new, or has another mode */
+        boot_display(o->name);
     draw(o);
 }
 
@@ -329,8 +331,10 @@ static void order_outputs(void)
             g_ptr_array_insert(C.outs, 0, o);
         }
     }
-    if (C.outs->len && C.outs->pdata[0] != old)
+    if (C.outs->len && C.outs->pdata[0] != old) {
+        boot_display(((Out *)C.outs->pdata[0])->name);
         wake_soon();
+    }
 }
 
 static void output_geometry(void *d, struct wl_output *o, int32_t x, int32_t y, int32_t pw, int32_t ph,
@@ -400,6 +404,32 @@ static Button button_of(xkb_keysym_t k)
     }
 }
 
+/* A key goes to the text entry or, as a button, to the menu. False: no use. */
+static bool key_send(uint32_t key, bool repeat)
+{
+    xkb_keysym_t k = xkb_state_key_get_one_sym(C.state, key + 8);
+    Button b = button_of(k);
+    if (!scene_typing()) {
+        if (b != B_NONE)
+            scene_button(b, repeat);
+        return b != B_NONE;
+    }
+    static const struct { xkb_keysym_t sym; EditKey edit; } edits[] = {
+        {XKB_KEY_Return, EDIT_OK}, {XKB_KEY_KP_Enter, EDIT_OK}, {XKB_KEY_Escape, EDIT_CANCEL},
+        {XKB_KEY_BackSpace, EDIT_BACKSPACE}, {XKB_KEY_Delete, EDIT_DELETE}, {XKB_KEY_Left, EDIT_LEFT},
+        {XKB_KEY_Right, EDIT_RIGHT}, {XKB_KEY_Home, EDIT_HOME}, {XKB_KEY_End, EDIT_END}};
+    for (unsigned i = 0; i < G_N_ELEMENTS(edits); i++)
+        if (edits[i].sym == k) {
+            scene_type(edits[i].edit, NULL, repeat);
+            return true;
+        }
+    char text[32];
+    if (xkb_state_key_get_utf8(C.state, key + 8, text, sizeof text) <= 0)
+        return false;
+    scene_type(EDIT_TEXT, text, repeat);
+    return true;
+}
+
 static void repeat_stop(void)
 {
     if (C.repeat)
@@ -415,7 +445,7 @@ static gboolean repeat_fire(void *unused)
     if (!C.state)
         return G_SOURCE_REMOVE;
     C.repeat = g_timeout_add(ui_repeat_ms(), repeat_fire, NULL);
-    scene_button(button_of(xkb_state_key_get_one_sym(C.state, C.repeat_key + 8)), true);
+    key_send(C.repeat_key, true);
     return G_SOURCE_REMOVE;
 }
 
@@ -474,14 +504,12 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
         return;
     repeat_stop();
     app.hints = HINT_KEYS;
-    Button b = button_of(xkb_state_key_get_one_sym(C.state, key + 8));
-    if (b == B_NONE)
+    if (!key_send(key, false))
         return;
     if (C.rate > 0 && xkb_keymap_key_repeats(C.keymap, key + 8)) {
         C.repeat_key = key;
         C.repeat = g_timeout_add((unsigned)M.KEY_DELAY_MS, repeat_fire, NULL);
     }
-    scene_button(b, false);
 }
 
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t dep, uint32_t lat, uint32_t lock,
@@ -736,7 +764,9 @@ static void reg_remove(void *d, struct wl_registry *r, uint32_t name)
             continue;
         g_ptr_array_remove_index(C.outs, i);
         out_free(o);
-        if (i == 0 && C.outs->len) /* the menu moves to another output */
+        if (i == 0) /* the menu moves to another output, if there is one */
+            boot_display(C.outs->len ? ((Out *)C.outs->pdata[0])->name : NULL);
+        if (i == 0 && C.outs->len)
             wake_soon();
         return;
     }

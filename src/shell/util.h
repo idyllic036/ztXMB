@@ -32,6 +32,7 @@ Json *json_load(const char *path);
 Json *json_records(const char *text);
 bool json_true(const Json *obj, const char *key);
 void json_free(Json *j);
+void json_quote(GString *out, const char *s);   /* appends s as a JSON string */
 const Json *json_get(const Json *obj, const char *key);
 const char *json_str(const Json *obj, const char *key, const char *def);
 double json_num(const Json *obj, const char *key, double def);
@@ -55,10 +56,14 @@ void proc_run(const char *const *argv, int timeout_ms, ProcDone done, void *user
 /* The same for commands that change something: skipped with --dry-run. */
 void proc_change(const char *const *argv, int timeout_ms, ProcDone done, void *user);
 int procs_pending(void);
+/* True if this command must not run because of --dry-run; it is printed then. */
+bool proc_pretend(const char *const *argv);
 bool have_program(const char *name);        /* cached PATH lookup */
 #define ARGV(...) ((const char *const[]){__VA_ARGS__, NULL})
 
 char *read_file_line(const char *path);     /* trimmed first line or NULL */
+/* ok of the exit code, and no {"ok": false} in the last line. */
+bool proc_said_ok(bool ok, const char *out);
 /* What a failed tool said: its "error" field or its plain text. */
 const char *proc_error(const char *out, const char *fallback);
 

@@ -1,0 +1,53 @@
+/* Full-screen pages between the two lines of a dialog: the list with check
+ * marks ("Copy Multiple"), the progress of long work, and text entry. There is
+ * one at a time; a dialog may stand in front of it. */
+#ifndef ZRN_XMB_PAGES_H
+#define ZRN_XMB_PAGES_H
+#include "app.h"
+
+bool page_open(void);
+void page_close(void);          /* without calling anything */
+
+/* ---- list with check marks ---- */
+typedef struct {
+    char *name, *info, *note;   /* title, second column, remark; the last two may be NULL */
+    char *arg;                  /* for the caller */
+    bool on;
+    double changed;             /* when the mark was set or cleared */
+} SelectRow;
+/* Called for OK only, after the page has been closed. rows: SelectRow* */
+typedef void (*SelectDone)(const GPtrArray *rows, const char *arg);
+/* need_one: OK does nothing while no row is marked. */
+void select_begin(const char *title, bool need_one, SelectDone done, const char *arg);
+void select_add(const char *name, const char *info, const char *note, const char *arg, bool on);
+/* cursor: arg of the row to begin with, or NULL. unasked: it opens by itself;
+ * keys pressed at that moment are not meant for it. */
+void select_show(const char *cursor, bool unasked);
+
+/* That list is open, begun with these two. */
+bool select_is(SelectDone done, const char *arg);
+
+/* ---- progress ---- */
+/* cancel is called for circle; NULL: it cannot be cancelled (any more). */
+void progress_show(const char *text, void (*cancel)(void));
+/* part 0..1, or less than 0 when the end is not known. */
+void progress_update(float part, const char *status);
+
+/* ---- text entry ---- */
+typedef void (*TextDone)(const char *text, const char *arg);
+void text_show(const char *title, const char *initial, TextDone done, const char *arg);
+typedef enum {
+    EDIT_TEXT, EDIT_OK, EDIT_CANCEL, EDIT_BACKSPACE, EDIT_DELETE, EDIT_LEFT, EDIT_RIGHT, EDIT_HOME, EDIT_END
+} EditKey;
+bool page_wants_text(void);     /* a keyboard types into it */
+void page_type(EditKey k, const char *text);
+
+/* ---- for ui.c ---- */
+void page_button(Button b, bool repeat);
+void page_click(int kind, int index);
+void page_step(float dt);
+void page_hidden(void);         /* a program is in front now */
+/* How far the page hides the menu, 0..1. */
+float page_covers(void);
+void page_draw(float alpha);
+#endif

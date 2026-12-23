@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -I
+# Test stand-in for zrn-drives. $ZRN_STUB/drives.json: the list of drives as the
+# contract has it; "watch" follows the file. Calls are written to $ZRN_STUB/calls.
+import json, os, select, sys, time
+stub = os.environ["ZRN_STUB"]
+with open(stub + "/calls", "a") as f:
+    f.write("zrn-drives " + " ".join(sys.argv[1:]) + "\n")
+
+
+def drives():
+    try:
+        return json.load(open(stub + "/drives.json"))
+    except (OSError, ValueError):
+        return []
+
+
+def say(d):
+    print(json.dumps({"event": "drives", "drives": d}), flush=True)
+
+
+cmd = sys.argv[1]
+if cmd == "list":
+    say(drives())
+elif cmd == "watch":
+    last = None
+    while True:
+        if os.path.exists(stub + "/die"):
+            os.unlink(stub + "/die")
+            sys.exit(3)
+        now = drives()
+        if now != last:
+            last = now
+            say(now)
+        if select.select([0], [], [], 0.05)[0] and not os.read(0, 4096):
+            with open(stub + "/calls", "a") as f:
+                f.write("watch ends with its stdin\n")
+            break
+elif cmd == "eject":
+    if os.path.exists(stub + "/busy"):
+        print(json.dumps({"ok": False, "why": "The drive is in use. Close the programs that use it."}))
+        sys.exit(1)
+    left = [d for d in drives() if d["id"] != sys.argv[2]]
+    with open(stub + "/new", "w") as f:
+        json.dump(left, f)
+    os.rename(stub + "/new", stub + "/drives.json")
+    print(json.dumps({"ok": True}))
+else:
+    print(json.dumps({"ok": False, "why": "The drive cannot be read. Check it on another computer."}))
+    sys.exit(1)

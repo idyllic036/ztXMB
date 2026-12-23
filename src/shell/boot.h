@@ -6,6 +6,10 @@ void boot_init(bool play);     /* false: straight to a short fade-in */
 /* The background can be drawn. Until then all stays black and no time passes. */
 void boot_ready(void);
 void boot_drawn(void);         /* it was, once: the first time takes longer */
+/* The menu is on this display from now on: its connector, or NULL. Before the
+ * sequence has begun, the wait for the display starts again. */
+void boot_display(const char *name);
+int boot_delay(void);          /* seconds of black before the sequence */
 void boot_step(void);
 bool boot_locked(void);        /* the menu is not shown yet: no input */
 void boot_skip(void);

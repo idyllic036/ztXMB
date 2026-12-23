@@ -19,7 +19,7 @@ typedef struct {
     char *path;
     int fd;
     unsigned source;
-    unsigned short cross, circle, triangle;  /* button codes */
+    unsigned short cross, circle, triangle, square;  /* button codes */
     HintStyle hints;
     struct { int mid, half; } axis[2];       /* left stick */
     int stick[2], hat[2];                    /* -1, 0, 1 */
@@ -124,6 +124,10 @@ static void pad_event(Pad *p, const struct input_event *e)
         scene_button(B_CIRCLE, false);
     else if (e->code == p->triangle)
         scene_button(B_TRIANGLE, false);
+    else if (e->code == p->square)
+        scene_button(B_SQUARE, false);
+    else if (e->code == BTN_START)
+        scene_button(B_START, false);
     else if (e->code == BTN_TL)
         scene_button(B_PAGE_UP, false);
     else if (e->code == BTN_TR)
@@ -183,14 +187,14 @@ static void pad_open(const char *name)
     p->fd = fd;
     p->hints = HINT_LETTERS;
     if (!pad) {               /* old DirectInput numbering */
-        p->cross = BTN_THUMB, p->circle = BTN_THUMB2, p->triangle = BTN_TOP;
+        p->cross = BTN_THUMB, p->circle = BTN_THUMB2, p->triangle = BTN_TOP, p->square = BTN_TRIGGER;
     } else if (id.vendor == 0x054c) {  /* Sony: named by position */
-        p->cross = BTN_SOUTH, p->circle = BTN_EAST, p->triangle = BTN_NORTH;
+        p->cross = BTN_SOUTH, p->circle = BTN_EAST, p->triangle = BTN_NORTH, p->square = BTN_WEST;
         p->hints = HINT_SONY;
     } else if (id.vendor == 0x057e) {  /* Nintendo: A is the right button */
-        p->cross = BTN_EAST, p->circle = BTN_SOUTH, p->triangle = BTN_NORTH;
+        p->cross = BTN_EAST, p->circle = BTN_SOUTH, p->triangle = BTN_NORTH, p->square = BTN_WEST;
     } else {                  /* Xbox drivers report the letters */
-        p->cross = BTN_A, p->circle = BTN_B, p->triangle = BTN_Y;
+        p->cross = BTN_A, p->circle = BTN_B, p->triangle = BTN_Y, p->square = BTN_X;
     }
     for (int a = 0; a < 2; a++) {
         struct input_absinfo ai;

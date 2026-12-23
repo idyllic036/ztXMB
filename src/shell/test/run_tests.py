@@ -10,7 +10,7 @@ import os, signal, shutil, subprocess, sys, threading, time
 
 build, shell, assets, work = (os.path.abspath(a) for a in sys.argv[1:5])
 shutil.rmtree(work, ignore_errors=True)
-for d in ("run", "bin", "config/zrn-xmb"):
+for d in ("run", "bin", "home", "config/zrn-xmb"):
     os.makedirs(f"{work}/{d}", mode=0o700)
 fails = 0
 
@@ -32,7 +32,8 @@ env = {k: v for k, v in os.environ.items() if k not in
        ("WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "WAYLAND_SOCKET")}
 env.update(XDG_RUNTIME_DIR=work + "/run", WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1",
            WLR_HEADLESS_OUTPUTS="0", XDG_CONFIG_HOME=work + "/config", ZRN_XMB_COMP_TEST=fifo,
-           PATH=f"{work}/bin:" + env["PATH"], ASAN_OPTIONS="detect_leaks=0")
+           HOME=work + "/home", ZRN_STUB=work, XDG_CACHE_HOME=work + "/cache",
+           PATH=f"{work}/bin:{os.path.dirname(os.path.abspath(__file__))}/stub:" + env["PATH"], ASAN_OPTIONS="detect_leaks=0")
 env.setdefault("WLR_RENDERER", "gles2")
 sound = None
 if shutil.which("pipewire"):      # private, without devices: nothing can be heard
@@ -123,7 +124,7 @@ def cpu(pid):
     return int(f[11]) + int(f[12])
 
 
-SUPER, ENTER, ESC, RIGHT, DOWN = 125, 28, 1, 106, 108
+SUPER, ENTER, ESC, RIGHT, UP, DOWN = 125, 28, 1, 106, 103, 108
 APP = (0x20, 0xC0, 0x40)
 try:
     until(lambda: "running on" in text(), 20)
@@ -214,6 +215,22 @@ try:
     after = parent("folder-over")
     same = len(before & after) / max(1, len(before | after))
     check(len(before) > 50 and same > 0.7, f"the open folder stays the parent over an app ({same:.2f} the same)")
+
+    c.do("destroy app", settle=1.5)
+    c.tap(ESC, settle=0.6)
+    c.tap(*[UP] * 10, DOWN, settle=0.8)
+    c.tap(ENTER, settle=0.8)                 # File Manager
+    c.tap(ENTER, settle=1.0)                 # the home folder, which is empty
+    c.tap(127, settle=0.6)                   # Menu: only Create New Folder
+    c.tap(ENTER, settle=0.8)
+    c.shot("typing", "TV-3")
+    c.tap(*[14] * 14, settle=0.3)            # Backspace
+    c.do("key 42 1", "key 30 1", "key 30 0", "key 42 0")
+    c.tap(48, 57, 12, 2, settle=0.5)         # b, space, -, 1
+    c.shot("typed", "TV-3")
+    c.tap(ENTER, settle=0.8)
+    said = [l for l in text().splitlines() if "dry-run: zrn-files" in l]
+    check(said == [f"dry-run: zrn-files mkdir {work}/home Ab -1"], f"a name typed on the keyboard {said}")
 finally:
     comp.send_signal(signal.SIGTERM)
     if sound:

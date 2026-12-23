@@ -1,6 +1,8 @@
 #include "games.h"
 #include "gameboot.h"
 #include "apps.h"
+#include "drives.h"
+#include "files.h"
 #include "media.h"
 #include "padmap.h"
 #include "running.h"
@@ -12,7 +14,7 @@
 #define TITLES "explore_plugin_full/msg_error_no_title"
 
 static Json *games, *systems, *bios; /* last good answers */
-static bool busy;
+static bool busy, again;
 
 static const char *S(const Json *j, const char *k) { return json_str(j, k, ""); }
 
@@ -69,6 +71,8 @@ static void got_games(bool ok, const char *out, void *u)
         games = json_records(out);
         changed();
     }
+    if (again)
+        games_refresh();
 }
 
 static void got_bios(bool ok, const char *out, void *u)
@@ -83,9 +87,12 @@ static void got_bios(bool ok, const char *out, void *u)
 
 void games_refresh(void)
 {
+    if (busy) /* what it finds may be old already */
+        again = true;
     if (!have_program(TOOL) || busy)
         return;
     busy = true;
+    again = false;
     proc_run(ARGV(TOOL, "list"), 20000, got_games, NULL);
     proc_run(ARGV(TOOL, "systems"), 20000, got_systems, NULL);
     proc_run(ARGV(TOOL, "bios"), 20000, got_bios, NULL);
@@ -98,11 +105,7 @@ bool games_have_systems(void) { return systems && systems->kids->len; }
 static void after_change(bool ok, const char *out, void *u)
 {
     (void)u;
-    Json *j = ok ? json_parse(out) : NULL; /* {"ok": false, "why": ..} is a "no" too */
-    if (j && j->type == J_OBJ && json_get(j, "ok") && !json_true(j, "ok"))
-        ok = false;
-    json_free(j);
-    if (!ok)
+    if (!proc_said_ok(ok, out))
         dialog_message(NULL, proc_error(out, "The operation could not be performed."));
     else if (dialog_is_busy())
         dialog_close();
@@ -182,7 +185,7 @@ static void ask_remove(const char *id, int n)
                    "Are you sure you want to continue?", NULL, do_remove, id, 0);
 }
 
-static const char *system_name(const char *id)
+const char *games_system_name(const char *id)
 {
     const Json *s = find(systems, "system", id);
     return s ? S(s, "name") : id;
@@ -195,9 +198,10 @@ static void info(const char *id, int n)
     if (!g)
         return;
     dialog_info(S(g, "name"), NULL);
-    dialog_line("Format", system_name(S(g, "system")));
+    dialog_line("Format", games_system_name(S(g, "system")));
     dialog_line("Keyboard Profile", S(g, "profile"));
     dialog_line("Status", json_true(g, "ready") ? "Ready" : S(g, "why"));
+    dialog_line("USB Device", S(g, "drive"));
     dialog_line("Location", S(g, "path"));
 }
 
@@ -224,7 +228,7 @@ static void game_options(Item *it)
 static void open_system(const char *sys, int n)
 {
     (void)n;
-    launch_argv(ARGV(TOOL, "open", sys), NULL, system_name(sys));
+    launch_argv(ARGV(TOOL, "open", sys), NULL, games_system_name(sys));
 }
 
 static char *setup_system;
@@ -258,11 +262,27 @@ static void setup(const char *sys, int with_file)
     proc_change(ARGV(TOOL, "setup", sys), 30 * 60000, after_change, NULL);
 }
 
-static void add_file(const char *path, int n)
+static void do_add(const char *path, int n)
 {
     (void)n;
-    ui_pop();
     proc_change(ARGV(TOOL, "add", path), 15000, after_change, NULL);
+}
+
+static void add_file(const char *path, int n)
+{
+    ui_pop();
+    do_add(path, n);
+}
+
+void games_ask_add(const char *path, int unused)
+{
+    (void)unused;
+    char *name = media_name(path);
+    if (have_program(TOOL))
+        dialog_confirm(name, "Do you want to add this title to the list of games?", NULL, do_add, path, 0);
+    else
+        media_info(path, 0);
+    g_free(name);
 }
 
 static void act_add(Item *it)
@@ -355,7 +375,7 @@ static void populate_system(Level *l)
         if (strcmp(S(g, "system"), l->arg))
             continue;
         bool ready = json_true(g, "ready");
-        Item *it = ui_item(l, S(g, "id"), S(g, "name"), ready ? system_name(l->arg) : S(g, "why"));
+        Item *it = ui_item(l, S(g, "id"), S(g, "name"), ready ? games_system_name(l->arg) : S(g, "why"));
         it->arg = g_strdup(S(g, "id"));
         it->activate = act_start;
         it->options = game_options;
@@ -397,6 +417,8 @@ void games_populate(Level *l)
         it->activate = act_add;
         item_icon(it, IMG_BUILTIN, "add", NULL);
     }
+    files_add_entry(l);
+    drives_add_items(l, MEDIA_GAME);
     for (unsigned i = 0; systems && i < systems->kids->len; i++) {
         const Json *s = systems->kids->pdata[i];
         if (json_true(s, "installed") || count(S(s, "system")))

@@ -6,9 +6,10 @@ where that is missing (`ZRN_XMB_GLES=1` forces it). `ZRN_XMB_WAVE=original` or
 `simple` forces one of the two backgrounds. There is no UI toolkit; GLib is the main loop, Pango/cairo lay out text (on FreeType and
 HarfBuzz), librsvg and libjpeg read pictures, PipeWire plays sound.
 
-    zrn-xmb-shell [--assets DIR|none] [--boot|--no-boot] [--dry-run] [--time "YYYY-MM-DD HH:MM"]
+    zrn-xmb-shell [--assets DIR|none] [--boot|--no-boot] [--dry-run] [--time "YYYY-MM-DD HH:MM"] [--run-tools]
 
-`--dry-run` prints commands that would change something instead of running them.
+`--dry-run` prints commands that would change something instead of running them;
+with `--run-tools` zrn-drives, zrn-games and zrn-files run all the same (for tests).
 The start-up sequence plays once per login (`$XDG_RUNTIME_DIR/zrn-xmb-booted`);
 input is ignored until the menu appears, as on the PS3. On other layer-shell compositors the menu works too, without
 menu-over-app and "Quit Game".
@@ -22,6 +23,19 @@ menu-over-app and "Quit Game".
 | options | Menu, Tab | Y / triangle | right click |
 | menu over an app | Super (compositor) | Guide | |
 
+In the text entry a keyboard types; on a gamepad square deletes, triangle is a
+space, L1/R1 move the cursor and Start is OK. In a list with check marks right
+goes to OK, left back to the rows.
+
+## Drives, games on them, files
+`drives.c` keeps `zrn-drives watch` running and starts it again after 1 to 60 s.
+`gamescan.c` searches a new drive in the background; what it found is told, and the
+list opened, only after the start-up sequence. Ticked at first: games already added,
+and sure ones never offered before; a sure one that was declined is not ticked again.
+`files.c` is the file manager. Deleting always asks. On a read-only drive only Copy,
+Copy Multiple, Sort By and Information are offered. Hidden files are left out, and a
+folder shows at most 5000 entries.
+
 ## Settings file
 `~/.config/zrn-xmb/shell.conf`, group `[shell]`. The menu writes the first block.
 
@@ -32,6 +46,7 @@ menu-over-app and "Quit Game".
 | `boot_sound` | start-up and game start: 1 standard, 2 the first system's chime, 0 off |
 | `date_format`, `clock_24h` | set in Date and Time Settings |
 | `overscan` | percent of margin on each side, 0 to 5 in the menu |
+| `boot_delay` | seconds of black before the start-up sequence, 0 to 10; without it 3 on HDMI, DP, DVI and VGA, 0 on a laptop's panel |
 | `output` | connector for the menu, e.g. `HDMI-A-1`; others show the background |
 | `font`, `icon_theme`, `terminal` | override what is found |
 | `photo_command`, `music_command`, `video_command` | default imv (else mpv), mpv, mpv |
@@ -57,7 +72,9 @@ the logs of games itself.
 | gfx.c, text.c, images.c, icons.c, icontheme.c | drawing, own fallback icons, themes |
 | apps.c, media.c, games.c, running.c, users.c, status.c | contents of the columns |
 | settings.c, set_*.c, padmap.c | Settings |
-| audio.c, gamepad.c, util.c | sound, evdev, processes, JSON, config, assets |
+| drives.c, gamescan.c, files.c | drives; search for games; file manager |
+| pages.c, pages_draw.c | list with check marks, progress, text entry |
+| audio.c, gamepad.c, util.c, stream.c | sound, evdev, processes, JSON, config, assets |
 
 `layout/shell-metrics.json` in the asset directory may override any name from
 `metrics.h`. Every external command runs asynchronously with a time limit.
@@ -67,10 +84,14 @@ the logs of games itself.
         --time "2026-12-23 20:00" --script "wait1500,left,enter,wait800,shot:name"
     python3 src/shell/test/measure.py SHELL ASSETS WORK
     python3 src/shell/test/run_tests.py COMP_BUILD SHELL ASSETS WORK
+    python3 src/shell/test/test_delay.py COMP_BUILD SHELL ASSETS WORK
+    python3 src/shell/test/test_files.py SHELL ASSETS WORK [PART...]
 
 The first implies `--dry-run`; script words are listed in `offscreen.c`.
 `run_tests.py` runs the shell inside zrn-xmb-comp (headless).
-`src/shell/test/stub` has stand-ins for zrn-games and zrn-power.
+`src/shell/test/stub` has stand-ins for zrn-games, zrn-power, zrn-drives and zrn-files.
+On a machine with two graphics cards set `WLR_RENDER_DRM_DEVICE` to the one that
+works headless (there the Intel one, renderD128).
 
 ## Background
 The original's own programs, through the port
@@ -240,6 +261,9 @@ ribbon and the dither are in step.
 - Game start: the menu fades in the measured 240 ms but does not move towards
   the viewer. The original shows the same logo only for PS3 games.
 - Background in an own colour: the PS3 offers only the twelve months.
+- Check mark list, progress and text entry: columns, the remark line, the text entry's
+  key layout and its side column are our own arrangement of the firmware's parts.
+  "Start-Up Delay" and "File Manager" do not exist on the PS3.
 - Not from the PS3: icons without an extracted counterpart are our own.
 
 ## Licence

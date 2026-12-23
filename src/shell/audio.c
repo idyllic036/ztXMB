@@ -20,6 +20,7 @@ static struct {
     int requests;
     int boot_stop_ms;                     /* atomic: > 0 fade the chime out */
     int streaming;                        /* atomic */
+    int hold;                             /* atomic: no sleep */
     /* Only touched by the PipeWire thread. */
     struct { int sound, at; } voice[VOICES];
     float boot_gain, boot_step;
@@ -229,7 +230,7 @@ static void on_process(void *unused)
     pw_stream_queue_buffer(A.stream, b);
     /* After two silent seconds let the sound card sleep. */
     A.quiet = any ? 0 : A.quiet + n;
-    if (A.quiet > 2 * RATE)
+    if (A.quiet > 2 * RATE && !g_atomic_int_get(&A.hold))
         pw_stream_set_active(A.stream, false);
 }
 
@@ -317,6 +318,8 @@ void audio_play(Sound s)
     g_atomic_int_or((guint *)&A.requests, 1u << s);
     pw_loop_invoke(pw_thread_loop_get_loop(A.loop), wake, 0, NULL, 0, false, NULL);
 }
+
+void audio_hold(bool on) { g_atomic_int_set(&A.hold, on); }
 
 void audio_boot_stop(float fade_s)
 {

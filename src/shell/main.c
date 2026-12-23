@@ -20,6 +20,7 @@ static void usage(void)
          "  --time \"YYYY-MM-DD HH:MM\"  pretend the clock says this\n"
          "tests, without a compositor (implies --dry-run):\n"
          "  --render-frames N --out DIR [--size WxH] [--script \"right,down,wait500,enter\"]\n"
+         "  --run-tools          run zrn-drives, zrn-games and zrn-files all the same: put stand-ins in PATH\n"
          "  --version");
 }
 
@@ -48,6 +49,8 @@ int main(int argc, char **argv)
             boot = 1;
         } else if (!strcmp(a, "--dry-run")) {
             app.dry_run = true;
+        } else if (!strcmp(a, "--run-tools")) {
+            app.run_tools = true;
         } else if (!strcmp(a, "--version")) {
             puts("zrn-xmb-shell " XMB_VERSION);
             return 0;

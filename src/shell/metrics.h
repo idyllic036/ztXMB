@@ -159,6 +159,42 @@
     X(NOTE_ICON,          80.0f) \
     X(NOTE_TEXT_W,       410.0f) \
     X(NOTE_S,             5.0f) /* seconds on the screen */ \
+    /* ---- list with check marks: "Copy Multiple" ---- \
+     * [measured: expage_fcopy_dialog, grid 452, 454]; the columns are ours */ \
+    X(SELECT_X,          200.0f) /* centre of the check marks */ \
+    X(SELECT_Y,          262.0f) /* centre of the first row */ \
+    X(SELECT_ROW,         43.0f) /* [measured] */ \
+    X(SELECT_ROWS,        13.0f) /* at once */ \
+    X(SELECT_NAME_X,     240.0f) \
+    X(SELECT_INFO_X,     690.0f) \
+    X(SELECT_INFO_ALONE, 1130.0f) /* when there are no remarks */ \
+    X(SELECT_NOTE_X,     850.0f) /* 480 wide: about 55 characters; all of it is below the list */ \
+    X(SELECT_END,       1370.0f) \
+    X(SELECT_NOTE_Y,     842.0f) /* the whole remark of the row with the cursor */ \
+    X(SELECT_BUTTON_X,  1500.0f) /* [measured: 1460, for shorter rows] */ \
+    X(SELECT_BUTTON_Y,   690.0f) \
+    X(SELECT_BUTTON_ROW,  50.0f) \
+    X(CHECK_W,            44.0f) /* [measured: picture] */ \
+    X(CHECK_H,            36.0f) \
+    X(CHECK_S,            0.20f) \
+    /* ---- progress [measured: spec 7.4] ---- */ \
+    X(BAR_W,             800.0f) \
+    X(BAR_H,              20.0f) \
+    X(BAR_GAP,            60.0f) /* text to the bar */ \
+    X(BAR_LABEL_GAP,      15.0f) \
+    X(PX_BAR_LABEL,       21.0f) \
+    /* ---- text entry [measured: osk_plugin, grid 2952-2990 and the pictures] ---- */ \
+    X(OSK_W,             948.0f) \
+    X(OSK_TOP,           284.0f) /* 512 high, in the middle */ \
+    X(OSK_HEAD_H,         46.0f) \
+    X(OSK_INPUT_H,        59.0f) \
+    X(OSK_KEYS_H,        340.0f) \
+    X(OSK_SPACE_H,        42.0f) \
+    X(OSK_FOOT_H,         24.0f) \
+    X(OSK_LEFT,           10.0f) \
+    X(OSK_RIGHT,          20.0f) \
+    X(OSK_SIDE_W,        200.0f) /* the column of keys */ \
+    X(OSK_VEIL,           0.70f) \
     /* ---- motion: durations for ease_rate() ---- */ \
     X(MS_CATEGORY,       200.0f) /* [measured] */ \
     X(MS_ITEM,           200.0f) /* [measured] */ \

@@ -10,7 +10,8 @@
 
 typedef enum {
     B_NONE, B_UP, B_DOWN, B_LEFT, B_RIGHT,
-    B_CROSS, B_CIRCLE, B_TRIANGLE, B_PAGE_UP, B_PAGE_DOWN
+    B_CROSS, B_CIRCLE, B_TRIANGLE, B_PAGE_UP, B_PAGE_DOWN,
+    B_SQUARE, B_START  /* text entry only */
 } Button;
 
 typedef enum {
@@ -25,6 +26,7 @@ typedef struct {
     double now;          /* seconds, monotonic; virtual when offscreen */
     bool offscreen;
     bool dry_run;        /* never run a command that changes anything */
+    bool run_tools;      /* ... but zrn-drives, zrn-games and zrn-files do run: tests with stand-ins */
     int64_t time_offset; /* --time: seconds added to the wall clock */
 
     Mode mode;
