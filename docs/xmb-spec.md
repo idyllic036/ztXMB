@@ -3,7 +3,9 @@
 Source: the user's own system software 4.92. Tags on every value:
 **[measured: file/how]** read from a firmware file or its code,
 **[published: URL]**, **[estimate]** not confirmed.
-All positions are for 1920x1080 unless stated. Section 7
+**[ps3-xmb port]**: read from https://github.com/Steinkoloss/ps3-xmb (commit
+7f9ba1a), checked by its author against RenderDoc captures, not by us.
+All positions are for 1920x1080 unless stated. Section 8
 collects everything the firmware did not settle.
 
 ## 1. Coordinates and layout sets
@@ -196,13 +198,16 @@ How the plain numbers in the file scale for 720 and 480: not confirmed.
   screen: yoake (dawn), day, higure (dusk), night. [measured: lines.qrc]
 - Background: 64x32 gradient per month, one day and one night picture,
   `wave/month_bg_rgb_MM.png` and `wave/month_bg_night_MM.png`, stretched over
-  the screen. [measured: lines.qrc]
+  the screen. [measured: lines.qrc] Details in 5.2.
 - Day/night mix: NIGHT2DAY 0.0-5.16611 h, DAY2NIGHT 18.498-20.3312 h,
   DAYSPREAD 2.68038, NIGHT BLEND 0.499947. [measured: override/day/BACKGROUND.mnu]
   The effective schedule is in the code: key times 0 night, 1 night, 5 dawn,
   7 dawn, 11 day, 13 day, 17 dusk, 19 dusk, 23 night, 24 night (hours); every
-  parameter is blended linearly, t = (h - h0) / (h1 - h0).
-  [measured: custom_render_plugin 0x11600, table 0x9c98c]
+  parameter is blended with weight 3w^2 - 2w^3, w = (h - h0) / (h1 - h0).
+  [measured: custom_render_plugin 0x11600, table 0x9c98c; curve: 0x39d6c selects
+  type 2 of 0x1e8c8] An earlier version said linear; the port was right.
+  Exceptions with linear w: the particle tint table 0x9c934 and the menu colour.
+  [measured: 0xa0390, 0xa03d0]
 
 Centre colours, day / night [measured: centre pixel of the gradients]:
 | Month | Day | Night |
@@ -223,7 +228,8 @@ Centre colours, day / night [measured: centre pixel of the gradients]:
 ### 5.1 Wave algorithm
 All addresses are in custom_render_plugin unless noted. The names in capitals
 are the LINE1 values of the active preset in `wave/params.json`. Everything in
-5.1 is [measured] at the address given, except where marked.
+5.1 is [measured] at the address given, except where marked. The port gives
+module addresses as ours + 0x02000000.
 Cross-check done: a small own simulation of these formulas (not in git) gives
 the known ribbon, crossing the whole width, and stays stable for 5600 steps.
 
@@ -251,14 +257,22 @@ shown position p = lerp(prev, pos, acc)
 noise() is the usual integer hash with a running seed:
 `n=(n<<13)^n; 1-((n*(n*n*15731+789221)+1376312589)&0x7fffffff)/1073741824`
 [0x4ab04]; any uniform -1..1 noise is equivalent.
-Start state: the module holds a ready table (x from 5.9 down to 0). The tool
-does not export it. Start instead with a flat sheet, `pos=((18-i)*LENGTH,
-END_Y/2, END_Z/2)`, vel 0, and run 20000 steps before the first frame. With the
-day values (TIMESTEP 2) such a sheet folds over and leaves the right part of the
-screen empty until step 14800 at the latest; from there to step 24000 the right
-edge stayed beyond the screen. The original table is right from the first step.
-Self-check after the pre-run: the largest clip x/w is above 1; if not, run on.
-[seen in the simulation; the pre-run is an own replacement, not the original]
+Start state: the module holds a ready sheet, position at 0x97c18 and speed at
+0x98d04, 361 x 3 floats each, index = j*19 + i, x from 5.9 down to 0. It is loaded
+when the module starts and again at the start of the boot sequence (6).
+`zrn-xmb-extract` writes it to `wave/start_sheet.json`: "pos", "vel",
+"bend_time". A second table (0x99df0, 0x9aedc) exists; no caller asks for it.
+[measured: 0x4e624, 0x50da8, 0x56fe0, 0x57028]
+With the sheet, `phase` is set to 98.62, so the first step puts it back to 0 and
+starts a change of the bend (step 3): the old bend begins at T = 98.62.
+[measured: 0x4e624, 0x4b6a4, 0x4bed0; that a step runs before the first drawn
+frame, else the old bend starts at T = 986.2, is inferred]
+Without the file: a flat sheet with x along the wave,
+`pos[j*19+i] = ((18-i)*LENGTH, END_Y/2, END_Z/2)` for every row j, vel 0; then
+2500 steps with DAMPING 0.004 and 2500 with the preset's value, before the first
+frame. [estimate: own method, not the original] In a simulation with the day
+values the sheet then reached beyond both screen edges at every check from step
+5000 to 25000. Without the damped part it collapses from about step 500.
 
 **Step 2, thickness.** [0x4f814]
 ```
@@ -285,7 +299,11 @@ p' = (q + B(c)) * FFD_SCALE2
 B is the uniform cubic B-spline over D: cell = floor(c), points cell-1..cell+2
 with the index clamped to the edge. [spline.elf 0x3c68]
 The factors (8,4,4) and matrices are in spline.elf 0x8980, 0x89c0.
-Each new FFD shader fades in over 200 frames with S(t). [0x4a220]
+Change of the bend: whenever phase wraps to 0 (and at the start), the old bend goes
+on running from its old T while the new one starts at T = 0:
+`D = D(T) + S(k)*(D(T_old) - D(T))`, k from 1 to 0 by 0.005 per drawn frame (200
+frames). It mixes the control points D, before the spline. S as in step 2.
+[measured: 0x47af0, 0x4a220, ffd_alpha_blend.fpo]
 
 **Step 4, camera.** [0x29cc8, 0x50cd0, 0x24a68, 0x255a4]
 ```
@@ -305,7 +323,9 @@ Normal n = cross of the two tangents, xyz of clip space, not normalised.
 Vertex: u = i/127, v = j/127,
 alpha = min(1,10(0.5-|0.5-u|)) * min(1,10(0.5-|0.5-v|)). [0x4ec90]
 
-**Step 6, light.** Drawn as triangle strips, blending ONE+ONE. All vectors are
+**Step 6, light.** Drawn as triangle strips, blending ONE+ONE, into a two-channel
+8-bit target, so folds add up per channel [ps3-xmb port; the firmware's encode
+table 0x4b928 fits]. All vectors are
 in clip space (xyz without divide). [lines1.vpo, lines1.fpo, 0x4c94c]
 ```
 P = clip.xyz;  V = P/|P|;  N = n/|n|
@@ -313,14 +333,17 @@ w = MIPMAP_BIAS * |dot(V,n)| / |P|
 s = clamp(frac(u*SPACING)-THINNESS,0,1)/(1-THINNESS)
 value = alpha * ( LUT.r(|dot(V,N)|*w) * FRESNEL*w
                 + LUT.g(|dot(V,N)|*w) * BRIGHTNESS*w * stripe(s, w) )
-L = min( sum of clamp(value,0,1) over all layers, 0.508 )
+low += frac(128 v)/4;  high += floor(128 v)/64           # each clamped to 0..1, 8 bit
+L = low*4/128 + high*64/128                              # v = clamp(value,0,1)
 ```
-There is no gain on L. The value is written through a table as frac(128v)/4 and
-floor(128v)/64 in two 8-bit channels, which the next step adds up to v again;
-the second channel is full at v = 0.5. [measured: 0x4b928, LinesController.fpo]
-LUT = `wave/TGA_freslut1.png` (512 x 1, clamp). [loaded at decompiled source line 49900, FresLUT]
+There is no gain on L. One layer reaches at most 0.508, several at most 0.531
+[derived]. The table has 4096 entries over v = 0..1 and truncates to 8 bits.
+[measured: 0x4b928, LinesController.fpo; table size: ps3-xmb port]
+LUT = `wave/TGA_freslut1.png` (512 x 1). It repeats in u [ps3-xmb port]; we had assumed
+clamping, the firmware side was not checked.
 stripe is a texture with 4 rows, r = row/3, x = 0..1:
-`min(1, pow(1.01-4(x-0.5)^2, 20 r^3) * (0.5 r+0.5))`. [0x4bad0]
+`min(1, pow(1.01-4(x-0.5)^2, 20 r^3) * (0.5 r+0.5))`, 16 texels wide.
+[0x4bad0; the port agrees]
 FALLOFF is not read by the shaders. With THINNESS 1 (all presets) s is 0/0;
 use s = 0, which gives a closed sheet instead of single lines.
 [s = 0: estimate, hardware result not confirmed; the picture fits]
@@ -340,15 +363,26 @@ not to the brightness: the table has 128 entries for c = 16*i/127, so 8*c is the
 position in texels. That the coordinates count texels is [inferred]: with 0..1
 coordinates everything above c = 0.008 would be white. A picture computed this
 way with no tuned factor shows the known blue ribbon.
-Colour1..4 are BACKGROUND "1 RED".."4 BLUE". The month picture is enlarged
-bicubically from 64 x 32 (bg_copy.fpo). uv.y direction (top or bottom = 0) does
-not matter for the home presets, where Colour1 = Colour2.
+Colour1..4 are BACKGROUND "1 RED".."4 BLUE". uv.y = 0 is at the bottom of the
+screen, for the month picture and for the ramp Colour1 -> Colour2; window
+positions also count from the bottom. The ribbon is sampled with an offset of
+(0.25, 0.25) pixel. [ps3-xmb port; the firmware side was not checked]
 A little noise (32 x 32, new each frame, / 8) is added against banding.
-Glare source: g = (out/min(out,1)) * (out - GLARE THRESH) / 8, taken at the
-largest channel. [measured: 0x71794]
-Glare: bright pass with GLARE THRESH, blur, added with GLARE LEVEL.
-[structure measured: GlareSource/ApplyGlare/ToneApplyDisplay.fpo; amounts and
-blur widths not confirmed]
+The result goes to an 8-bit target; month picture: 5.2.
+
+**Step 8, glare.** Values from the HDR block of the preset.
+```
+source: L, G per channel from two 128 x 128 tables; x = c*EXPOSURE
+  G = L/min(L,1) * (L - GLARE THRESH) / 8                # taken at the largest channel
+reduce the picture to 128 x (height/2), then 128 x 64; levels 0..5 = 128x64 .. 4x2
+per level l: Gauss across, then down; sigma = GAUSSIAN RAD R/G/B per channel,
+  radius = floor(3 sigma) - 1 texels of that level, weights sum to 1
+sum of all levels, each * GLARE SUM POW^l / sum(GLARE SUM POW^k) * GLARE LEVEL^2
+added (ONE+ONE) to the 8-bit picture, minus noise; below 0 counts as 0
+```
+[measured: tables 0x71794, size and number of levels 0x25cb4-0x25d20, weights
+0x71260, 0x71384; both sides agree. Reduction, order and clamping: ps3-xmb port]
+Six levels from 128x64 follow from the constants 7 and 6 in the code.
 
 **Home values** (day preset): TIMESTEP 2, LENGTH .306001, TENSION .25,
 DAMPING .0001, PERTURBATION .0998587, END (3,.4,.2), FFD_PARAM_1 -1.33509,
@@ -360,8 +394,65 @@ FRESNEL .638971, BRIGHTNESS .701917, SPACING 407.658, THINNESS 1.
 So T moves 0.12 per second and the travelling sine 0.3 rad per second; a full
 phase cycle is 833 s. [derived]
 
-Particles: values are in `wave/params.json` (PARTICLES*); emission and drawing
-code was not read. [not confirmed]
+### 5.2 Background, month and time
+[measured: 0x52ad8, 0x52a28, 0x10900, 0x52ef0; the port agrees]
+```
+month = (month-1) + (day-1)/days_in_month        # 0..12; 29 February counts as the 28th
+pictures: floor(month) and the next one (December -> January), weight by frac(month)
+d = hour/24
+_DayTime   = ((2d^3-3d^2+d)*DAYSPREAD - 2d^3+3d^2) * 2400
+_NightTime = frac(d + 0.5) * 2400;   _MonthTime = frac(month) * 30
+night->day blend = (s(4,6)*(1 - s(18,20)) - 1) * NIGHT BLEND + 1   # s = smoothstep, hours
+_NightBrightness = NIGHT WHIT BIAS
+target 64 x 32, 16-bit float; enlarged bicubically (bg_copy.fpo)
+```
+4, 6, 18, 20 are the built-in values; the preset replaces them with NIGHT2DAY and
+DAY2NIGHT (see above). Target format: [ps3-xmb port].
+
+`_Alpha` is a cross-fade, not a fade from black. On each change of time, month or
+preset the finished old picture is kept and the new one drawn over it with
+`_Alpha = smoothstep(0, T, elapsed)`. T: 7.5 s at start-up, 1 s for the regular
+time update, 2 s after a change of the layer type, 5 s at the first call after
+the module starts. [measured: 0x52ef0, 0x52784, 0x453ac, 0x10900, 0x11d68, 0x216cc]
+The port shows only the settled state.
+
+### 5.3 Particles
+Overview; every formula is in the port (RopeSolver.cpp, ParticleLoop.inl,
+native/PARTICLES.md). [ps3-xmb port] unless marked. Values: PARTICLES,
+PARTICLES_SPE and PARTICLES_UI in `wave/params.json`.
+- Order of a frame: ribbon, composite, glare, then the particles. They are not
+  part of the glare. Two passes (particles_quads, particles_second), both
+  ONE+ONE, alpha test > 0, no depth test, no culling. The port's author inferred
+  this order from captures; he did not trace it in the code.
+- Pool of 2048. One update per 1/60 s with the fixed step "delta time"; at other
+  frame rates run it once per 1/60 s passed and interpolate the ribbon.
+- Emission, each update: with probability "emit prob", "emit per frame" random
+  points of the ribbon. Also, with chance 0.06 when none is running, a streak: 100
+  to 180 points long, one point further along u every second update. A point is
+  born one update later with the ribbon's speed there; almost still points are
+  skipped.
+- Update: flow field, random and swirl forces, friction, gravity, spin. Death at
+  age 0.99999 or outside (-10,-10,-12)..(10,10,7).
+- Size over age: min(age, 0.02)*50 * (1 - max(age-0.94, 0)*16.6667).
+- Camera as in step 4, but without the ribbon's own rotation and offset.
+- The flow field also reacts to controller input. The shell can leave this out.
+
+### 5.4 Layer colour and factors
+All are tweens from the current value with smoothstep; time 0 = at once.
+[measured: 0x2b9b4, 0x2c1f8, 0x5334c]
+| Function | Effect | When |
+|---|---|---|
+| 0x2b658, 0x4fe2c | colour of particles and ribbon | fade in to (c,c,c), fade out to 0; caller gives the time |
+| 0x2b618 | particle intensity (_Gamma) | only with time 0 |
+| 0x2b6a8 | factor a, 0..1: weight of PARTICLES_SPE "delta time", "glare", "specular power" | to 0 or 1 in 2.0 s (states 11 and 12); normally 0 |
+| 0x2b6dc | factor b, by output height: >= 1080: 0; 720..1079: 0.5; below 720: 1; weight of PARTICLES_SPE "size middle", "global alpha" | at start and on a new size, time 0 |
+
+[measured: 0x1afdc, 0x1b128, 0x15330, 0x1acb4] Effective value =
+PARTICLES + factor * PARTICLES_SPE. So 1366x768 uses b = 0.5: the default "global
+alpha" drops from 1.0 to 0.722. The port knows this rule but does not apply it.
+Which states 11 and 12 are: not confirmed.
+c is the wave brightness, 1 - 0.15 n for n = 0..5; a new brightness fades in 1.0 s.
+[measured: 0x15330]
 
 ## 6. Start-up
 Scene script (`boot/coldboot.script.txt`) and timeline `anim_coldboot2`
@@ -370,16 +461,41 @@ sequence. [measured: coldboot.raf script, custom_render_plugin.rco]
 
 | t | What |
 |---|---|
-| 0.0 | wave preset `coldboot2`; logo scene starts; everything of the menu hidden |
+| 0.0 | wave preset `coldboot1` at once (background black), then towards `coldboot2`, 1 % of the rest per frame (below); logo scene starts; everything of the menu hidden |
 | 0.0 | logo alpha 0 to 1 in 1.5 s; not visible yet because the light is black |
 | 1.5 | in 1.3 s a point light moves from (-3, 0.5) to (0, 0.5) relative to the logo, colour 0 to 1, attenuation (1,0,0) to (.1,.1,.1): the logo is lit from left to right |
 | 2.55 | soft (blurred) logo layer alpha 0 to 1 in 0.5 s, bezier (.1, 0, .1, 1) |
 | 3.3 | soft layer to 0 in 0.5 s (same curve); small "PlayStation 3" footer to 1 in 0.5 s |
-| 4.0 | wave goes to the normal background (event NormalBG2) |
+| 4.0 | blend to the preset mix of the time of day in 7.5 s, smoothstep, so until 11.5 (event NormalBG2) |
 | 4.3 | logo, footer and light fade out in 1.2 s, bezier (.8, 0, .8, 1) |
 | 5.5 | menu appears (event ShowGUI), input unlocked |
 | 10.0 | sequence finished |
 
+- Background during start-up. No fade plane is involved in these handlers; the
+  dark start comes from the presets. When the module starts, all wave layers are
+  set to `black` with blend time 0. At 0.0 (BootBG2) the cloth is reset to its
+  stored start table, the layers are set to `coldboot1` with time 0 and at once
+  sent towards `coldboot2`. At 4.0 (NormalBG2) they are blended from the values
+  reached to the day/night mix of 5. with time 7.5.
+  [measured: custom_render_plugin 0x11d68, 0x110dc, 0x56fe0, 0x11b20, 0x11600]
+  - `coldboot1`: Colour1/2 0.00213, Colour3/4 0, LINE1 BRIGHTNESS 0.512.
+    `coldboot2`: BACKGROUND, LINE1 and HDR equal to `day`; both have particles
+    off (global alpha 0). [measured: wave/params.json]
+  - Curve: BootBG2 selects type 1 of the three blend types. Every frame
+    `v += 0.01 * (target - v)`; the 3.0 s that the call passes are not used. At
+    60 frames/s the part reached is 1 - 0.99^(60 t): 45 % at 1 s, 84 % at 3 s,
+    91 % at 4 s. For other frame rates use the formula with t.
+    NormalBG2 selects type 2 again: smoothstep 3w^2 - 2w^3 over the given time.
+    Type 2 is the default, so all other preset blends in this document use it.
+    [measured: 0x110dc, 0x11b20, 0x1e8c8; default and rate in qglbase 0x6d4f4,
+    0x6d4f0] The type is one global value, so during these 4 s it holds for every
+    preset blend.
+  - BootBG2 also starts a 7.5 s change to the current time of day and month.
+    [measured: 0x110dc calls 0x10900 with 7.5] This is the cross-fade of 5.2.
+  - Ribbon and particles have their own colour (5.4). When the system sets the
+    wallpaper it goes from 0 to the brightness c in 1.0 s, smoothstep. [measured:
+    system_plugin 0x88f4, 0x9340] When that happens relative to t = 0: not
+    confirmed.
 - Older sequence, still in the firmware (`anim_coldboot`): company line fades
   in at 1.5 s to alpha 0.8 in 1.0 s, out at 4.0 s in 1.0 s, menu at 5.5 s.
 - Chime: `sounds/boot.wav`, 10.016 s, stereo 48 kHz, audible 0.79 to 8.19 s at
@@ -395,7 +511,7 @@ alpha to 1 and scale to 1.0 in 0.863 s; at 1.6 s alpha to 0 and scale to 1.284
 in 0.174 s; finished at 2.8 s. [measured: custom_render_plugin.rco]
 The logo is `icons/custom_render_plugin.tex_ps3logo.png`, 1200x128 centred on
 the screen. Wave presets: `gameboot2` from 0 s (blend 0.25 s), `gameboot3` from
-0.5 s (blend 1.25 s). gameboot1, 4 and 5 have handlers but this timeline does not
+0.5 s (blend 1.25 s), both smoothstep from the current values. gameboot1, 4 and 5 have handlers but this timeline does not
 fire them. The sound is queued in the same step that starts the timeline, t = 0.
 [measured: custom_render_plugin 0x15330, 0xf440, 0xf210, event table 0x9cc14]
 
@@ -506,6 +622,9 @@ with one row per button, values chosen in the settings panel (7.1). [estimate]
 - 720 and 480 values of the status area and of other plain numbers in RCO files.
 - Panel: row pitch, highlight of the selected row and scrolling of long lists.
 - Message: animation and time on screen. The PUP has no sound of its own for it.
-- Wave: glare amount and blur, particles, stripe coordinate (5.1).
+- Wave: stripe coordinate (5.1). Known only from the ps3-xmb port, not checked in
+  the firmware: uv.y = 0 at the bottom, FresLUT repeating, order of the particles.
+- Moment of the first ribbon and particle fade-in; what states 11 and 12 are (5.4).
 - Pulse of the selected item: no period found.
-- Nothing here was compared with a running console.
+- We compared nothing here with a running console. The ps3-xmb author compared his
+  renderer with captures from RPCS3.

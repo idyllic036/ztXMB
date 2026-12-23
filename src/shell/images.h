@@ -12,11 +12,17 @@ typedef enum {
     IMG_WALLPAPER, /* full-screen picture */
 } ImgKind;
 
-typedef struct { ImgKind kind; char *name; const char *fallback; } IconRef;
+typedef struct {
+    ImgKind kind;
+    char *name;
+    const char *fallback;
+    bool wide;     /* a game's or video's picture: larger box */
+} IconRef;
 
-/* Draws ref fitted into a size x size box centred on (cx, cy). While it is
+/* Draws ref fitted into a box centred on (cx, cy). While it is
  * loading or when it fails, the built-in icon ref->fallback is drawn. Returns
  * half the drawn width. */
+float image_draw_in(const IconRef *ref, float cx, float cy, float bw, float bh, Color c, float glow);
 float image_draw(const IconRef *ref, float cx, float cy, float size, Color c, float glow);
 void image_draw_builtin(const char *name, float cx, float cy, float size, Color c, float glow);
 void image_set_sizes(const float *sizes, int n);

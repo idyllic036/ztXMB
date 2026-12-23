@@ -25,7 +25,8 @@ RCOMage (RCO), rco-dump (RCOF tree). The code is our own.
 ## What is in it
 122 RCO containers, two start-up chimes, 219 system modules, fonts, 29 wallpapers
 and theme pictures, 24 month backgrounds of the wave with 18 parameter presets.
-Default run: 794 icons, 42 sounds, 29 wallpapers, 28 fonts, 58 wave files, 6
+Default run: 794 icons, 42 sounds, 29 wallpapers, 28 fonts, 59 wave files and
+`wave/data/` (223), 6
 start-up files, layouts, English texts, 0 problems. With `--web` 45 sounds.
 
 Not in 4.92:
@@ -50,8 +51,34 @@ doctor also asks for Ghidra 12.1.x; 12.2 is installed. Direct method instead:
 - own small disassemblers for PowerPC (the decompiler loses float arguments),
   for the SPU programs of the wave, and for the RSX shader code
 - a simulation of the wave from the formulas as a check
-Decompiler output stays in `firmware/dec/`. The tool itself does not touch system
-modules.
+Decompiler output stays in `firmware/dec/`. Of the system modules the tool unpacks
+only custom_render_plugin, for `wave/start_sheet.json` and `wave/data/`.
+
+## The ps3-xmb port
+https://github.com/Steinkoloss/ps3-xmb (GPL-2.0-or-later, commit 7f9ba1a) is a port
+of the same renderer. Its author checked it against RenderDoc captures of the XMB in
+RPCS3. We use its renderer and its import format.
+- `wave/data/{reference,shaders,cpu}`: 223 files, byte-identical to the output of
+  its importer for our 4.92 update. Its checksums are for 4.93; all 162 inputs are
+  the same in both. Unpacking is our own code; translating the shaders and
+  relocating the module is its code, in `tools/ps3xmb/` (each file names origin and
+  changes). Its `sce.py` contains keys and is not included.
+- With `--dev-flash` there is no update file: `source_sha256` in
+  `reference/manifest.json` is null. Everything else is the same.
+
+Where it and our earlier spec differed:
+| Point | Firmware code supports |
+|---|---|
+| day/night weight 3w^2-2w^3, not linear | the port (0x39d6c, 0x1e8c8) |
+| months blend by day | the port (0x10900, 0x52ad8) |
+| glare: 6 levels from 128x64 | the port (0x25cb4) |
+| ribbon adds up in a two-channel 8-bit target | the port (encode table 0x4b928) |
+| picture and ramp: v = 0 at the bottom | not checked; captures only |
+| Fresnel table repeats | not checked; captures only |
+| particles after the glare | not checked; inferred from captures |
+
+Not in the port, read by us: curve of the start-up blend, `_Alpha` cross-fade, times
+of the colour and factor fades (`xmb-spec.md` 5.2, 5.4, 6).
 
 ## What did not work, and corrections
 - psdevwiki.com answers 403 to programs; it was not used.
@@ -59,10 +86,13 @@ modules.
   unknown palette arrangement). The XMB does not use them.
 - The wave does not use the interface library's camera, as first assumed, but one
   of its own (`xmb-spec.md` 5.1).
-- A flat start sheet needs about 20000 steps with the day values; an earlier
-  version of the spec said 10000.
+- Earlier versions of the spec asked for 10000, then 20000 steps from a flat start
+  sheet. Both came from a mistake in the test script: the sheet was transposed
+  (x across the wave instead of along it). Found by the shell work; the spec now
+  has a start with a damped phase, 5000 steps in all.
 - The x8 in the composite shader is a texel position, not a brightness; an earlier
   version of the spec had the ribbon 8 times too bright.
-- Glare blur, particles, message animation and the delay before key repeat were
-  not read. Full list: `xmb-spec.md` section 8.
+- "Blend mode 3" and the 3.0 s start-up blend were wrong readings: the number is a
+  slot, and the time is ignored for that blend type.
+- Message animation and the delay before key repeat were not read. Full list: `xmb-spec.md` section 8.
 - Nothing was compared with a running console.

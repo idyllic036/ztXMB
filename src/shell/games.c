@@ -1,4 +1,5 @@
 #include "games.h"
+#include "gameboot.h"
 #include "apps.h"
 #include "media.h"
 #include "padmap.h"
@@ -144,7 +145,7 @@ static void start(const char *id, int n)
         not_ready(g);
         return;
     }
-    launch_argv(ARGV(TOOL, "run", id), NULL, S(g, "name"));
+    gameboot_start(ARGV(TOOL, "run", id), S(g, "name"));
 }
 
 static void act_start(Item *it) { start(it->arg, 0); }
@@ -309,10 +310,11 @@ static void populate_system(Level *l)
         it->arg = g_strdup(S(g, "id"));
         it->activate = act_start;
         it->options = game_options;
-        if (*S(g, "icon"))
-            item_icon(it, g_path_is_absolute(S(g, "icon")) ? IMG_PHOTO : IMG_THEME, S(g, "icon"), "windows-game");
-        else
-            item_icon(it, IMG_BUILTIN, "windows-game", NULL);
+        const char *icon = S(g, "icon");
+        bool picture = g_path_is_absolute(icon);
+        item_icon(it, picture ? IMG_PHOTO : *icon ? IMG_THEME : IMG_BUILTIN, *icon ? icon : "windows-game",
+                  *icon ? "windows-game" : NULL);
+        it->icon.wide = picture;
     }
     if (!l->items->len)
         ui_note(l, tr(TITLES, "There are no titles."));

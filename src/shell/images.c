@@ -1,6 +1,8 @@
 #include "images.h"
+#include "anim.h"
 #include "app.h"
 #include "icons.h"
+#include "metrics.h"
 #include "util.h"
 #include <cairo.h>
 #include <librsvg/rsvg.h>
@@ -28,6 +30,7 @@ typedef struct {
     bool skipped;
     /* main thread */
     Tex tex, glow;
+    double ready_at;
 } Image;
 
 static GHashTable *cache;
@@ -396,6 +399,7 @@ static void load_done(void *data)
         return;
     }
     im->state = ST_READY;
+    im->ready_at = app.now;
 }
 
 static Image *image_get(ImgKind kind, const char *name, int px)
@@ -433,7 +437,7 @@ static Image *image_get(ImgKind kind, const char *name, int px)
 /* Sizes at which icons rest. Each gets a texture of exactly that size, so
  * that nothing is resampled while it stands still; motion between two rest
  * sizes uses the larger one. */
-static int rest[16], n_rest;
+static int rest[24], n_rest;
 
 void image_set_sizes(const float *sizes, int n)
 {
@@ -453,9 +457,15 @@ static int raster_size(float size)
 
 float image_draw(const IconRef *ref, float cx, float cy, float size, Color c, float glow)
 {
+    return image_draw_in(ref, cx, cy, size, size, c, glow);
+}
+
+float image_draw_in(const IconRef *ref, float cx, float cy, float bw, float bh, Color c, float glow)
+{
+    float size = fminf(bw, bh); /* of the stand-in */
     if (ref->kind == IMG_NONE || !ref->name || c.a <= 0.002f)
         return 0;
-    int px = raster_size(size);
+    int px = raster_size(fmaxf(bw, bh));
     Image *im = image_get(ref->kind, ref->name, px);
     if (im->state != ST_READY) {
         if (ref->fallback && !(ref->kind == IMG_BUILTIN && !strcmp(ref->name, ref->fallback))) {
@@ -464,10 +474,16 @@ float image_draw(const IconRef *ref, float cx, float cy, float size, Color c, fl
         }
         return size / 2;
     }
-    float k = size / MAX(im->w - 2 * im->pad, im->h - 2 * im->pad);
+    float k = fminf(bw / (im->w - 2 * im->pad), bh / (im->h - 2 * im->pad));
+    if (ref->kind == IMG_PHOTO || ref->kind == IMG_VIDEO) {
+        float in = clamp01((float)(app.now - im->ready_at) / M.PICTURE_FADE_S);
+        if (in < 1 && ref->fallback)
+            image_draw_builtin(ref->fallback, cx, cy, size, (Color){c.r, c.g, c.b, c.a * (1 - in)}, 0);
+        c.a *= in;
+    }
     float w = im->w * k, h = im->h * k;
     float x = cx - w / 2, y = cy - h / 2;
-    if (fabsf(size - px) < 0.6f) { /* at rest: one texel per pixel */
+    if (fabsf(k - 1) * px < 0.6f) { /* at rest: one texel per pixel */
         w = im->w;
         h = im->h;
         x = roundf(cx - w / 2);
@@ -481,7 +497,7 @@ float image_draw(const IconRef *ref, float cx, float cy, float size, Color c, fl
 
 void image_draw_builtin(const char *name, float cx, float cy, float size, Color c, float glow)
 {
-    IconRef r = {IMG_BUILTIN, (char *)name, NULL};
+    IconRef r = {.kind = IMG_BUILTIN, .name = (char *)name};
     image_draw(&r, cx, cy, size, c, glow);
 }
 

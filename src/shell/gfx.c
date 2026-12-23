@@ -12,13 +12,15 @@ static struct {
     Vert v[MAX_VERTS];
     int n, w, h;
     float ox, oy;
-    bool npot_mip;
+    bool npot_mip, desktop;
+    GLuint vao;
 } G;
 
 static GLuint compile(GLenum type, const char *src)
 {
     GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, NULL);
+    /* Desktop OpenGL takes this language too, if told. */
+    glShaderSource(s, 2, (const char *[]){"#version 100\n", src}, NULL);
     glCompileShader(s);
     GLint ok = 0;
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -56,8 +58,64 @@ GLuint gfx_program(const char *vs, const char *fs, const char *const *attribs)
     return p;
 }
 
+EGLContext gfx_context(EGLDisplay d, EGLint surface, EGLConfig *conf)
+{
+    /* The simple ribbon has edges that want multisampling, the scene has not. */
+    static const struct { EGLenum api; EGLint bit, samples; EGLint ctx[7]; } kind[] = {
+        {EGL_OPENGL_API, EGL_OPENGL_BIT, 0,
+         {EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 2, EGL_CONTEXT_OPENGL_PROFILE_MASK,
+          EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE}},
+        {EGL_OPENGL_ES_API, EGL_OPENGL_ES2_BIT, 4, {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}},
+        {EGL_OPENGL_ES_API, EGL_OPENGL_ES2_BIT, 0, {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}},
+    };
+    bool es = g_getenv("ZRN_XMB_GLES") != NULL; /* for tests and bad drivers */
+    for (unsigned i = es; i < G_N_ELEMENTS(kind); i++) {
+        const EGLint cfg[] = {EGL_SURFACE_TYPE, surface, EGL_RENDERABLE_TYPE, kind[i].bit, EGL_RED_SIZE, 8,
+                              EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_SAMPLES,
+                              kind[i].samples, EGL_NONE};
+        EGLint n = 0;
+        if (!eglBindAPI(kind[i].api) || !eglChooseConfig(d, cfg, conf, 1, &n) || !n)
+            continue;
+        EGLContext c = eglCreateContext(d, *conf, EGL_NO_CONTEXT, kind[i].ctx);
+        if (c != EGL_NO_CONTEXT)
+            return c;
+    }
+    return EGL_NO_CONTEXT;
+}
+
+bool gfx_desktop(void) { return G.desktop; }
+
+static void bind_vao(void)
+{
+    static void (*bind)(GLuint), (*gen)(GLsizei, GLuint *);
+    if (!bind) {
+        bind = (void (*)(GLuint))eglGetProcAddress("glBindVertexArray");
+        gen = (void (*)(GLsizei, GLuint *))eglGetProcAddress("glGenVertexArrays");
+        gen(1, &G.vao);
+    }
+    bind(G.vao);
+}
+
+void gfx_restore(void)
+{
+    if (G.desktop)
+        bind_vao();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gfx_dirty();
+}
+
 bool gfx_init(void)
 {
+    const char *version = (const char *)glGetString(GL_VERSION);
+    G.desktop = version && !strstr(version, "OpenGL ES");
+    if (G.desktop) {
+        bind_vao(); /* the core profile draws nothing without one */
+        glEnable(0x8642); /* GL_PROGRAM_POINT_SIZE, always on in ES */
+    }
     static const char *const attribs[] = {"pos", "uv", "col", NULL};
     G.prog = gfx_program(
         "attribute vec2 pos, uv; attribute vec4 col; uniform vec2 size;\n"
@@ -72,8 +130,8 @@ bool gfx_init(void)
         return false;
     G.u_size = glGetUniformLocation(G.prog, "size");
     glGenBuffers(1, &G.vbo);
-    const char *ext = (const char *)glGetString(GL_EXTENSIONS);
-    G.npot_mip = ext && strstr(ext, "GL_OES_texture_npot");
+    const char *ext = G.desktop ? NULL : (const char *)glGetString(GL_EXTENSIONS);
+    G.npot_mip = G.desktop || (ext && strstr(ext, "GL_OES_texture_npot"));
     uint8_t px[4] = {255, 255, 255, 255};
     G.white = gfx_upload(px, 1, 1, 4, false).id;
     return true;

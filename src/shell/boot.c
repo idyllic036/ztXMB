@@ -16,6 +16,7 @@
 
 static struct {
     bool play, logo, started, chime;
+    Sound sound;
     double asked, t0, skipped; /* < 0 = not yet */
     GLuint prog, vbo;
     GLint u_rect, u_light, u_att, u_col, u_alpha;
@@ -39,7 +40,9 @@ void boot_init(bool play)
 {
     B.play = play;
     B.asked = app.now;
-    B.chime = play && config_int("boot_sound", 1);
+    int sound = config_int("boot_sound", 1);
+    B.chime = play && sound;
+    B.sound = sound == 2 ? SND_BOOT_OLD : SND_BOOT;
     B.logo = play && asset_tex("boot.logo") != NULL;
     if (!B.logo)
         return;
@@ -74,7 +77,7 @@ void boot_step(void)
     B.started = true;
     B.t0 = app.now;
     if (B.chime)
-        audio_play(SND_BOOT);
+        audio_play(B.sound);
 }
 
 static double now(void) { return B.started ? app.now - B.t0 : 0; }
@@ -95,13 +98,33 @@ void boot_skip(void)
     audio_boot_stop(0.4f);
 }
 
+/* How far the background has come from black to its day look: a hundredth of
+ * the rest per frame at 60 Hz, until the blend to the hour takes over
+ * [measured: xmb-spec.md 6]. */
+static float out_of_black(float t)
+{
+    return 1 - powf(M.BOOT_BG_KEEP, 60 * CLAMP(t, 0, M.BOOT_HOUR_AT_S));
+}
+
 float boot_background(void)
 {
     if (!B.started)
         return 0;
-    float at = B.logo ? M.BOOT_BG_S : B.play ? 0.6f : 0;
-    float v = smooth01(((float)now() - at) / M.INTRO_BG_S);
+    float at = B.play ? 0.6f : 0;
+    float t = (float)now();
+    float v = B.logo ? lerpf(out_of_black(t), 1, smooth01((t - M.BOOT_HOUR_AT_S) / M.BOOT_HOUR_S)) : smooth01((t - at) / M.INTRO_BG_S);
     return fmaxf(v, smooth01(since_skip() / 0.4f));
+}
+
+bool boot_presets(float mix[2])
+{
+    float t = (float)now();
+    if (!B.logo || t > M.BOOT_HOUR_AT_S + M.BOOT_HOUR_S || since_skip() > 1)
+        return false;
+    float skip = smooth01(since_skip() / 0.4f);
+    mix[0] = fmaxf(out_of_black(t), skip);
+    mix[1] = fmaxf(smooth01((t - M.BOOT_HOUR_AT_S) / M.BOOT_HOUR_S), skip);
+    return true;
 }
 
 float boot_menu(void)
@@ -137,7 +160,8 @@ static void layer(const Tex *t, int w, int h, float alpha, bool lit, float lx, f
 {
     if (!t || alpha <= 0.002f)
         return;
-    /* A 2.56 x 1.28 plane at x = 1.85, seen by a camera 4 units away with a
+    /* The plane model reaches from -1 to 1, scaled by 1.28 x 0.64: at 1080
+     * lines 691 pixels for a texture of 700. It stands at x = 1.85, seen by a camera 4 units away with a
      * vertical field of view that covers exactly 4 units. */
     float unit = h / 4.0f, aspect = (float)w / h;
     float cx = (aspect > 1.5f ? 1.85f : 1.25f) * unit * 2 / w;
@@ -172,9 +196,9 @@ void boot_draw(int w, int h)
     float from[3] = {1, 0, 0}, mid[3] = {0.1f, 0.1f, 0.1f}, end[3] = {0, 1, 4};
     for (int i = 0; i < 3; i++)
         att[i] = lerpf(lerpf(from[i], mid[i], in), end[i], out);
-    lx += (2.25f + 1.85f) * out - 1.85f * out;
-    ly += out;
-    layer(asset_tex("boot.logo"), w, h, in * (1 - out) * gone, true, lx, ly, att, in * (1 - out));
+    lx += 2.25f * out;
+    ly += 1.5f * out;
+    layer(asset_tex("boot.logo"), w, h, ramp(t, 0, 1.5f) * (1 - out) * gone, true, lx, ly, att, in * (1 - out));
     float blur = bezier(ramp(t, 2.55f, 0.5f), 0.1f, 0, 0.1f, 1) *
                  (1 - bezier(ramp(t, 3.3f, 0.5f), 0.1f, 0, 0.1f, 1));
     layer(asset_tex("boot.logo_blur"), w, h, blur * gone, false, 0, 0, att, 1);

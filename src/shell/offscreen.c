@@ -6,7 +6,7 @@
  *   app:TITLE  an app opened           noapp             it closed
  *   toggle     Super / Guide button    nosync            stop waiting for loads
  *   click:X:Y  mouse click             notify:TEXT       on-screen message
- *   perf:N     time N frames */
+ *   perf:N     time N frames          bare             only the background */
 #include "app.h"
 #include "gfx.h"
 #include "offscreen.h"
@@ -24,7 +24,7 @@
 
 static const OffscreenOptions *O;
 static double t;
-static bool sync_on = true;
+static bool sync_on = true, bare;
 
 static bool egl_start(void)
 {
@@ -36,22 +36,10 @@ static bool egl_start(void)
         if (!d || !eglInitialize(d, NULL, NULL))
             return false;
     }
-    eglBindAPI(EGL_OPENGL_ES_API);
-    EGLContext c = EGL_NO_CONTEXT;
-    EGLSurface s = EGL_NO_SURFACE;
-    for (int samples = 4; samples >= 0 && c == EGL_NO_CONTEXT; samples -= 4) {
-        const EGLint cfg[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-                              EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-                              EGL_SAMPLES, samples, EGL_NONE};
-        const EGLint ctx[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-        const EGLint size[] = {EGL_WIDTH, O->w, EGL_HEIGHT, O->h, EGL_NONE};
-        EGLConfig conf;
-        EGLint n = 0;
-        if (!eglChooseConfig(d, cfg, &conf, 1, &n) || !n)
-            continue;
-        s = eglCreatePbufferSurface(d, conf, size);
-        c = eglCreateContext(d, conf, EGL_NO_CONTEXT, ctx);
-    }
+    EGLConfig conf;
+    EGLContext c = gfx_context(d, EGL_PBUFFER_BIT, &conf);
+    const EGLint size[] = {EGL_WIDTH, O->w, EGL_HEIGHT, O->h, EGL_NONE};
+    EGLSurface s = c != EGL_NO_CONTEXT ? eglCreatePbufferSurface(d, conf, size) : EGL_NO_SURFACE;
     return c != EGL_NO_CONTEXT && eglMakeCurrent(d, s, s, c);
 }
 
@@ -72,7 +60,7 @@ static void frame(void)
     t += 1 / 60.0;
     scene_step(t);
     if (scene_visible()) {
-        scene_draw(O->w, O->h, true);
+        scene_draw(O->w, O->h, !bare);
     } else {
         glClearColor(0, 0, 0, 0);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -176,6 +164,8 @@ static void word(const char *w)
         app_menu_toggle();
     else if (!strcmp(w, "nosync"))
         sync_on = false;
+    else if (!strcmp(w, "bare"))
+        bare = true;
     else if (g_str_has_prefix(w, "notify:"))
         notify("caution", w + 7);
     else if (g_str_has_prefix(w, "perf:"))

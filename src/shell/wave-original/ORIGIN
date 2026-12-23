@@ -1,0 +1,15 @@
+From https://github.com/Steinkoloss/ps3-xmb, commit
+7f9ba1a08dedc7350f82aaadcf0d011693a42684, directory native/native.
+Licence: GPL-2.0-or-later, see LICENSE. SpuEstimate.h is after ps3recomp (MIT),
+CellEstimate.h after RPCS3 (GPL-2.0-or-later); their notices are in the files.
+
+Changed for zrn-xmb, each change marked "zrn-xmb" in the file:
+  OriginalSimulation.h/.cpp   preset layers for start-up and game start; menu files cached
+  RopeSolver.h/.cpp           the particles' height rule can be set
+  OriginalScene.h/.cpp        own background colour; the background's time values follow the menus
+Unchanged: all other files next to this one.
+Not from ps3-xmb: gui/, which stands in for Qt Gui and Qt OpenGL and lowers the
+shaders' "#version 430" to 420. Renderer::mapping() still asks for 430; the shell
+does not use it.
+
+No firmware data is in here. The scene reads it from the user's own import.

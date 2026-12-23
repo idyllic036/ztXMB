@@ -1,6 +1,7 @@
 /* Small 2D layer over GLES2: textured and coloured quads, premultiplied. */
 #ifndef ZRN_XMB_GFX_H
 #define ZRN_XMB_GFX_H
+#include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -9,10 +10,16 @@
 typedef struct { GLuint id; int w, h; } Tex;
 typedef struct { float r, g, b, a; } Color; /* straight alpha */
 
+/* Makes a context, desktop OpenGL if possible, and binds its API. surface is
+ * EGL_WINDOW_BIT or EGL_PBUFFER_BIT. The same entry points (libGLESv2) serve both. */
+EGLContext gfx_context(EGLDisplay d, EGLint surface, EGLConfig *conf);
+
 #define WHITE(alpha) ((Color){1, 1, 1, (alpha)})
 #define BLACK(alpha) ((Color){0, 0, 0, (alpha)})
 
 bool gfx_init(void);
+bool gfx_desktop(void);      /* OpenGL 4.2 core rather than OpenGL ES */
+void gfx_restore(void);      /* after foreign drawing: our GL state, the window */
 void gfx_begin(int w, int h);
 void gfx_flush(void);
 void gfx_dirty(void);

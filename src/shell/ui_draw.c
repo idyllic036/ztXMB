@@ -1,5 +1,6 @@
 /* Drawing of the cross menu, the side panel and the dialogs. Every length
  * comes from metrics.h in 1080p pixels and goes through S(). */
+#include "gameboot.h"
 #include "icons.h"
 #include "notify.h"
 #include "status.h"
@@ -151,7 +152,14 @@ static void draw_row(const Item *it, int i, float rel, const Column *c)
     float size = S(lerpf(M.ITEM_ICON, M.ITEM_ICON_SEL, sel));
     float glow = c->focus ? sel * 0.55f * pulse(ui.moved_at) : 0;
     if (it->icon.kind != IMG_NONE)
-        image_draw(&it->icon, c->x, y, size, WHITE(it->dim ? a * 0.6f : a), glow * 0.8f);
+    {
+        float k = size / M.ITEM_ICON_SEL, bw = size, bh = size;
+        if (it->icon.wide || it->icon.kind == IMG_VIDEO)
+            bw = M.ITEM_WIDE_W * k, bh = M.ITEM_WIDE_H * k;
+        else if (it->icon.kind == IMG_PHOTO)
+            bw = M.ITEM_PHOTO_W * k, bh = M.ITEM_PHOTO_H * k;
+        image_draw_in(&it->icon, c->x, y, bw, bh, WHITE(it->dim ? a * 0.6f : a), glow * 0.8f);
+    }
     float tx = c->x + (it->icon.kind == IMG_NONE ? -S(20) : PX(ITEM_TEXT_DX)), end = W * M.FX_TEXT_END;
     if (c->focus)
         hit(HIT_ITEM, i, c->x - S(M.ITEM_ICON_SEL / 2), y - S(M.ITEM_STEP / 2), end - c->x, S(M.ITEM_STEP));
@@ -241,25 +249,24 @@ static void draw_menu(float a)
 
 /* ---- side panel ------------------------------------------------------- */
 
-static void panel_background(float x, float w, float a)
+/* A length on the panel, which stands nearer to the camera. */
+#define NEAR(v) S((v) * M.PANEL_NEAR)
+
+static void panel_background(float x, float a)
 {
-    const Tex *bg = asset_tex("menu.option.background");
-    float y = -OY, h = H + 2 * OY;
-    w += OX;
-    /* Dark glass with a light left edge. */
-    gfx_rect(x, y, w, h, BLACK(0.60f * a));
-    if (bg)
-        gfx_tex(bg, x, y, w, h, WHITE(0.35f * a));
-    else
+    const Tex *bg = asset_tex("menu.option.background"), *line = asset_tex("menu.option.line");
+    float y = -OY, h = H + 2 * OY, w = W + OX - x;
+    if (!bg || !line) { /* dark glass with a light left edge */
+        gfx_rect(x, y, w, h, BLACK(0.60f * a));
         gfx_grad(x, y, w, h, WHITE(0.16f * a), WHITE(0.02f * a), WHITE(0.16f * a), WHITE(0.02f * a));
-    float t = fmaxf(1, roundf(S(2)));
-    const Tex *line = asset_tex("menu.option.line");
-    if (line)
-        gfx_tex(line, x - t, y, t * 2, h, WHITE(a));
-    else {
+        float t = fmaxf(1, roundf(S(2)));
         gfx_grad(x, y, t, h / 2, WHITE(0), WHITE(0), WHITE(0.8f * a), WHITE(0.8f * a));
         gfx_grad(x, y + h / 2, t, h / 2, WHITE(0.8f * a), WHITE(0.8f * a), WHITE(0), WHITE(0));
+        return;
     }
+    gfx_rect(x, y, w, h, BLACK(M.PANEL_BASE * a));
+    gfx_tex(bg, x, y, NEAR(536), h, WHITE(M.PANEL_LIGHT * a));
+    gfx_tex(line, x, y, fmaxf(1, roundf(NEAR(4))), h, WHITE(a));
 }
 
 static void draw_slider(float x, float w, float a)
@@ -284,27 +291,35 @@ static void draw_slider(float x, float w, float a)
 static void draw_panel(float a)
 {
     Panel *p = &ui.panel;
-    float t = p->show.x * a;
+    float t = mode3(p->fade) * a;
     if (t <= 0.004f)
         return;
-    float w = PX(PANEL_W), x = W - w * (0.55f + 0.45f * p->show.x), row = PX(PANEL_ROW);
-    gfx_rect(-S(200), -S(200), W + S(400), H + S(400), BLACK(0.22f * t));
     ui.n_hits = 0; /* the menu behind is out of reach */
-    panel_background(roundf(x), w, t);
-    float left = x + PX(PANEL_PAD);
+    int n = p->entries->len, fit = p->options ? M.PANEL_OPTIONS_N : M.PANEL_VALUES_N;
+    float px = NEAR(M.PX_PANEL), edge = M.PANEL_VALUES_X;
+    if (p->options) {
+        float longest = 0;
+        for (int i = 0; i < n; i++)
+            longest = fmaxf(longest, text_get(((PanelEntry *)p->entries->pdata[i])->label, px, 0, 1, ALIGN_LEFT)->w);
+        edge = 960 - M.PANEL_END - M.PANEL_TEXT_DX - longest / NEAR(1);
+        edge = CLAMP(edge, 0, M.PANEL_OPTIONS_X);
+    }
+    float x = roundf(W / 2 + NEAR(edge)), w = W - x, row = NEAR(M.PANEL_ROW);
+    panel_background(x, t);
+    float left = x + NEAR(M.PANEL_TEXT_DX);
     if (p->slider) {
         draw_slider(x, w, t);
         return;
     }
-    int n = p->entries->len, fit = (int)((H * 0.72f) / row);
-    /* Short lists sit around the middle; long ones scroll under the cursor. */
-    float top = n <= fit ? H * 0.5f - (n - 1) * row / 2
-              : H * 0.5f - CLAMP(p->pos.x, fit / 2.0f, n - 1 - fit / 2.0f) * row;
+    /* Options begin at the middle of the screen, settings sit around it. */
+    int seen = MIN(n, fit);
+    float first = p->options ? H / 2 + row / 2 : H / 2 + NEAR(M.PANEL_VALUES_Y) - (seen - 1) * row / 2;
+    float scroll = CLAMP(p->pos.x - (seen - 1) / 2.0f, 0, n - seen);
     const Tex *obi = asset_tex("menu.option.focus");
     for (int i = 0; i < n; i++) {
         const PanelEntry *e = p->entries->pdata[i];
-        float y = top + i * row;
-        float edge = smooth01((y - H * 0.08f) / S(60)) * smooth01((H * 0.92f - y) / S(60));
+        float at = i - scroll, y = first + at * row;
+        float edge = clamp01(at + 1) * clamp01(seen - at);
         if (edge <= 0.004f)
             continue;
         float sel = clamp01(1 - fabsf(i - p->pos.x)), ea = t * edge;
@@ -322,9 +337,7 @@ static void draw_panel(float a)
             gfx_rect(roundf(tx) + 1, roundf(y - q / 2) + 1, q - 2, q - 2, (Color){e->r, e->g, e->b, ea});
             tx += S(40);
         }
-        if (e->checked)
-            image_draw_builtin("check", x + PX(PANEL_PAD) / 2, y, S(22), WHITE(ea), 0);
-        text_draw_ex(e->label, PX(PX_PANEL), 1, tx, y, W - S(40) - tx, ALIGN_LEFT,
+        text_draw_ex(e->label, px, 1, tx, y, W - S(40) - tx, ALIGN_LEFT,
                      WHITE(ea * lerpf(0.75f, 1, sel)), sel * 0.5f * pulse(ui.moved_at));
         hit(HIT_PANEL, i, x, y - row / 2, w, row);
     }
@@ -385,6 +398,16 @@ static void info_lines(const Dialog *d, float a)
     }
 }
 
+static void dialog_bar(float y, float a)
+{
+    const Tex *bar = asset_tex("dialog.bar");
+    float t = fmaxf(1, roundf(S(2)));
+    if (bar)
+        gfx_tex(bar, -OX, roundf(y - t / 2), W + 2 * OX, t, WHITE(0.7f * a));
+    else
+        separator(y, M.LINE_ALPHA * a);
+}
+
 static void draw_dialog(float a)
 {
     Dialog *d = &ui.dlg;
@@ -392,9 +415,10 @@ static void draw_dialog(float a)
     if (a <= 0.004f)
         return;
     ui.n_hits = 0;
-    gfx_rect(-S(200), -S(200), W + S(400), H + S(400), BLACK(0.35f * a));
-    separator(PX(LINE_TOP), M.LINE_ALPHA * a);
-    separator(PX(LINE_BOTTOM), M.LINE_ALPHA * a);
+    gfx_rect(-OX, -OY, W + 2 * OX, H + 2 * OY, (Color){54 / 255.0f, 56 / 255.0f, 54 / 255.0f, 0.45f * a});
+    dialog_bar(PX(LINE_TOP), a);
+    dialog_bar(PX(LINE_BOTTOM), a);
+    a *= d->open ? smooth01((float)(app.now - d->opened - M.DIALOG_TEXT_AT_S) / 0.15f) : 1;
     if (d->title && *d->title) {
         float x = PX(BAR_TEXT_X);
         if (d->icon)
@@ -410,7 +434,8 @@ static void draw_dialog(float a)
     }
     const Text *t = text_get(d->body ? d->body : "", PX(PX_DIALOG), PX(DIALOG_W), 9, ALIGN_CENTER);
     bool confirm = d->kind == DLG_CONFIRM;
-    float y = cy - t->h / 2 - (confirm ? S(46) : 0);
+    float line = PX(PX_DIALOG) * 1.2f; /* height of the row of buttons */
+    float y = cy - (t->h + (confirm ? PX(DIALOG_GAP) + line : 0)) / 2;
     gfx_tex(&t->tex, roundf(W / 2 - t->tex.w / 2.0f), roundf(y - t->pad), t->tex.w, t->tex.h, WHITE(a));
     if (d->kind == DLG_BUSY) {
         draw_spinner(W / 2, y + t->h + S(64), S(56), a);
@@ -421,9 +446,12 @@ static void draw_dialog(float a)
     if (confirm) {
         const char *label[2] = {d->yes ? d->yes : tr("system_plugin/msg_yes", "Yes"),
                                 tr("system_plugin/msg_no", "No")};
-        float by = y + t->h + S(74);
+        float by = y + t->h + PX(DIALOG_GAP) + line / 2, bw[2];
+        for (int i = 0; i < 2; i++)
+            bw[i] = text_get(label[i], PX(PX_DIALOG), 0, 1, ALIGN_LEFT)->w;
+        float both = bw[0] + PX(DIALOG_APART) + bw[1];
         for (int i = 0; i < 2; i++) {
-            float x = W / 2 + (i ? S(100) : -S(100));
+            float x = W / 2 + (i ? both - bw[1] : bw[0] - both) / 2;
             bool on = d->sel == i;
             text_draw_ex(label[i], PX(PX_DIALOG), 1, x, by, 0, ALIGN_CENTER, WHITE(on ? a : 0.55f * a),
                          on ? 0.55f + 0.45f * pulse(d->opened) : 0);
@@ -449,7 +477,8 @@ void ui_draw(int w, int h, float alpha)
     H = h - 2 * oy;
     s = fminf(W / 1920.0f, H / 1080.0f);
     float sizes[] = {PX(CAT_ICON), PX(CAT_ICON_SEL), PX(ITEM_ICON), PX(ITEM_ICON_SEL), PX(STATUS_ICON),
-                     PX(HINT_ICON), PX(BAR_ICON), PX(NOTE_ICON), S(31), S(22), S(110), S(56 * 0.16f)};
+                     PX(HINT_ICON), PX(BAR_ICON), PX(NOTE_ICON), S(31), S(110), S(56 * 0.16f),
+                     PX(ITEM_PHOTO_W), S(M.ITEM_PHOTO_W * 0.42f), PX(ITEM_WIDE_W), S(M.ITEM_WIDE_W * 0.42f)};
     image_set_sizes(sizes, G_N_ELEMENTS(sizes));
     ui.n_hits = 0;
     gfx_view(ox, oy);
@@ -458,13 +487,16 @@ void ui_draw(int w, int h, float alpha)
     if (a > 0.004f) {
         float behind = 1 - smooth01(ui.dlg.show.x);
         if (ui.launching)
-            behind = 0;
+            behind *= 1 - smooth01((float)(app.now - ui.launched_at) / M.LAUNCH_FADE_S);
         if (behind > 0.004f) {
             draw_menu(a * behind);
             draw_status(a * behind);
         }
         draw_panel(a * behind);
-        if (ui.launching) {
+        if (gameboot_running()) {
+            if (!gameboot_locked()) /* the original's busy sign */
+                draw_spinner(W / 2 + PX(BUSY_X), H / 2 - PX(BUSY_Y), PX(BUSY_SIZE), a);
+        } else if (ui.launching) {
             text_draw(ui.launching, PX(PX_ITEM), W / 2, H * 0.47f, W * 0.7f, ALIGN_CENTER, WHITE(a));
             draw_spinner(W / 2, H * 0.47f + S(80), S(56), a);
         }

@@ -4,6 +4,7 @@
 #include "apps.h"
 #include "audio.h"
 #include "boot.h"
+#include "gameboot.h"
 #include "games.h"
 #include "gamepad.h"
 #include "media.h"
@@ -50,11 +51,40 @@ static gboolean every_second(void *unused)
     return G_SOURCE_CONTINUE;
 }
 
+static void look_at(WaveLook *k, int w, int h)
+{
+    GDateTime *t = g_date_time_new_from_unix_local(app_walltime());
+    int month = theme.month ? theme.month : g_date_time_get_month(t);
+    k->month = wave_month(month, theme.month ? 1 : g_date_time_get_day_of_month(t));
+    int hour = g_date_time_get_hour(t), minute = g_date_time_get_minute(t);
+    g_date_time_unref(t);
+    char day[32], night[32];
+    g_snprintf(day, sizeof day, "wave.month.day.%02d", month);
+    g_snprintf(night, sizeof night, "wave.month.night.%02d", month);
+    k->hour = hour + minute / 60.0f;
+    k->night_mix = wave_night_mix(k->hour);
+    k->level = wave_day_level(hour, minute);
+    k->own_colour = theme.own_colour;
+    if (theme.own_colour) {
+        k->base = (Color){theme.r, theme.g, theme.b, 1};
+    } else {
+        k->base = wave_month_colour(month - 1);
+        k->day = asset_tex(day);
+        k->night = asset_tex(night);
+    }
+    if (theme.background == BG_PICTURE)
+        k->picture = image_wallpaper(theme.picture, MAX(w, h));
+}
+
 bool scene_init(bool boot)
 {
     metrics_load();
     theme_load();
-    if (!gfx_init() || !wave_init())
+    if (!gfx_init())
+        return false;
+    WaveLook first = {0};
+    look_at(&first, 1920, 1080);
+    if (!wave_init(&first))
         return false;
     text_init();
     ui_init();
@@ -156,50 +186,17 @@ bool scene_visible(void)
 void scene_step(double now)
 {
     static bool started;
-    float dt = started ? (float)(now - app.now) : 0;
-    started = true;
     /* After a pause (hidden, suspended) go on as if nothing had happened. */
-    dt = CLAMP(dt, 0, 0.1f);
+    double exact = started ? CLAMP(now - app.now, 0, 0.1) : 0;
+    float dt = (float)exact;
+    started = true;
     app.now = now;
     wave_time += dt;
+    wave_step(exact);
     boot_step();
+    gameboot_step();
     spring_step(&cover, dt);
     ui_step(dt);
-}
-
-/* Presets of the ribbon by hour, cross-faded [measured: custom_render_plugin
- * 0x11600, table 0x9c98c]. Only the brightness differs visibly here. */
-static float preset_brightness(float h)
-{
-    const float n = M.WAVE_NIGHT, y = M.WAVE_DAWN, d = M.WAVE_DAY, k = M.WAVE_DUSK;
-    const float key[][2] = {{0, n}, {1, n}, {5, y}, {7, y}, {11, d}, {13, d}, {17, k}, {19, k}, {23, n}, {24, n}};
-    for (unsigned i = 1; i < G_N_ELEMENTS(key); i++)
-        if (h <= key[i][0])
-            return lerpf(key[i - 1][1], key[i][1], (h - key[i - 1][0]) / (key[i][0] - key[i - 1][0]));
-    return n;
-}
-
-static void look_at(WaveLook *k, int w, int h)
-{
-    GDateTime *t = g_date_time_new_from_unix_local(app_walltime());
-    int month = theme.month ? theme.month : g_date_time_get_month(t);
-    int hour = g_date_time_get_hour(t), minute = g_date_time_get_minute(t);
-    g_date_time_unref(t);
-    char day[32], night[32];
-    g_snprintf(day, sizeof day, "wave.month.day.%02d", month);
-    g_snprintf(night, sizeof night, "wave.month.night.%02d", month);
-    k->night_mix = wave_night_mix(hour + minute / 60.0f);
-    k->level = wave_day_level(hour, minute);
-    k->bright = preset_brightness(hour + minute / 60.0f);
-    if (theme.own_colour) {
-        k->base = (Color){theme.r, theme.g, theme.b, 1};
-    } else {
-        k->base = wave_month_colour(month - 1);
-        k->day = asset_tex(day);
-        k->night = asset_tex(night);
-    }
-    if (theme.background == BG_PICTURE)
-        k->picture = image_wallpaper(theme.picture, MAX(w, h));
 }
 
 void scene_draw(int w, int h, bool menu)
@@ -213,13 +210,15 @@ void scene_draw(int w, int h, bool menu)
     k.alpha = lerpf(M.OVERLAY_ALPHA * shown, 1, cover.x);
     if (k.alpha > 0.004f) {
         look_at(&k, w, h);
-        k.bright *= 0.35f + 0.65f * k.fade;
+        gameboot_presets(k.start);
+        k.booting = boot_presets(k.boot);
         if (app.mode != MODE_HOME || cover.x < 1)
             k.fade *= lerpf(0.55f, 1, cover.x); /* darker, so that text stays readable */
         wave_draw(w, h, wave_time, &k);
     }
     if (menu) {
         boot_draw(w, h);
+        gameboot_draw(w, h);
         ui_draw(w, h, boot_menu());
     }
     gfx_flush();

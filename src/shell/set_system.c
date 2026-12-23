@@ -84,5 +84,7 @@ static void act_info(Item *it)
 void system_populate(Level *l)
 {
     set_row(l, "info", SYS("msg_console_info", "System Information"),
-            SYS("msg_console_info_explanation", "Displays information about this system."), NULL, act_info);
+            /* The original's text names addresses that are under Network here. */
+            "Displays information such as the system software version, the hardware and the free space on the "
+            "system storage.", NULL, act_info);
 }

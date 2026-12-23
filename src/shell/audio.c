@@ -110,7 +110,7 @@ static void tone(Clip *c, float at, float freq, float decay, float gain, float p
 /* Original sounds, used when there are no assets. */
 static void synth(Sound s, Clip *c)
 {
-    static const float len[SND_COUNT] = {0.06f, 0.08f, 0.35f, 0.25f, 0.2f, 7.0f};
+    static const float len[SND_COUNT] = {0.06f, 0.08f, 0.35f, 0.25f, 0.2f, 7.0f, 7.0f, 0.01f};
     c->frames = (int)(len[s] * RATE);
     c->data = g_new0(float, (gsize)c->frames * 2 + 2);
     switch (s) {
@@ -119,7 +119,8 @@ static void synth(Sound s, Clip *c)
     case SND_DECIDE: tone(c, 0, 880, 0.05f, 0.09f, 0); tone(c, 0.045f, 1318, 0.09f, 0.09f, 0); break;
     case SND_CANCEL: tone(c, 0, 988, 0.04f, 0.08f, 0); tone(c, 0.04f, 659, 0.07f, 0.08f, 0); break;
     case SND_OPTION: tone(c, 0, 1175, 0.05f, 0.08f, 0); break;
-    case SND_BOOT: {
+    case SND_BOOT:
+    case SND_BOOT_OLD: {
         /* A slow open chord that blooms and fades. */
         static const float f[] = {146.8f, 220, 293.7f, 440, 554.4f, 659.3f, 880};
         for (int k = 0; k < 7; k++)
@@ -141,11 +142,15 @@ static void synth(Sound s, Clip *c)
     }
 }
 
+/* Long sounds: they fade when skipped and are not key tones. */
+static bool chime(int s) { return s >= SND_BOOT && s < SND_COUNT; }
+
 static void clips_work(void *unused)
 {
     (void)unused;
     static const char *const role[SND_COUNT] = {"sound.cursor", "sound.cursor", "sound.decide",
-                                                "sound.cancel", "sound.option", "sound.boot"};
+                                                "sound.cancel", "sound.option", "sound.boot",
+                                                "sound.boot_old", "sound.gameboot"};
     for (int i = 0; i < SND_COUNT; i++) {
         char *p = asset_role(role[i]);
         if (!load_wav(p, &A.clips[i]))
@@ -185,12 +190,12 @@ static void on_process(void *unused)
                 slot = v;
                 break;
             }
-            if (A.voice[v].at > A.voice[slot].at && A.voice[v].sound != SND_BOOT)
+            if (A.voice[v].at > A.voice[slot].at && !chime(A.voice[v].sound))
                 slot = v;
         }
         A.voice[slot].sound = s;
         A.voice[slot].at = 0;
-        if (s == SND_BOOT)
+        if (chime(s))
             A.boot_gain = 1, A.boot_step = 0;
     }
     int stop = g_atomic_int_and((guint *)&A.boot_stop_ms, 0);
@@ -207,7 +212,7 @@ static void on_process(void *unused)
         const float *in = c->data + A.voice[v].at * 2;
         for (int i = 0; i < m; i++) {
             float g = 1;
-            if (s == SND_BOOT) {
+            if (chime(s)) {
                 A.boot_gain = MAX(0, A.boot_gain - A.boot_step);
                 g = A.boot_gain;
             }
@@ -215,7 +220,7 @@ static void on_process(void *unused)
             out[i * 2 + 1] += in[i * 2 + 1] * g;
         }
         A.voice[v].at += m;
-        if (A.voice[v].at >= c->frames || (s == SND_BOOT && A.boot_gain <= 0))
+        if (A.voice[v].at >= c->frames || (chime(s) && A.boot_gain <= 0))
             A.voice[v].sound = -1;
     }
     d->chunk->offset = 0;
@@ -305,14 +310,9 @@ void audio_init(bool enabled)
 void audio_set_muted(bool muted) { A.muted = muted; }
 bool audio_ready(void) { return g_atomic_int_get(&A.streaming) && g_atomic_int_get(&A.clips_ready); }
 
-float audio_boot_length(void)
-{
-    return g_atomic_int_get(&A.clips_ready) ? (float)A.clips[SND_BOOT].frames / RATE : 0;
-}
-
 void audio_play(Sound s)
 {
-    if (!A.enabled || (A.muted && s != SND_BOOT) || !audio_ready())
+    if (!A.enabled || (A.muted && !chime(s)) || !audio_ready())
         return;
     g_atomic_int_or((guint *)&A.requests, 1u << s);
     pw_loop_invoke(pw_thread_loop_get_loop(A.loop), wake, 0, NULL, 0, false, NULL);

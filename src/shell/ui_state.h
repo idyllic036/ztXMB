@@ -17,7 +17,8 @@ typedef struct {
     char *title;
     GPtrArray *entries;
     int sel;
-    bool open;
+    bool open, options;  /* options: opened with triangle */
+    float fade;          /* 0..1, runs evenly in MS_PANEL */
     Spring show, pos;
     bool slider;
     const char *icon;
@@ -56,7 +57,7 @@ typedef struct {
     Panel panel;
     Dialog dlg;
     char *launching;
-    double launch_until;
+    double launched_at, launch_until;
     double moved_at;       /* last cursor move, restarts the glow pulse */
     Hit hits[96];
     int n_hits;

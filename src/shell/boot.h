@@ -7,6 +7,9 @@ void boot_step(void);
 bool boot_locked(void);        /* input only skips the sequence */
 void boot_skip(void);
 float boot_background(void);   /* 0 black .. 1 normal background */
+/* The ribbon's own way from black: how far from preset coldboot1 to
+ * coldboot2 and from there to the time of day. False: not in use. */
+bool boot_presets(float mix[2]);
 float boot_menu(void);         /* opacity of the menu */
 void boot_draw(int w, int h);  /* the logo layers */
 /* True once per login session (marker file in XDG_RUNTIME_DIR). */

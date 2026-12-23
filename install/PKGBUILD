@@ -2,11 +2,11 @@
 pkgname=zrn-xmb
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and GLES2 shell)"
+pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and OpenGL shell)"
 arch=(x86_64)
-license=(custom)
+license=(GPL-2.0-or-later)
 depends=(wlroots0.20 wayland libinput libxkbcommon libevdev freetype2 harfbuzz fontconfig
-  librsvg cairo pango glib2 libglvnd libjpeg-turbo libpng sdl3 libpipewire pipewire systemd-libs python python-pillow
+  librsvg cairo pango glib2 libglvnd libjpeg-turbo libpng sdl3 libpipewire pipewire systemd-libs python python-pillow qt6-base
   xdg-user-dirs brightnessctl wireplumber)
 makedepends=(meson ninja wayland-protocols)
 optdepends=('umu-launcher: Windows games' 'icoutils: icons of Windows games'
@@ -26,5 +26,9 @@ package() {
   install -Dm644 install/zrn-limits.conf "$pkgdir/etc/security/limits.d/90-zrn-xmb.conf"
   install -Dm644 install/comp.conf -t "$pkgdir/etc/zrn-xmb"
   install -Dm644 power/zrn-power.service -t "$pkgdir/usr/lib/systemd/system"
+  # Reads the wave out of your own firmware; from ps3-xmb, GPL-2.0-or-later.
+  install -Dm644 tools/ps3xmb/*.py tools/ps3xmb/firmware_inputs.json -t "$pkgdir/usr/share/zrn-xmb/ps3xmb"
+  install -Dm644 src/shell/wave-original/LICENSE "$pkgdir/usr/share/licenses/zrn-xmb/LICENSE.ps3-xmb"
+  install -Dm644 src/shell/wave-original/ORIGIN "$pkgdir/usr/share/licenses/zrn-xmb/ORIGIN.ps3-xmb"
   install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/zrn-xmb"
 }

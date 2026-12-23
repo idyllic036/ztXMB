@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef HAVE_SYSTEMD
+#include <syslog.h>
+#include <systemd/sd-journal.h>
+#endif
 
 static GPtrArray *apps;
 
@@ -87,9 +91,44 @@ char **desktop_exec_argv(const DesktopApp *a, const char *file)
 
 /* ---- starting --------------------------------------------------------- */
 
-static void child_setup(gpointer unused)
+/* Its log identifier: "zrn-app-" and at most 40 of [a-z0-9-]. */
+static char *log_name(const char *name)
 {
-    (void)unused;
+    GString *s = g_string_new("zrn-app-");
+    gsize head = s->len;
+    for (const char *p = name; *p && s->len < head + 40; p++) {
+        if (g_ascii_isalnum(*p))
+            g_string_append_c(s, g_ascii_tolower(*p));
+        else if (s->len > head && s->str[s->len - 1] != '-')
+            g_string_append_c(s, '-');
+    }
+    while (s->len > head && s->str[s->len - 1] == '-')
+        g_string_truncate(s, s->len - 1);
+    if (s->len == head) /* a name without any of these letters */
+        g_string_append(s, "program");
+    return g_string_free(s, FALSE);
+}
+
+/* A stream into the journal, or -1. */
+static int log_stream(const char *ident)
+{
+#ifdef HAVE_SYSTEMD
+    int fd = ident ? sd_journal_stream_fd(ident, LOG_INFO, 0) : -1;
+    return fd < 0 ? -1 : fd;
+#else
+    (void)ident;
+    return -1;
+#endif
+}
+
+/* Runs between fork and exec: nothing here may allocate or lock. */
+static void child_setup(gpointer log)
+{
+    int fd = GPOINTER_TO_INT(log);
+    if (fd >= 0) {
+        dup2(fd, STDOUT_FILENO);
+        dup2(fd, STDERR_FILENO);
+    }
     setsid();
     sigset_t none;
     sigemptyset(&none);
@@ -97,21 +136,25 @@ static void child_setup(gpointer unused)
     signal(SIGPIPE, SIG_DFL);
 }
 
-bool launch_argv(const char *const *argv, const char *cwd, const char *name)
+/* ident: under what name its output goes to the journal; NULL = as ours. */
+static bool launch(const char *const *argv, const char *cwd, const char *name, const char *ident)
 {
     if (app.dry_run) {
         char *line = g_strjoinv(" ", (char **)argv);
-        g_printerr("dry-run: launch %s\n", line);
+        g_printerr("dry-run: launch %s%s%s\n", line, ident ? " as " : "", ident ? ident : "");
         g_free(line);
         ui_launching(name);
         return true;
     }
     GError *err = NULL;
+    int log = log_stream(ident);
     /* Without DO_NOT_REAP_CHILD GLib forks twice: init adopts the program. */
     bool ok = g_spawn_async(cwd && *cwd && g_file_test(cwd, G_FILE_TEST_IS_DIR) ? cwd
                                                                                : g_get_home_dir(),
-                            (char **)argv, NULL, G_SPAWN_SEARCH_PATH, child_setup, NULL, NULL,
-                            &err);
+                            (char **)argv, NULL, G_SPAWN_SEARCH_PATH, child_setup,
+                            GINT_TO_POINTER(log), NULL, &err);
+    if (log >= 0)
+        close(log);
     if (!ok) {
         char *body = g_strdup_printf("%s cannot be started.\n%s", name, err->message);
         dialog_message(NULL, body);
@@ -121,6 +164,12 @@ bool launch_argv(const char *const *argv, const char *cwd, const char *name)
     }
     ui_launching(name);
     return true;
+}
+
+/* For zrn-games, which names the log of each game itself. */
+bool launch_argv(const char *const *argv, const char *cwd, const char *name)
+{
+    return launch(argv, cwd, name, NULL);
 }
 
 void open_with(const char *key, const char *def, const char *file, const char *name)
@@ -141,7 +190,10 @@ void open_with(const char *key, const char *def, const char *file, const char *n
             g_ptr_array_add(a, *w);
         g_ptr_array_add(a, (char *)file); /* always absolute: never an option */
         g_ptr_array_add(a, NULL);
-        launch_argv((const char *const *)a->pdata, NULL, name);
+        char *base = g_path_get_basename(words[0]), *ident = log_name(base);
+        launch((const char *const *)a->pdata, NULL, name, ident);
+        g_free(ident);
+        g_free(base);
         g_ptr_array_free(a, TRUE);
     }
     g_strfreev(words);
@@ -193,7 +245,9 @@ static void start_app(const DesktopApp *a)
         dialog_message(a->name, "The application's start command is not valid.");
         return;
     }
-    launch_argv((const char *const *)argv, a->path, a->name);
+    char *ident = log_name(a->name);
+    launch((const char *const *)argv, a->path, a->name, ident);
+    g_free(ident);
     g_strfreev(argv);
 }
 

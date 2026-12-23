@@ -728,20 +728,9 @@ static const struct wl_registry_listener reg_listener = {reg_global, reg_remove}
 static bool egl_start(void)
 {
     C.egl = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, C.display, NULL);
-    if (!C.egl || !eglInitialize(C.egl, NULL, NULL) || !eglBindAPI(EGL_OPENGL_ES_API))
+    if (!C.egl || !eglInitialize(C.egl, NULL, NULL))
         return false;
-    for (int samples = 4; samples >= 0; samples -= 4) {
-        const EGLint cfg[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-                              EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-                              EGL_SAMPLES, samples, EGL_NONE};
-        const EGLint ctx[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-        EGLint n = 0;
-        if (!eglChooseConfig(C.egl, cfg, &C.conf, 1, &n) || !n)
-            continue;
-        C.ctx = eglCreateContext(C.egl, C.conf, EGL_NO_CONTEXT, ctx);
-        if (C.ctx != EGL_NO_CONTEXT)
-            break;
-    }
+    C.ctx = gfx_context(C.egl, EGL_WINDOW_BIT, &C.conf);
     return C.ctx != EGL_NO_CONTEXT && eglMakeCurrent(C.egl, EGL_NO_SURFACE, EGL_NO_SURFACE, C.ctx);
 }
 

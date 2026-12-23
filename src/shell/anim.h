@@ -32,6 +32,15 @@ static inline void spring_step(Spring *s, float dt)
 static inline bool spring_done(const Spring *s) { return s->x == s->to; }
 static inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static inline float lerpf(float a, float b, float t) { return a + (b - a) * t; }
+/* The original's other curves by number; t = elapsed / duration. */
+static inline float mode1(float t) { return sqrtf(clamp01(t)); }
+static inline float mode3(float t) { return 0.5f - 0.5f * cosf(clamp01(t) * (float)M_PI); }
+/* Mode 4, for moves of 250 ms and more: like mode 5, but slower. */
+static inline float mode4(float t, float seconds)
+{
+    float k = 1 / ((seconds * 60 - 15) * 0.217f + 3.775f);
+    return t <= 0 ? 0 : fminf(1, 1 - powf(1 - k, t * seconds * 60));
+}
 static inline float smooth01(float t)
 {
     t = clamp01(t);

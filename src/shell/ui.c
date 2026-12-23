@@ -1,3 +1,4 @@
+#include "gameboot.h"
 #include "ui.h"
 #include "audio.h"
 #include "ui_state.h"
@@ -77,7 +78,7 @@ Item *ui_item(Level *l, const char *key, const char *title, const char *sub)
 void item_icon(Item *it, ImgKind kind, const char *name, const char *fallback)
 {
     g_free(it->icon.name);
-    it->icon = (IconRef){kind, g_strdup(name), fallback};
+    it->icon = (IconRef){.kind = kind, .name = g_strdup(name), .fallback = fallback};
 }
 
 void ui_note(Level *l, const char *text)
@@ -215,6 +216,7 @@ void panel_show(void)
     if (!ui.panel.entries->len && !ui.panel.slider)
         return;
     ui.panel.open = true;
+    ui.panel.options = false;
     ui.panel.show.to = 1;
     spring_set(&ui.panel.pos, ui.panel.sel, M.MS_ITEM);
 }
@@ -320,6 +322,7 @@ static void dialog_begin(DialogKind kind, const char *title, const char *body)
     g_ptr_array_set_size(d->lines, 0);
     d->open = true;
     d->show.to = 1;
+    d->show.rate = ease_rate(M.MS_DIALOG);
 }
 
 void dialog_message(const char *title, const char *body) { dialog_begin(DLG_MESSAGE, title, body); }
@@ -373,6 +376,7 @@ void dialog_close(void)
 {
     ui.dlg.open = false;
     ui.dlg.show.to = 0;
+    ui.dlg.show.rate = ease_rate(200);
 }
 
 static void dialog_button(Button b)
@@ -420,8 +424,11 @@ static void dialog_button(Button b)
 
 void ui_launching(const char *name)
 {
-    g_free(ui.launching);
+    char *old = ui.launching;
+    if (!ui.launching)
+        ui.launched_at = app.now;
     ui.launching = g_strdup(name);
+    g_free(old);
     /* Without the manager protocol nobody tells us when the window is up. */
     ui.launch_until = app.now + (app.have_manager ? M.LAUNCH_WAIT_S : 3);
 }
@@ -429,6 +436,7 @@ void ui_launching(const char *name)
 void ui_launch_done(void)
 {
     g_clear_pointer(&ui.launching, g_free);
+    gameboot_stop();
 }
 
 /* ---- input ------------------------------------------------------------ */
@@ -473,7 +481,7 @@ void ui_button(Button b, bool repeat)
     if (app.mode == MODE_HIDDEN || app.now < deaf_until)
         return;
     if (ui.launching) {
-        if (b == B_CIRCLE && !repeat) /* stop waiting; the app is not killed */
+        if (b == B_CIRCLE && !repeat && !gameboot_locked()) /* stop waiting; the app is not killed */
             ui_launch_done();
         return;
     }
@@ -535,6 +543,7 @@ void ui_button(Button b, bool repeat)
                 audio_play(SND_OPTION);
                 ui.panel.sel = 0;
                 panel_show();
+                ui.panel.options = true;
             }
         }
         break;
@@ -616,6 +625,7 @@ void ui_step(float dt)
     spring_step(&ui.depth_pos, dt);
     spring_step(&ui.visible, dt);
     spring_step(&ui.panel.show, dt);
+    ui.panel.fade = clamp01(ui.panel.fade + (ui.panel.open ? dt : -dt) * 1000 / M.MS_PANEL);
     spring_step(&ui.panel.pos, dt);
     spring_step(&ui.panel.bar, dt);
     spring_step(&ui.dlg.show, dt);

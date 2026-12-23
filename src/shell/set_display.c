@@ -1,8 +1,14 @@
-/* Display Settings: backlight and overscan. */
+/* Display Settings: backlight, overscan, and the log on the internal panel. */
 #include "settings.h"
 #include "util.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
+#ifdef __linux__
+#include <glib-unix.h>
+#include <sys/inotify.h>
+#include <unistd.h>
+#endif
 
 static char *light;         /* name below /sys/class/backlight */
 static int want = -1;
@@ -84,10 +90,152 @@ static void act_overscan(Item *it)
     panel_show();
 }
 
+/* ---- log screen (docs/CONTRACT.md) ------------------------------------ */
+
+#define LOG_STATE "zrn-xmb-log.state" /* there while the log is on the panel */
+
+static struct { bool on, detailed; int light; } lg;
+
+static char *log_conf(void) { return g_build_filename(g_get_user_config_dir(), "zrn-xmb", "logscreen.conf", NULL); }
+
+static void log_load(void)
+{
+    char *path = log_conf(), *text = NULL;
+    lg.on = true, lg.detailed = false, lg.light = 30;
+    g_file_get_contents(path, &text, NULL, NULL);
+    char **lines = g_strsplit(text ? text : "", "\n", -1);
+    for (char **i = lines; *i; i++) {
+        char *eq = strchr(*i, '=');
+        if (!eq)
+            continue;
+        *eq = 0;
+        const char *key = g_strstrip(*i), *val = g_strstrip(eq + 1);
+        if (!strcmp(key, "enabled"))
+            lg.on = strcmp(val, "false") != 0;
+        else if (!strcmp(key, "brightness"))
+            lg.light = CLAMP(atoi(val), 1, 100);
+        else if (!strcmp(key, "detail"))
+            lg.detailed = !strcmp(val, "detailed");
+    }
+    g_strfreev(lines);
+    g_free(text);
+    g_free(path);
+}
+
+static void log_save(void)
+{
+    char *path = log_conf(), *dir = g_path_get_dirname(path);
+    char *text = g_strdup_printf("enabled = %s\nbrightness = %d\ndetail = %s\n", lg.on ? "true" : "false",
+                                 lg.light, lg.detailed ? "detailed" : "normal");
+    GError *err = NULL;
+    g_mkdir_with_parents(dir, 0700);
+    if (!g_file_set_contents(path, text, -1, &err)) { /* a new file, renamed over the old one */
+        dialog_message(NULL, err->message);
+        g_error_free(err);
+    }
+    g_free(text);
+    g_free(dir);
+    g_free(path);
+    ui_rebuild("set:display");
+}
+
+static void set_log(const char *arg, int v)
+{
+    log_load(); /* somebody may have edited the file */
+    if (!strcmp(arg, "on"))
+        lg.on = v;
+    else if (!strcmp(arg, "light"))
+        lg.light = v;
+    else
+        lg.detailed = v;
+    log_save();
+}
+
+static void set_log_light(const char *arg, int v)
+{
+    (void)arg;
+    set_log("light", v);
+}
+
+static void act_log(Item *it)
+{
+    panel_begin(it->title);
+    panel_add(SYS("msg_on", "On"), lg.on, set_log, "on", 1);
+    panel_add(SYS("msg_off", "Off"), !lg.on, set_log, "on", 0);
+    panel_show();
+}
+
+static void act_log_light(Item *it)
+{
+    panel_slider(it->title, "display", MAX(5, (lg.light + 2) / 5 * 5), 5, 5, set_log_light);
+}
+
+static void act_log_detail(Item *it)
+{
+    panel_begin(it->title);
+    panel_add("Normal", !lg.detailed, set_log, "detail", 0);
+    panel_add("Detailed", lg.detailed, set_log, "detail", 1);
+    panel_show();
+}
+
+#ifdef __linux__
+static gboolean runtime_dir_changed(int fd, GIOCondition c, void *unused)
+{
+    char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+    bool hit = false;
+    ssize_t n;
+    (void)c, (void)unused;
+    while ((n = read(fd, buf, sizeof buf)) > 0)
+        for (char *p = buf; p < buf + n;) {
+            const struct inotify_event *e = (const void *)p;
+            hit |= (e->len && !strcmp(e->name, LOG_STATE)) || (e->mask & IN_Q_OVERFLOW);
+            p += sizeof *e + e->len;
+        }
+    if (hit)
+        ui_rebuild("set:display");
+    return G_SOURCE_CONTINUE;
+}
+#endif
+
+/* Also has the rows follow the file from the first look on. */
+static bool log_in_use(void)
+{
+    const char *dir = g_getenv("XDG_RUNTIME_DIR");
+    if (!dir || !*dir)
+        return false;
+#ifdef __linux__
+    static int fd = -1;
+    if (fd < 0 && (fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) >= 0) {
+        inotify_add_watch(fd, dir, IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO);
+        g_unix_fd_add(fd, G_IO_IN, runtime_dir_changed, NULL);
+    }
+#endif
+    char *path = g_build_filename(dir, LOG_STATE, NULL);
+    bool there = g_file_test(path, G_FILE_TEST_EXISTS);
+    g_free(path);
+    return there;
+}
+
+static void log_rows(Level *l)
+{
+    char v[16];
+    log_load();
+    g_snprintf(v, sizeof v, "%d%%", lg.light);
+    set_row(l, "log", "Log Screen", "Shows messages of the system and of running programs on the internal screen.",
+            lg.on ? SYS("msg_on", "On") : SYS("msg_off", "Off"), act_log);
+    set_row(l, "log-light", "Log Screen Brightness", "Adjusts the brightness of the internal screen.", v,
+            act_log_light);
+    set_row(l, "log-detail", "Log Detail", "Sets how much is logged. Detailed logs can slow down games.",
+            lg.detailed ? "Detailed" : "Normal", act_log_detail);
+}
+
 void display_populate(Level *l)
 {
     char v[16];
-    int p = percent();
+    bool log = log_in_use();
+    if (log)
+        log_rows(l);
+    int p = log ? -1 : percent(); /* the log screen has the same backlight */
     if (p >= 0) {
         g_snprintf(v, sizeof v, "%d%%", p);
         set_row(l, "light", SYS("msg_brightness", "Brightness"), "Adjusts the brightness of the screen.",
