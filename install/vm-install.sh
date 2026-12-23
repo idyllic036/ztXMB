@@ -9,7 +9,13 @@ bsdtar -xf "$ISO" -C iso arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initram
 UUID=$(bsdtar -tf "$ISO" | sed -n 's|^boot/\(.*\)\.uuid$|\1|p')
 if [ "$RUN" = install-arch.sh ]; then rm -f zrn-arch.img; truncate -s 24G zrn-arch.img; fi
 cp /usr/share/edk2/x64/OVMF_VARS.4m.fd vars.fd
-cp "$RUN" *.txt serve/; ln -sfn /var/cache/pacman/pkg serve/pkg   # this Arch machine's own cache, read only
+cp "$RUN" *.txt serve/; 
+# Local package set: this Arch machine's cache and databases (read only), plus
+# pkgs-extra/ for what the cache lacks. Links only, nothing is copied.
+rm -rf serve/pkg; mkdir serve/pkg
+find /var/cache/pacman/pkg -maxdepth 1 -name '*.pkg.tar.zst*' -exec ln -s -t serve/pkg {} +
+for r in core extra multilib; do ln -s /var/lib/pacman/sync/$r.db serve/pkg/; done
+[ -d pkgs-extra ] && find "$W/pkgs-extra" -type f -exec ln -sf -t serve/pkg {} +
 python3 -I -m http.server 8917 --bind 127.0.0.1 --directory serve >http.log 2>&1 & H=$!
 trap 'kill $H' EXIT
 qemu-system-x86_64 -name zrn-arch-install -machine q35,accel=kvm -cpu host -smp 3 -m 2560 \

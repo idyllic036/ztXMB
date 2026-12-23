@@ -7,18 +7,15 @@ BASE=http://10.0.2.2:8917; D=/dev/nvme0n1; R=/mnt
 [ "$(tr -d ' ' < /sys/block/nvme0n1/device/serial)" = zrnimage ]
 mount ${D}p2 $R; mount ${D}p1 $R/boot
 get() { curl -fsS "$BASE/$1" -o "$2"; }
-timedatectl set-ntp true; until [ "$(timedatectl show -P NTPSynchronized)" = yes ]; do sleep 1; done
+timedatectl set-ntp true; for i in {1..30}; do [ "$(timedatectl show -P NTPSynchronized)" = yes ] && break; sleep 1; done
 W=$R/home/zerone/.zrn-build; rm -rf $W; mkdir -p $W
 get packages-games.txt /tmp/pg.txt
 get PKGBUILD $W/PKGBUILD; get zrn-xmb-src.tar.gz $W/zrn-xmb-src.tar.gz
 arch-chroot $R chown -R zerone: /home/zerone/.zrn-build
 echo "ZRN-STEP games"
 cp $R/etc/pacman.d/mirrorlist /tmp/ml
-sed -i '1i CacheServer = http://10.0.2.2:8917/pkg' $R/etc/pacman.d/mirrorlist
-for try in 1 2 3 4 5 6 7 8; do
-arch-chroot $R pacman -Syu --disable-download-timeout --needed --noconfirm --noprogressbar $(grep -v '^#' /tmp/pg.txt) && break
-echo "ZRN-RETRY $try"; [ $try -lt 8 ]; sleep 10
-done
+echo "Server = $BASE/pkg" > $R/etc/pacman.d/mirrorlist
+arch-chroot $R pacman -Syu --needed --noconfirm --noprogressbar $(grep -v '^#' /tmp/pg.txt)
 cp /tmp/ml $R/etc/pacman.d/mirrorlist
 echo "ZRN-STEP xmb"
 arch-chroot $R runuser -u zerone -- bash -c 'cd ~/.zrn-build && makepkg -f --noconfirm'

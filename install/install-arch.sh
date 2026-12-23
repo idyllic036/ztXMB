@@ -24,25 +24,23 @@ mkfs.ext4 -qL zrnroot ${D}p2
 mount ${D}p2 /mnt; mount --mkdir -o umask=0077 ${D}p1 /mnt/boot
 
 echo "ZRN-STEP packages"
-timedatectl set-ntp true; until [ "$(timedatectl show -P NTPSynchronized)" = yes ]; do sleep 1; done
-sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 4\\nDisableDownloadTimeout/; /^#\[multilib\]/,/^#Include/ s/^#//' /etc/pacman.conf
-echo 'CacheServer = http://10.0.2.2:8917/pkg
-Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
-Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+timedatectl set-ntp true; for i in {1..30}; do [ "$(timedatectl show -P NTPSynchronized)" = yes ] && break; sleep 1; done; date
+sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 5/; /^#\[multilib\]/,/^#Include/ s/^#//' /etc/pacman.conf
+# All packages and databases come from the build machine (vm-install.sh);
+# signatures are still checked.
+echo "Server = $BASE/pkg" > /etc/pacman.d/mirrorlist
 systemctl start pacman-init.service
 pacman -Sy --noconfirm --noprogressbar archlinux-keyring
-# Finished downloads stay in the target's cache, so a retry only fetches the rest.
-for try in 1 2 3 4 5 6 7 8; do
-  pacstrap -K /mnt $(grep -v '^#' /tmp/packages.txt) --noprogressbar && break
-  echo "ZRN-RETRY $try"; [ $try -lt 8 ]; sleep 10
-done
+pacstrap -K /mnt $(grep -v '^#' /tmp/packages.txt) --noprogressbar
 
 echo "ZRN-STEP configure"
 R=/mnt
 echo "UUID=$(blkid -s UUID -o value ${D}p2) / ext4 rw,relatime,x-systemd.growfs 0 1
 UUID=$(blkid -s UUID -o value ${D}p1) /boot vfat rw,umask=0077 0 2" > $R/etc/fstab
 sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' $R/etc/pacman.conf
-sed -i "/^CacheServer/d" $R/etc/pacman.d/mirrorlist
+echo 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://sg.mirrors.cicku.me/archlinux/$repo/os/$arch
+Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch' > $R/etc/pacman.d/mirrorlist
 echo "$HOST" > $R/etc/hostname
 printf '127.0.0.1 localhost\n::1 localhost\n127.0.1.1 %s\n' "$HOST" > $R/etc/hosts
 echo 'en_US.UTF-8 UTF-8' > $R/etc/locale.gen; echo 'LANG=en_US.UTF-8' > $R/etc/locale.conf
