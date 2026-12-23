@@ -4,6 +4,19 @@ An XMB-style (PS3 XrossMediaBar) session for Arch Linux, in C11. No existing DE
 or third-party shell. Target: ASUS TUF A15 FA506NCR, Ryzen 7 7435HS (no iGPU),
 RTX 3050 Mobile (nvidia-open), 1920x1080@144 internal panel, optional HDMI TV.
 
+## Design rule (user decision, 2026-12-23): 1:1
+The UI must match the PS3 XMB one to one: layout, sizes, spacing, type, icons,
+glow, motion, timing, sounds, wave. The extracted resources and the measured
+values in docs/xmb-spec.md decide; taste does not. Where nothing is measured,
+use the closest published reference and list the value in docs/shell.md as
+"not confirmed".
+Everything the PS3 did not have (Proton, emulators, keyboard-as-gamepad,
+Bluetooth, brightness...) uses only patterns the PS3 has: the settings list
+with its value column, the right-side option panel, the full-screen dialog
+with X Enter / O Back hints, the button-assignment screen, the progress screen,
+the on-screen messages. Same fonts, wording style, icon style and sounds. No
+new widgets, no toolkit windows, no web-style cards.
+
 ## Programs
 | Program | Dir | Role |
 |---|---|---|
