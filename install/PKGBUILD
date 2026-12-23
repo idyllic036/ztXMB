@@ -1,13 +1,13 @@
 # Built from a source tarball made by install/make-dist.sh. Contains no Sony files.
 pkgname=zrn-xmb
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and OpenGL shell)"
 arch=(x86_64)
 license=(GPL-2.0-or-later)
 depends=(wlroots0.20 libdrm ttf-dejavu wayland libinput libxkbcommon libevdev freetype2 harfbuzz fontconfig
   librsvg cairo pango glib2 libglvnd libjpeg-turbo libpng sdl3 libpipewire pipewire systemd-libs python python-pillow qt6-base
-  xdg-user-dirs brightnessctl wireplumber)
+  xdg-user-dirs brightnessctl wireplumber udisks2)
 makedepends=(meson ninja wayland-protocols)
 optdepends=('umu-launcher: Windows games' 'icoutils: icons of Windows games'
   'networkmanager: network settings' 'bluez-utils: Bluetooth settings'
@@ -21,7 +21,9 @@ build() { arch-meson zrn-xmb build; meson compile -C build; }
 package() {
   meson install -C build --destdir "$pkgdir"
   cd zrn-xmb
-  install -Dm755 install/zrn-xmb-session install/zrn-proton tools/zrn-xmb-extract power/zrn-power games/zrn-games -t "$pkgdir/usr/bin"
+  install -Dm755 install/zrn-xmb-session install/zrn-proton tools/zrn-xmb-extract power/zrn-power games/zrn-{games,drives,files} -t "$pkgdir/usr/bin"
+  install -Dm644 games/pc-games.tsv.gz -t "$pkgdir/usr/share/zrn-xmb"
+  install -Dm644 games/pc-games.LICENSE -t "$pkgdir/usr/share/licenses/zrn-xmb"
   install -Dm644 install/zrn-xmb.desktop -t "$pkgdir/usr/share/wayland-sessions"
   install -Dm644 install/zrn-limits.conf "$pkgdir/etc/security/limits.d/90-zrn-xmb.conf"
   install -Dm644 install/comp.conf -t "$pkgdir/etc/zrn-xmb"

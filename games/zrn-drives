@@ -5,33 +5,42 @@
   zrn-drives list          that line once         zrn-drives mount ID | eject ID
 Internal disks, EFI and recovery partitions are left alone.
 """
-import json, os, sys
-from gi.repository import Gio, GLib
+import json, os, select, signal, subprocess, sys, time
 
 U = "org.freedesktop.UDisks2"
-FS, BLOCK, PART, DRIVE = (f"{U}.{n}" for n in ("Filesystem", "Block", "Partition", "Drive"))
+FS, BLOCK, PART, DRIVE, LOCKED = (f"{U}.{n}" for n in ("Filesystem", "Block", "Partition", "Drive", "Encrypted"))
 # EFI system, Microsoft reserved, Windows recovery, Apple recovery and boot
 HIDDEN = {"c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "e3c9e316-0b5c-4db8-817d-f92df00215ae",
           "de94bba4-06d1-4d40-a16a-bfd50179d6ac", "5265636f-7665-11aa-aa11-00306543ecac",
           "426f6f74-0000-11aa-aa11-00306543ecac", "0xef", "0x27"}
-QUIET = {"auth.no_user_interaction": GLib.Variant("b", True)}
 why = {}  # object path -> why it is not mounted, or read-only
 
 
-def text(b):
-    return bytes(b or b"").rstrip(b"\0").decode("utf-8", "replace")
+class Failed(Exception):
+    """What udisks2 answered"""
 
 
-def connect():
+def call(path, iface, method, *args, wait=60):
+    """D-Bus with busctl, which every systemd has; no Python library is needed."""
     try:
-        m = Gio.DBusObjectManagerClient.new_for_bus_sync(
-            Gio.BusType.SYSTEM, Gio.DBusObjectManagerClientFlags.NONE, U, "/org/freedesktop/UDisks2",
-            None, None, None)
-    except GLib.Error:
-        m = None
-    if not m or not m.get_name_owner():
-        fail("The service for drives (udisks2) is not running.")
-    return m
+        r = subprocess.run(["busctl", "--system", "--json=short", f"--timeout={wait}", "call", U, path, iface, method, *args],
+                           capture_output=True, timeout=wait + 5)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Failed(str(e))
+    if r.returncode:
+        raise Failed(r.stderr.decode("utf-8", "replace").strip())
+    return json.loads(r.stdout or b"{}").get("data")
+
+
+def objects():
+    """{path: {interface: {property: value}}}"""
+    try:
+        data = call("/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
+    except (Failed, ValueError, TypeError, IndexError) as e:
+        print("zrn-drives:", e, file=sys.stderr)
+        return None
+    return {p: {i: {k: v.get("data") for k, v in props.items()} for i, props in ifaces.items()}
+            for p, ifaces in data.items()}
 
 
 def fail(reason):
@@ -39,193 +48,189 @@ def fail(reason):
     sys.exit(1)
 
 
-def prop(obj, iface, name, default=None):
-    i = obj.get_interface(iface) if obj else None
-    v = i.get_cached_property(name) if i else None
-    return default if v is None else v.unpack()
+def text(b):
+    return bytes(b or []).rstrip(b"\0").decode("utf-8", "replace")
 
 
-def drive_of(m, obj):
-    return m.get_object(prop(obj, BLOCK, "Drive", "/") or "/")
+def prop(o, iface, name, default=None):
+    v = o.get(iface, {}).get(name)
+    return default if v is None else v
 
 
-def external(m, obj):
+def external(all_, o):
     """A file system (or a locked one) on a drive that can be unplugged"""
-    d = drive_of(m, obj)
-    if not d or prop(obj, BLOCK, "HintIgnore", False) or prop(obj, BLOCK, "HintSystem", True):
+    d = all_.get(prop(o, BLOCK, "Drive", "/"))
+    if BLOCK not in o or not d or prop(o, BLOCK, "HintIgnore", False) or prop(o, BLOCK, "HintSystem", True):
         return False
     if prop(d, DRIVE, "ConnectionBus", "") not in ("usb", "sdio", "ieee1394") and \
             not (prop(d, DRIVE, "Removable", False) or prop(d, DRIVE, "MediaRemovable", False)):
         return False
-    if prop(obj, PART, "Type", "").lower() in HIDDEN:
-        return False
-    return prop(obj, BLOCK, "IdUsage", "") in ("filesystem", "crypto")
+    return prop(o, PART, "Type", "").lower() not in HIDDEN and (FS in o or LOCKED in o)
 
 
-def key(obj):
-    return prop(obj, PART, "UUID") or prop(obj, BLOCK, "IdUUID") or \
-        text(prop(obj, BLOCK, "Device")).rsplit("/", 1)[-1]
+def key(o):
+    return prop(o, PART, "UUID") or prop(o, BLOCK, "IdUUID") or text(prop(o, BLOCK, "Device")).rsplit("/", 1)[-1]
 
 
-def mounted(obj):
-    """Where it is, read afresh: the cached value lags behind a mount we just made."""
-    fs = obj.get_interface(FS)
-    if not fs:
-        return None
-    try:
-        v = fs.call_sync("org.freedesktop.DBus.Properties.Get", GLib.Variant("(ss)", (FS, "MountPoints")),
-                         0, 5000, None).unpack()[0]
-    except GLib.Error:
-        return None
-    return text(v[0]) if v else None
+def mounted(o):
+    points = prop(o, FS, "MountPoints", [])
+    return text(points[0]) if points else None
 
 
-def describe(m, obj):
-    d, path = drive_of(m, obj), mounted(obj)
-    name = prop(obj, BLOCK, "IdLabel", "") or prop(obj, PART, "Name", "") or \
+def describe(all_, path, o):
+    d, where = all_[prop(o, BLOCK, "Drive")], mounted(o)
+    name = prop(o, BLOCK, "IdLabel") or prop(o, PART, "Name") or \
         " ".join((prop(d, DRIVE, "Vendor", "") + " " + prop(d, DRIVE, "Model", "")).split()) or "USB"
-    size, free, ro = prop(obj, BLOCK, "Size", 0), 0, bool(prop(obj, BLOCK, "ReadOnly", False))
-    if path:
+    size, free, ro = prop(o, BLOCK, "Size", 0), 0, bool(prop(o, BLOCK, "ReadOnly", False))
+    if where:
         try:
-            s = os.statvfs(path)
+            s = os.statvfs(where)
             size, free, ro = s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize, bool(s.f_flag & os.ST_RDONLY)
         except OSError:
-            path = None
-    reason = why.get(obj.get_object_path())
-    if prop(obj, BLOCK, "IdUsage") == "crypto":
+            where = None
+    reason = why.get(path)
+    if LOCKED in o and FS not in o:
         reason = "This drive is encrypted. It cannot be opened here."
-    elif not path:
-        reason = reason or "The drive is not mounted."
+    elif not where:
+        reason = reason if reason and "read-only" not in reason else "The drive is not mounted."
     elif ro:
         reason = reason or "The drive is read-only."
     else:
         reason = None
-    return {"id": key(obj), "name": "".join(c if c.isprintable() else "?" for c in name), "path": path,
-            "fs": prop(obj, BLOCK, "IdType", ""), "size": size, "free": free, "readonly": ro, "why": reason}
+    return {"id": key(o), "name": "".join(c if c.isprintable() else "?" for c in name), "path": where,
+            "fs": prop(o, BLOCK, "IdType", ""), "size": size, "free": free, "readonly": ro, "why": reason}
 
 
-def mount(obj):
+def mount(path, o):
     """Ordinary first, then read-only: a Windows drive that was not shut down cleanly allows only that."""
-    fs, o = obj.get_interface(FS), obj.get_object_path()
-    if not fs or mounted(obj):
+    if FS not in o or mounted(o):
         return
-    why.pop(o, None)
-    error = ""
-    for options in ({}, {"options": GLib.Variant("s", "ro")}):
+    why.pop(path, None)
+    ntfs, error = prop(o, BLOCK, "IdType") == "ntfs", ""
+    for options in ([], ["options", "s", "ro"]):
         try:
-            fs.call_sync("Mount", GLib.Variant("(a{sv})", ({**QUIET, **options},)), 0, 60000, None)
-        except GLib.Error as e:
-            if "AlreadyMounted" in e.message:
+            call(path, FS, "Mount", "a{sv}", str(1 + bool(options)), "auth.no_user_interaction", "b", "true", *options)
+        except Failed as e:
+            if "already mounted" in str(e).lower():
                 return
-            error = e.message
-            if "NotAuthorized" in error:
+            error = str(e)
+            if "not authorized" in error.lower():
                 break
             continue
         if options:
-            why[o] = "Windows did not shut this drive down completely, so it is read-only." \
-                if prop(obj, BLOCK, "IdType") == "ntfs" else "The drive has errors, so it is read-only."
+            why[path] = "Windows did not shut this drive down completely, so it is read-only." if ntfs else \
+                "The drive has errors, so it is read-only."
         return
     print("zrn-drives:", error, file=sys.stderr)
-    why[o] = "You have no access to this drive." if "NotAuthorized" in error else \
+    why[path] = "You have no access to this drive." if "not authorized" in error.lower() else \
         "The drive cannot be read. Check it on another computer."
 
 
-def drives(m):
-    found = [o for o in m.get_objects() if o.get_interface(BLOCK) and external(m, o)]
-    return sorted((describe(m, o) for o in found), key=lambda d: (d["name"].casefold(), d["id"]))
+def drives(all_):
+    return sorted((describe(all_, p, o) for p, o in all_.items() if external(all_, o)),
+                  key=lambda d: (d["name"].casefold(), d["id"]))
 
 
-def tell(m):
-    print(json.dumps({"event": "drives", "drives": drives(m)}), flush=True)
-
-
-def by_id(m, wanted):
-    for o in m.get_objects():
-        if o.get_interface(BLOCK) and external(m, o) and key(o) == wanted:
-            return o
+def by_id(all_, wanted):
+    for p, o in all_.items():
+        if external(all_, o) and key(o) == wanted:
+            return p, o
     fail("This drive is no longer there.")
 
 
-def eject(m, obj):
-    d = drive_of(m, obj)
-    for o in m.get_objects():
-        if o.get_interface(FS) and prop(o, BLOCK, "Drive") == d.get_object_path() and mounted(o):
+def eject(all_, o):
+    drive = prop(o, BLOCK, "Drive")
+    d = all_[drive]
+    quiet = ("a{sv}", "1", "auth.no_user_interaction", "b", "true")
+    closed = []
+    for p, x in all_.items():
+        if prop(x, BLOCK, "Drive") == drive and mounted(x):
             try:
-                o.get_interface(FS).call_sync("Unmount", GLib.Variant("(a{sv})", (QUIET,)), 0, 120000, None)
-            except GLib.Error as e:
-                print("zrn-drives:", e.message, file=sys.stderr)
-                fail("The drive is in use. Close the programs that use it." if "busy" in e.message.lower()
+                call(p, FS, "Unmount", *quiet, wait=300)  # writes what is still in memory
+            except Failed as e:
+                print("zrn-drives:", e, file=sys.stderr)
+                now = objects() or {}
+                for q in closed:  # all of it or nothing
+                    if q in now:
+                        mount(q, now[q])
+                fail("The drive is in use. Close the programs that use it." if "busy" in str(e).lower()
                      else "The drive could not be removed.")
+            closed.append(p)
     try:  # everything is written by now; without power the light goes out
         if prop(d, DRIVE, "CanPowerOff", False):
-            d.get_interface(DRIVE).call_sync("PowerOff", GLib.Variant("(a{sv})", (QUIET,)), 0, 30000, None)
+            call(drive, DRIVE, "PowerOff", *quiet)
         elif prop(d, DRIVE, "Ejectable", False):
-            d.get_interface(DRIVE).call_sync("Eject", GLib.Variant("(a{sv})", (QUIET,)), 0, 30000, None)
-    except GLib.Error as e:
-        print("zrn-drives:", e.message, file=sys.stderr)
+            call(drive, DRIVE, "Eject", *quiet)
+    except Failed as e:
+        print("zrn-drives:", e, file=sys.stderr)
     print(json.dumps({"ok": True}))
 
 
-def watch(m):
-    loop, state = GLib.MainLoop(), {"timer": 0, "last": None, "tried": set()}
-
-    def settle():
-        state["timer"] = 0
-        here = set()
-        for o in m.get_objects():
-            if o.get_interface(BLOCK) and external(m, o):
-                here.add(o.get_object_path())
-                if o.get_object_path() not in state["tried"]:  # once: an unmounted drive stays so
-                    mount(o)
-        state["tried"] = here
-        for gone in set(why) - here:
-            del why[gone]
-        now = drives(m)
-        if now != state["last"]:
-            state["last"] = now
-            print(json.dumps({"event": "drives", "drives": now}), flush=True)
-        return False
-
-    def soon(*_):
-        if not state["timer"]:  # one plug makes a dozen signals
-            state["timer"] = GLib.timeout_add(300, settle)
-
-    def often():
-        soon()  # free space
-        return True
-
-    def owner(*_):
-        if not m.get_name_owner():
-            fail("The service for drives (udisks2) has stopped.")
-    for s in ("object-added", "object-removed", "interface-added", "interface-removed",
-              "interface-proxy-properties-changed"):
-        m.connect(s, soon)
-    m.connect("notify::name-owner", owner)
-    GLib.timeout_add_seconds(20, often)
-    GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
-                      lambda *_: bool(os.read(0, 4096)) or loop.quit())
-    settle()
-    loop.run()
+def watch():
+    """Woken by udev and by changes of the mount table."""
+    monitor = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=block"],
+                               stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    tried, last, silent = set(), None, 0
+    try:
+        with open("/proc/self/mountinfo", "rb") as mounts:
+            poll = select.poll()
+            poll.register(0, select.POLLIN | select.POLLHUP)
+            poll.register(monitor.stdout, select.POLLIN | select.POLLHUP)
+            poll.register(mounts, select.POLLPRI)
+            while True:
+                all_ = objects()
+                silent = 0 if all_ is not None else silent + 1
+                if silent > 3:
+                    fail("The service for drives (udisks2) is not running.")
+                if all_ is not None:
+                    here = {p for p, o in all_.items() if external(all_, o)}
+                    fresh = here - tried  # once: a drive that was unmounted stays so
+                    tried = here
+                    for gone in set(why) - here:
+                        del why[gone]
+                    for p in sorted(fresh):
+                        mount(p, all_[p])
+                    if fresh:
+                        all_ = objects() or all_
+                    now = drives(all_)
+                    if now != last:
+                        last = now
+                        print(json.dumps({"event": "drives", "drives": now}), flush=True)
+                # Free space changes without a signal; without a drive there is nothing to look at.
+                ready = poll.poll(2000 if all_ is None else 20000 if last else None)
+                if any(fd == 0 for fd, _ in ready) and not os.read(0, 4096):
+                    return
+                if any(fd == monitor.stdout.fileno() for fd, _ in ready):
+                    time.sleep(0.7)  # one plug makes a dozen events, and udisks2 needs a moment
+                    if not os.read(monitor.stdout.fileno(), 1 << 16):
+                        fail("The service for devices (udev) has stopped.")
+    finally:
+        monitor.terminate()
 
 
 def main(a):
-    if a in (["watch"], ["list"]) or len(a) == 2 and a[0] in ("mount", "eject"):
-        m = connect()
-        if a[0] == "watch":
-            watch(m)
-        elif a[0] == "list":
-            tell(m)
-        elif a[0] == "eject":
-            eject(m, by_id(m, a[1]))
-        else:
-            o = by_id(m, a[1])
-            mount(o)
-            if not mounted(o):
-                fail(why.get(o.get_object_path(), "The drive could not be mounted."))
-            print(json.dumps({"ok": True}))
-        return 0
-    print(__doc__.strip(), file=sys.stderr)
-    return 2
+    if a == ["watch"]:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        watch()
+    elif a == ["list"] or len(a) == 2 and a[0] in ("mount", "eject"):
+        all_ = objects()
+        if all_ is None:
+            fail("The service for drives (udisks2) is not running.")
+        if a[0] == "list":
+            print(json.dumps({"event": "drives", "drives": drives(all_)}))
+            return 0
+        path, o = by_id(all_, a[1])
+        if a[0] == "eject":
+            eject(all_, o)
+            return 0
+        mount(path, o)
+        if not mounted((objects() or {}).get(path, {})):
+            fail(why.get(path, "The drive could not be mounted."))
+        print(json.dumps({"ok": True}))
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

@@ -67,6 +67,21 @@ Titles come from the disc; for PS1 and PS2 from the disc's number and the list
 in the emulator. `.chd`, `.gz` and `.ecm` files are named after the file. A `.png` with the game's name beside it is its icon. `remove` only hides
 a game; `add PATH` brings it back.
 
+## Games on USB drives
+`zrn-drives` mounts an external drive when it is plugged in (a Windows drive that was
+not shut down completely: read-only). `zrn-games scan PATH` searches it and `choose`
+adds what the user ticked; nothing on the drive is changed.
+
+- Windows: folder and program are looked up in `pc-games.tsv.gz`, 44100 PC games made by
+  `tools/game-index.py` from the Ludusavi manifest (MIT; data from PCGamingWiki). With so
+  many games every short word is the name of one, so a name alone is only listed, not ticked.
+  Ticked are games with files that belong to one (Unity, Steam, ...), in a games folder, or
+  whose folder has the full, long name. Installers, tools and system folders are left out.
+- Discs: only by their contents. A Linux or Windows `.iso` is not a game. `.gz` is not looked into.
+- A game on a drive that is not connected stays in the list and says which drive it needs.
+
+Test: about 650 ordinary programs, some with names of games: none ticked, 35 listed.
+
 ## Emulator settings
 Written once, only where no file exists: Vulkan, fullscreen, no wizard, no
 update check, folders in `~/Games`, first port on the keyboard's pad and on real

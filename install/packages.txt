@@ -1,6 +1,6 @@
 # base
 base linux linux-headers linux-firmware amd-ucode mkinitcpio sudo nano vim man-db less
-base-devel git meson ninja rsync openssh e2fsprogs dosfstools btrfs-progs exfatprogs ntfs-3g
+base-devel git meson ninja rsync openssh e2fsprogs dosfstools btrfs-progs exfatprogs ntfs-3g udisks2
 # graphics: RTX 3050 Mobile (10de:25a2); this CPU has no iGPU
 nvidia-open nvidia-utils nvidia-settings lib32-nvidia-utils egl-wayland libva-nvidia-driver
 vulkan-icd-loader lib32-vulkan-icd-loader vulkan-tools mesa mesa-utils
