@@ -7,12 +7,22 @@
 The update packages are encrypted. This program holds no keys: --keys (or
 $ZRN_XMB_KEYS) names either RPCS3's public source file
 rpcs3/Crypto/key_vault.h (or the source tree that has it), or a JSON file
-{"erk": "<64 hex>", "riv": "<32 hex>"}. A dev_flash directory that RPCS3 made
+{"erk": "<64 hex>", "riv": "<32 hex>"}. The original wave's data (wave/data/)
+and its start position (wave/start_sheet.json) are inside a module and need a
+second key: it is read from key_vault.cpp next to key_vault.h, or from
+"modules": [{"revision": n, "erk": "...", "riv": "..."}] in the JSON file.
+Without it everything else still works. A dev_flash directory that RPCS3 made
 when it installed the firmware works as --dev-flash.
 
+wave/data/ has the same layout and content as the import of ps3-xmb: reference/
+(menus, textures, shaders, the unpacked renderer module), shaders/ (translated to
+GLSL) and cpu/ (the module loaded at its address). It is written only if every
+input matches the checksums of the renderer in 4.92 and 4.93. The translation is
+ps3-xmb's own code, in ps3xmb/ (GPL-2.0-or-later).
+
 Needs: python (standard library), python-pillow; python-cryptography only when
-reading a PUP. ffmpeg (optional) decodes the start-up sounds and brings every
-sound to 48 kHz.
+reading a PUP or the start position. ffmpeg (optional) decodes the start-up
+sounds and brings every sound to 48 kHz.
 
 --web adds the sounds of older system software that 4.92 no longer contains
 (the "start of a game" sound, and the start-up chime used before 3.00). They
@@ -34,10 +44,13 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import wave
 import zlib
+from pathlib import Path
 
+sys.dont_write_bytecode = True  # ps3xmb/ may be in a source tree
 NONE = 0xFFFFFFFF
 
 
@@ -147,6 +160,95 @@ def unpack_pup(path, keys, wanted):
             if x.isfile() and name.startswith("dev_flash/") and wanted(name[10:]):
                 files[name[10:]] = inner.extractfile(x).read()
     return files
+
+
+def load_module_keys(path):
+    """[(revision, key, iv)] for the modules, from key_vault.cpp or the JSON file."""
+    if not path:
+        return []
+    if os.path.isdir(path):
+        for sub in ("rpcs3/Crypto/key_vault.cpp", "Crypto/key_vault.cpp", "key_vault.cpp"):
+            if os.path.isfile(os.path.join(path, sub)):
+                path = os.path.join(path, sub)
+                break
+    elif path.endswith(".h"):
+        path = path[:-2] + ".cpp"
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        if text.lstrip().startswith("{"):
+            return [(int(k["revision"]), bytes.fromhex(k["erk"]), bytes.fromhex(k["riv"]))
+                    for k in json.loads(text).get("modules", [])]
+        return [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for a, b, c in re.findall(
+            r'emplace_back\(\s*0x\w+,\s*0x\w+,\s*0x(\w+),\s*\w+,\s*"(\w{64})",\s*"(\w{32})"', text)]
+    except (OSError, KeyError, TypeError, ValueError):
+        return []
+
+
+def module_elf(d, keys):
+    """Decrypt a system module (SPRX) into the ELF file it was made from."""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    magic, _, rev, _, meta, hsize, _ = struct.unpack_from(">4sIHHIQQ", d)
+    if magic != b"SCE\0":
+        raise ValueError("not a module")
+    for r, erk, riv in keys:
+        if r != rev:
+            continue
+        info = Cipher(algorithms.AES(erk), modes.CBC(riv)).decryptor().update(d[32 + meta:96 + meta])
+        if not any(info[16:32]) and not any(info[48:64]):
+            break
+    else:
+        raise ValueError("no key fits")
+
+    def ctr(k, iv, data):
+        return Cipher(algorithms.AES(k), modes.CTR(iv)).encryptor().update(data)
+    hdr = ctr(info[:16], info[32:48], d[96 + meta:hsize])
+    count = u32(hdr, 12)
+    pool = hdr[32 + 48 * count:]
+    head, phdr, shdr = struct.unpack_from(">3Q", d, 48)  # where the ELF's headers are
+    head = d[head:head + 64]
+    phoff, shoff = struct.unpack_from(">QQ", head, 32)
+    phsize, n, shsize, shn = struct.unpack_from(">4H", head, 54)
+    if head[:6] != b"\x7fELF\2\2" or phsize != 56 or n > 64:
+        raise ValueError("not a 64-bit module")
+    # what goes where in the file: headers first, then the program segments
+    parts = [(0, head), (phoff, d[phdr:phdr + n * 56])]
+    if shoff:
+        parts.append((shoff, d[shdr:shdr + shn * shsize]))
+    seen = set()
+    for i in range(count):
+        off, size, kind, seg, _, _, enc, ki, ii, comp = struct.unpack_from(">QQ8I", hdr, 32 + 48 * i)
+        if kind != 2:
+            continue
+        b = d[off:off + size]
+        if enc == 3:
+            b = ctr(pool[ki * 16:ki * 16 + 16], pool[ii * 16:ii * 16 + 16], b)
+        if comp == 2:
+            b = zlib.decompress(b)
+        if seg >= n or seg in seen:
+            raise ValueError("unexpected module segment")
+        seen.add(seg)
+        at, want = struct.unpack_from(">Q16xQ", d, phdr + 56 * seg + 8)
+        if len(b) != want:
+            raise ValueError("module segment has the wrong size")
+        parts.append((at, b))
+    if len(seen) != n:
+        raise ValueError("module segment missing")
+    end = max(at + len(b) for at, b in parts)
+    if end > 64 << 20:
+        raise ValueError("module too large")
+    elf = bytearray(end)
+    for at, b in parts:
+        elf[at:at + len(b)] = b
+    return bytes(elf)
+
+
+def module_image(d, keys):
+    """Unpack a system module; returns [(address, bytes)] of its loaded segments."""
+    elf = module_elf(d, keys)
+    ph, n = struct.unpack_from(">Q", elf, 32)[0], u16(elf, 56)
+    heads = [struct.unpack_from(">IIQQQQQQ", elf, ph + 56 * i) for i in range(n)]
+    return [(h[3], elf[h[2]:h[2] + h[5]]) for h in heads if h[0] == 1]
 
 
 def read_dev_flash(root, wanted):
@@ -847,7 +949,7 @@ def xmbml(b):
     return views
 
 
-def convert(files, out, web, everything=False):
+def convert(files, out, web, everything=False, module_keys=(), source=None):
     from PIL import Image
     strings, stats = {}, {"rco": 0, "failed": 0}
     grid = {h: read_table(files[ETC + "layout_grid_table_%s.txt" % h])
@@ -953,6 +1055,9 @@ def convert(files, out, web, everything=False):
             colours[key] = rows
         out.json("wave/month_colours.json", colours)
 
+    start_sheet(files, out, module_keys)
+    if wave_data(files, out, module_keys, source) is False:
+        stats["failed"] += 1
     wallpapers(files, out)
     startup(files, out)
     if web:
@@ -997,6 +1102,105 @@ def convert(files, out, web, everything=False):
     out.json("manifest.json", {"version": 1, "roles": dict(sorted(out.roles.items())),
                                "files": out.entries})
     return stats
+
+
+MODULE = "vsh/module/custom_render_plugin.sprx"
+
+
+def start_sheet(files, out, keys):
+    """The stored first position and speed of the wave's 19 x 19 cloth (4.92)."""
+    if MODULE not in files:
+        return warn("no %s: wave/start_sheet.json left out" % MODULE)
+    if not keys:
+        return warn("no module keys (key_vault.cpp next to key_vault.h, or \"modules\" in the"
+                    " JSON key file): wave/start_sheet.json left out")
+    try:
+        segs = module_image(files[MODULE], keys)
+        tables = []
+        for addr in (0x97C18, 0x98D04):
+            base, b = next(x for x in segs if x[0] <= addr and addr + 4332 <= x[0] + len(x[1]))
+            v = struct.unpack_from(">1083f", b, addr - base)
+            tables.append([list(v[i:i + 3]) for i in range(0, 1083, 3)])
+        pos, vel = tables
+        held = range(18, 361, 19)
+        if not (all(abs(pos[i][0]) < 1e-3 and max(map(abs, vel[i])) < 1e-3 for i in held)
+                and 5 < max(p[0] for p in pos) < 6.5
+                and all(abs(c) < 100 for t in tables for p in t for c in p)):
+            raise ValueError("no start sheet at the known place; not version 4.92?")
+    except (ValueError, struct.error, zlib.error, StopIteration, IndexError) as e:
+        return warn("%s: %s; wave/start_sheet.json left out" % (MODULE, e or "unexpected layout"))
+    out.json("wave/start_sheet.json", {
+        "columns": 19, "rows": 19, "order": "row by row, index = row*19 + column; column 0 is the"
+        " free end, column 18 the held one", "bend_time": 98.62010192871094, "pos": pos, "vel": vel})
+    out.add("wave/start_sheet.json", MODULE, "0x97c18, 0x98d04")
+
+
+def ps3xmb():
+    """Import the translation code from ps3xmb/, next to this program or in share/zrn-xmb."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    for root in (here, os.path.join(here, "../share/zrn-xmb")):
+        if os.path.isfile(os.path.join(root, "ps3xmb/translate_shaders.py")):
+            sys.path.insert(0, os.path.normpath(root))
+            break
+    from ps3xmb import data, renderer_image, translate_shaders
+    with open(os.path.join(os.path.dirname(data.__file__), "firmware_inputs.json"),
+              encoding="utf-8") as f:
+        known = json.load(f)["files"]
+    return data.PUP_SHA256, renderer_image.renderer_image, translate_shaders.translate, known
+
+
+def wave_data(files, out, keys, source):
+    """wave/data/{reference,shaders,cpu}: byte for byte what ps3-xmb's importer writes.
+
+    The manifests keep its schema names and its "4.93" identity: the renderer has not
+    changed between 4.92 and 4.93, and every file is checked against that list.
+    source is the SHA-256 of the update file, None for a dev_flash directory."""
+    qrc = RES + "qgl/lines.qrc"
+    left_out = "; wave/data left out"
+    if MODULE not in files or qrc not in files:
+        return warn("no original renderer in this firmware" + left_out)
+    if not keys:
+        return warn("no module keys (see --help)" + left_out)
+    try:
+        pup_sha, relocate, translate, known = ps3xmb()
+    except (ImportError, OSError) as e:
+        return warn("ps3xmb/ is not installed: %s%s" % (e, left_out))
+    os.makedirs(os.path.join(out.root, "wave"), exist_ok=True)
+    try:
+        elf = module_elf(files[MODULE], keys)
+        found = {"original/lines.qrc": files[qrc], "custom_render_plugin.elf": elf,
+                 "original/custom_render_plugin.sprx": files[MODULE],
+                 **{"lines/" + n: b for n, b in qrc_files(files[qrc]).items()}}
+        listing = {n: {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()}
+                   for n, b in sorted(found.items())}
+        for n in sorted(set(known) | set(listing)):
+            if known.get(n) != listing.get(n):
+                raise ValueError("%s is not the known 4.92/4.93 file" % n)
+        manifest = {"schema": "moyou.original-inputs.v1", "firmware": "4.93 CEX",
+                    "firmware_sha256": pup_sha, "source_sha256": source,
+                    "source": "https://www.playstation.com/en-us/support/hardware/ps3/system-software/",
+                    "files": listing}
+        target = os.path.join(out.root, "wave/data")
+        with tempfile.TemporaryDirectory(prefix=".data-", dir=os.path.dirname(target)) as tmp:
+            stage = Path(tmp, "data")
+            found["manifest.json"] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+            for n, b in found.items():  # names are safe: they are in the known list
+                p = stage / "reference" / n
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b)
+            translate(stage / "reference", stage / "shaders")
+            (stage / "cpu").mkdir()
+            (stage / "cpu/renderer-image.bin").write_bytes(relocate(elf))
+            if os.path.exists(target):
+                os.rename(target, os.path.join(tmp, "old"))
+            os.rename(stage, target)
+    except (ValueError, KeyError, OSError, struct.error, zlib.error, IndexError) as e:
+        warn("%s%s" % (e or type(e).__name__, left_out))
+        return False
+    for rel, src in (("reference/manifest.json", qrc), ("shaders/manifest.json", qrc),
+                     ("cpu/renderer-image.bin", MODULE)):
+        out.add("wave/data/" + rel, src, "original renderer")
+    return True
 
 
 COLOUR_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
@@ -1197,7 +1401,7 @@ def main():
         sys.exit("error: python-pillow is needed")
 
     def wanted(n):
-        return n.startswith((RES, ETC, "data/font/")) and not n.startswith(RES + "silk")
+        return n == MODULE or n.startswith((RES, ETC, "data/font/")) and not n.startswith(RES + "silk")
     if a.pup:
         try:
             import cryptography  # noqa: F401
@@ -1205,17 +1409,26 @@ def main():
             sys.exit("error: python-cryptography is needed to read a PUP")
         try:
             files = unpack_pup(a.pup, load_keys(a.keys), wanted)
+            with open(a.pup, "rb") as f:
+                source = hashlib.file_digest(f, "sha256").hexdigest()
         except OSError as e:
             sys.exit("error: %s" % e)
         except (tarfile.TarError, struct.error):
             sys.exit("error: the update file is damaged or incomplete")
     else:
-        files = read_dev_flash(a.dev_flash, wanted)
+        files, source = read_dev_flash(a.dev_flash, wanted), None
     if not any(n.startswith(RES) for n in files):
         sys.exit("error: no vsh/resource files found")
+    module_keys = load_module_keys(a.keys)
+    if module_keys:
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            warn("python-cryptography is missing: modules cannot be read")
+            module_keys = []
     out = Out(a.output)
     os.makedirs(a.output, exist_ok=True)
-    stats = convert(files, out, a.web, a.all)
+    stats = convert(files, out, a.web, a.all, module_keys, source)
     count = {}
     for e in out.entries:
         if not e.get("alias"):
