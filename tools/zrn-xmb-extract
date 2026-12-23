@@ -292,8 +292,9 @@ OBJ_LEN = {1: 9, 2: 25, 3: 47, 4: 33, 5: 5, 6: 37, 7: 30, 8: 35, 9: 52, 10: 6, 1
            15: 48, 16: 2, 17: 52, 18: 22, 19: 43, 20: 6, 21: 48, 22: 50, 23: 38, 24: 5,
            28: 52, 29: 6, 30: 35, 31: 76}
 ANIM_LEN = {2: 7, 3: 8, 4: 7, 5: 7, 6: 5, 7: 1, 8: 2, 9: 1, 10: 1, 11: 8}
-# words 16..21 index the layout grid table (vsh/etc/layout_grid_table_*.txt);
-# index 0 keeps the literal value.
+# words 16..21: low half = index into the layout grid table, high half = index
+# into the factor table (vsh/etc/layout_*_table_*.txt). The value is
+# grid[low] + factor[high] * literal; entry 0 is 0 in the grid, 1 in the factors.
 GRID = {16: "x", 17: "y", 18: "z", 19: "w", 20: "h", 21: "d"}
 REF = {0x400: "event", 0x401: "text", 0x402: "image", 0x403: "model", 0x405: "font",
        0x407: "object", 0x408: "anim", 0x409: "object"}
@@ -445,13 +446,15 @@ class RCO:
             fields = {n: a for n, a in enumerate(ANIM_ARGS.get(t, [])) if a}
         else:
             fields = {} if t in NO_BASE else BASE
-        grid = {}
+        grid, factor = {}, {}
         while i < len(w):
             name = fields.get(i)
             t16 = w[i] >> 16
             if fields is BASE and i in GRID:
                 if w[i] & 0xFFFF:
                     grid[GRID[i]] = w[i] & 0xFFFF
+                if t16:
+                    factor[GRID[i]] = t16
                 i += 1
                 continue
             if not w[i] & 0xFFFF and t16 in REF and i + 1 < len(w):
@@ -467,6 +470,10 @@ class RCO:
             i += step
         if grid:
             out["grid"] = grid
+        if factor:
+            out["factor"] = factor
+        if grid or factor:
+            out["literal"] = {k: out.get(k, 0) for k in {**grid, **factor}}
         if extra:
             out["extra"] = extra
         if e["children"]:
@@ -908,13 +915,16 @@ class Out:
         return rel
 
 
-def resolve_grid(node, table):
-    """Replace grid table indices by pixel values for one output height."""
-    for k, i in node.get("grid", {}).items():
-        if i < len(table):
-            node[k] = table[i]
+def resolve_grid(node, grid, factor):
+    """Work out the pixel values for one output height: grid + factor * literal."""
+    refs, scales = node.get("grid", {}), node.get("factor", {})
+    for k, v in node.get("literal", {}).items():
+        g, f = refs.get(k, 0), scales.get(k, 0)
+        if g < len(grid) and (not f or f < len(factor)):
+            v = grid[g] + v * factor[f] if f else grid[g] + v
+            node[k] = round(v, 4) if v % 1 else int(v)
     for c in node.get("children", []):
-        resolve_grid(c, table)
+        resolve_grid(c, grid, factor)
 
 
 def read_table(b):
@@ -1007,7 +1017,7 @@ def convert(files, out, web, everything=False, module_keys=(), source=None):
         if tree["pages"] or tree["animations"]:
             if "1080" in grid:
                 for p in tree["pages"]:
-                    resolve_grid(p, grid["1080"])
+                    resolve_grid(p, grid["1080"], factor["1080"])
             out.json("layout/%s.json" % safe(stem), tree)
 
     menus = {}
