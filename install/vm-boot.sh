@@ -1,15 +1,15 @@
 #!/bin/bash
 # vm-boot.sh [SECONDS] [WxH]: boots a throwaway overlay of zrn-arch.img, grown
-# to the real SSD's size, through its own boot loader. Writes shots/*.png, boot.log.
+# to the real SSD's size, through its own boot loader. Writes run-$TAG/{shots/*.png,boot.log}.
 set -euo pipefail
-T=${1:-70}; R=${2:-1366x768}; cd "$(dirname "$0")"; mkdir -p shots; rm -f shots/*.png shots/*.ppm test.qcow2 qmp.sock boot.log
-qemu-img create -q -f qcow2 -F raw -b zrn-arch.img test.qcow2 128035676160
+T=${1:-70}; R=${2:-1366x768}; V=$(cd "$(dirname "$0")" && pwd); mkdir -p "$V/run-${TAG:-boot}"; cd "$V/run-${TAG:-boot}"; mkdir -p shots; rm -f shots/*.png shots/*.ppm test.qcow2 qmp.sock boot.log
+qemu-img create -q -f qcow2 -F raw -b "${IMG:-$V/zrn-arch.img}" test.qcow2 128035676160
 cp /usr/share/edk2/x64/OVMF_VARS.4m.fd vars-test.fd
-unit=$(printf '[Unit]\nAfter=multi-user.target graphical.target sound.target\n[Service]\nType=oneshot\nExecStartPre=/usr/bin/sleep 12\nExecStart=/bin/bash /run/credentials/@system/zrncheck\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n' | base64 -w0)
+unit=$(printf "[Unit]\nAfter=multi-user.target graphical.target sound.target\n[Service]\nType=exec\nExecStartPre=/usr/bin/sleep ${WAIT:-12}\nExecStart=/bin/bash /run/credentials/@system/zrncheck\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n" | base64 -w0)
 drop=$(printf '[Unit]\nWants=zrncheck.service\n' | base64 -w0)
-{ printf 'io.systemd.credential.binary:zrncheck='; base64 -w0 vm-check.sh; } > smb.check
+{ printf 'io.systemd.credential.binary:zrncheck='; base64 -w0 "$V/vm-check.sh"; } > smb.check
 G=${GPU:-virtio-gpu-gl-pci}; DISP=${DISP:-egl-headless}
-qemu-system-x86_64 -name zrn-arch-boot -machine q35,accel=kvm -cpu host -smp 3 -m 2560 \
+qemu-system-x86_64 -name zrn-arch-boot -machine q35,accel=kvm -cpu host -smp 3 -m ${MEM:-2560} \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
   -drive if=pflash,format=raw,file=vars-test.fd \
   -drive file=test.qcow2,format=qcow2,if=none,id=d -device nvme,serial=zrnimage,drive=d \
