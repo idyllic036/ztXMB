@@ -1,0 +1,7 @@
+# name  version  size  sha256  url
+# Digests are the ones GitHub's release API published (read 2026-12-23).
+# DuckStation's "latest" address always points to its newest build, so keep the downloaded file:
+# once upstream releases again, the pinned one can no longer be fetched.
+rpcs3 0.0.44-20782 84065425 7e1c37a952f37bedefaf2e7e0a9f5ac18d01c880654c92c8ff8007b71b670690 https://github.com/RPCS3/rpcs3-binaries-linux/releases/download/build-717274790b958e4383e6311b86243d21d65ba390/rpcs3-v0.0.44-20782-71727479_linux64.AppImage
+pcsx2 2.8.2 60119544 0c46bb6a88aa2782b10853a7b07cf3387ba99cbef2b966372cd2315b8571abea https://github.com/PCSX2/pcsx2/releases/download/v2.8.2/pcsx2-v2.8.2-linux-appimage-x64-Qt.AppImage
+duckstation stable-2026-12-18 97169696 14147d0dde7634f154a5ae407f738e50e08ba6b4b6d7d374c032b9a155d5f8ef https://github.com/stenzek/duckstation/releases/download/latest/DuckStation-x64.AppImage

@@ -1,0 +1,2 @@
+# zrn-padmap makes a virtual pad: let the user at the seat use uinput.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="input", MODE="0660"

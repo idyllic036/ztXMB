@@ -1,0 +1,1156 @@
+#!/usr/bin/python3 -I
+"""zrn-games: every game the XMB can start, emulated or Windows.
+
+  zrn-games list                    games, one JSON object per line
+  zrn-games run ID | kill ID        start (stays until it ends) / stop
+  zrn-games add PATH [NAME]         zrn-games remove ID
+  zrn-games systems                 the systems and what they still need
+  zrn-games open SYSTEM             the emulator's own window
+  zrn-games setup SYSTEM [FILE]     ps3: firmware (PUP) or a PKG; ps1, ps2: a BIOS file
+Systems: ps3 ps2 ps1 gc wii windows. Games: ~/Games/<System>, BIOS: ~/Games/BIOS.
+"""
+import fcntl, hashlib, json, os, re, shutil, signal, struct, subprocess, sys, tempfile, time, zlib
+from contextlib import contextmanager
+from pathlib import Path
+
+HOME = Path.home()
+
+
+def xdg(var, default):
+    v = os.environ.get(var)
+    return Path(v) if v and v.startswith("/") else HOME / default
+
+
+CONFIG, SHARE = xdg("XDG_CONFIG_HOME", ".config"), xdg("XDG_DATA_HOME", ".local/share")
+CACHE = xdg("XDG_CACHE_HOME", ".cache") / "zrn-xmb"
+DATA = SHARE / "zrn-xmb"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "zrn-games"
+GAMES = Path(os.environ.get("ZRN_GAMES_DIR") or HOME / "Games")
+BIOS = GAMES / "BIOS"
+EMU = Path(os.environ.get("ZRN_EMU_ROOT") or "/opt/zrn-emu")
+DB = DATA / "emu-games.json"
+STATE = DATA / "emu-config.json"  # digests of the pad files we wrote ourselves
+
+PS1_EXT = {".cue", ".chd", ".iso", ".img", ".bin", ".pbp", ".m3u", ".ecm", ".mds", ".ccd"}
+PS2_EXT = {".iso", ".chd", ".cso", ".zso", ".gz", ".bin", ".cue", ".mdf"}
+GC_EXT = {".iso", ".gcm", ".ciso", ".gcz", ".rvz", ".wia", ".wbfs"}
+SYSTEMS = {
+    # name, folder, file types, (folder in /opt/zrn-emu, program in PATH), the emulator's name
+    "ps3": ("PlayStation 3", "PS3", {".iso"}, ("rpcs3", "rpcs3"), "RPCS3"),
+    "ps2": ("PlayStation 2", "PS2", PS2_EXT, ("pcsx2", "pcsx2-qt"), "PCSX2"),
+    "ps1": ("PlayStation", "PS1", PS1_EXT, ("duckstation", "duckstation-qt"), "DuckStation"),
+    "gc": ("GameCube", "GameCube", GC_EXT, (None, "dolphin-emu"), "Dolphin"),
+    "wii": ("Wii", "Wii", GC_EXT, (None, "dolphin-emu"), "Dolphin"),
+    "windows": ("Windows", "Windows", {".exe", ".msi"}, (None, "zrn-proton"), "Proton"),
+}
+
+
+class Problem(Exception):
+    """Something to tell the user, in a sentence."""
+
+
+# ---- small helpers ----
+
+def digest(path): return hashlib.sha256(os.fsencode(path)).hexdigest()[:12]
+def shown(path): return os.fsencode(path).decode("utf-8", "replace")
+def norm(p): return Path(os.path.abspath(os.path.expanduser(p)))
+
+
+def clean(s):
+    """Text for a menu: one line, printable, not endless."""
+    s = str(s).encode("utf-8", "surrogateescape" if isinstance(s, str) else "replace").decode("utf-8", "replace")
+    return " ".join("".join(c if c.isprintable() else " " for c in s).split())[:120]
+
+
+def from_file_name(path):
+    """'Gran_Turismo 4 (Europe) (En,Fr) [!].iso' -> 'Gran Turismo 4'"""
+    stem = path.name if path.is_dir() else path.stem
+    s = re.sub(r"\s*[(\[][^)\]]*[)\]]", "", stem.replace("_", " "))
+    number = r"\b(?:disc|disk|cd)\s*([1-9])\b"
+    m = re.search(number, stem, re.I)
+    s = clean(s) or clean(stem)
+    return f"{s} (Disc {m[1]})" if m and not re.search(number, s, re.I) else s
+
+
+def load_json(path):
+    try:
+        d = json.loads(path.read_text("utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write(path, data, mode=0o644):
+    """Replace a file in one step."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".zrn-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode("utf-8", "surrogateescape"))
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+@contextmanager
+def locked(path):
+    """Read, change and save a JSON file; one process at a time."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        d = load_json(path)
+        yield d
+        write(path, json.dumps(d, indent=1))
+
+
+def user_games(d=None):
+    """({path: {system, name}}, {hidden paths}), whatever the file looks like"""
+    d = load_json(DB) if d is None else d
+    added, hidden = d.get("added"), d.get("hidden")
+    added = {k: v for k, v in added.items() if isinstance(v, dict)} if isinstance(added, dict) else {}
+    return added, {h for h in hidden if isinstance(h, str)} if isinstance(hidden, list) else set()
+
+
+# ---- reading discs. Everything in here may be damaged or hostile. ----
+
+def read_at(f, off, n):
+    f.seek(off)
+    return f.read(n)
+
+
+def sfo(data):
+    """PARAM.SFO -> dict of its texts"""
+    out = {}
+    if data[:4] != b"\0PSF" or len(data) > 1 << 20:
+        return out
+    keys, values, count = struct.unpack_from("<3I", data, 8)
+    for i in range(min(count, 256)):
+        ko, fmt, size, _, vo = struct.unpack_from("<HHIII", data, 20 + 16 * i)
+        k = data[keys + ko:keys + ko + 64].split(b"\0")[0].decode("ascii", "replace")
+        if fmt in (0x0204, 0x0004):
+            out[k] = data[values + vo:values + vo + size].split(b"\0")[0].decode("utf-8", "replace")
+    return out
+
+
+class Iso:
+    """Just enough ISO 9660 to fetch one small file, from 2048 or 2352 byte sectors."""
+
+    def __init__(self, f):
+        self.f = f
+        for self.size, self.skip in ((2048, 0), (2352, 24), (2352, 16), (2336, 8)):
+            pvd = self.sectors(16, 2048)
+            if pvd[:6] == b"\x01CD001":
+                self.root = pvd[156:190]
+                return
+        raise ValueError("not ISO 9660")
+
+    def sectors(self, lba, n):
+        out = b""
+        while len(out) < n:
+            b = read_at(self.f, lba * self.size + self.skip, 2048)
+            if not b:
+                break
+            out += b
+            lba += 1
+        return out[:n]
+
+    def read(self, path, limit=4 << 20):
+        rec = self.root
+        for part in path.upper().split("/"):
+            lba, = struct.unpack_from("<I", rec, 2)
+            size, = struct.unpack_from("<I", rec, 10)
+            d, i, rec = self.sectors(lba, min(size, 1 << 20)), 0, None
+            while i < len(d):
+                n = d[i]
+                if n < 34:  # records do not cross sectors
+                    i = (i // 2048 + 1) * 2048
+                    continue
+                name = d[i + 33:i + 33 + d[i + 32]].decode("latin-1").upper().split(";")[0].rstrip(".")
+                if name == part:
+                    rec = d[i:i + n]
+                    break
+                i += n
+            if rec is None:
+                return None
+        lba, = struct.unpack_from("<I", rec, 2)
+        size, = struct.unpack_from("<I", rec, 10)
+        return self.sectors(lba, size) if size <= limit else None
+
+
+def keep_icon(path, data):
+    if not data or data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) > 4 << 20:
+        return None
+    out = CACHE / "game-icons" / f"{digest(path)}.png"
+    write(out, data)
+    return str(out)
+
+
+def cue_files(path):
+    """The data files a .cue or .m3u names, in order; never outside its folder tree."""
+    with open(path, "rb") as f:
+        text = f.read(65536).decode("utf-8", "surrogateescape")
+    if path.suffix.lower() == ".cue":
+        names = [a or b for a, b in re.findall(r'^\s*FILE\s+(?:"([^"\n]+)"|(\S+))', text, re.M | re.I)]
+    else:
+        names = [s.strip() for s in text.splitlines() if s.strip() and not s.startswith("#")]
+    out = []
+    for n in names[:200]:
+        p = Path(os.path.abspath(path.parent / n.replace("\\", "/").replace("\0", "")))
+        if p.is_relative_to(path.parent):
+            out.append(p)
+    return out
+
+
+def ps_serial(path):
+    """SLUS-21267 from SYSTEM.CNF of a PS1 or PS2 disc"""
+    ext = path.suffix.lower()
+    if ext in (".m3u", ".cue"):
+        files = cue_files(path)
+        if not files or not files[0].is_file() or files[0].suffix.lower() == ".m3u":
+            return None
+        return ps_serial(files[0])
+    if ext not in (".iso", ".img", ".bin", ".mdf"):
+        return None  # compressed: only the file name tells
+    with open(path, "rb") as f:
+        cnf = Iso(f).read("SYSTEM.CNF", 65536)
+    m = re.search(rb"BOOT2?\s*=\s*cdrom0?:\\*(?:[^\\\r\n]*\\)*([A-Z]{4})[_-](\d{3})\.?(\d{2})", cnf or b"", re.I)
+    return f"{m[1].decode().upper()}-{m[2].decode()}{m[3].decode()}" if m else None
+
+
+def pbp(path):
+    """PS1 game as EBOOT.PBP: title, serial and icon are at the front"""
+    with open(path, "rb") as f:
+        h = f.read(40)
+        if h[:4] != b"\0PBP":
+            return {}
+        off = struct.unpack_from("<8I", h, 8)
+        info = sfo(read_at(f, off[0], min(max(off[1] - off[0], 0), 65536)))
+        icon = read_at(f, off[1], min(max(off[2] - off[1], 0), 4 << 20))
+    sid = re.fullmatch(r"([A-Z]{4})(\d{5})", info.get("DISC_ID", ""))
+    return {"title": info.get("TITLE"), "serial": f"{sid[1]}-{sid[2]}" if sid else None,
+            "icon": keep_icon(path, icon)}
+
+
+def nintendo_header(path):
+    """The first 128 bytes of a GameCube or Wii disc, whatever it is packed in"""
+    with open(path, "rb") as f:
+        h = f.read(0x100)
+        if h[:4] in (b"RVZ\x01", b"WIA\x01"):
+            return h[0x58:0xd8]
+        if h[:4] == b"CISO":
+            return read_at(f, 0x8000, 128)
+        if h[:4] == b"WBFS":
+            return read_at(f, 1 << min(h[8], 16), 128)
+        if h[:4] == b"\x01\xc0\x0b\xb1":  # GCZ: zlib blocks
+            block, count = struct.unpack_from("<II", h, 24)
+            if not 0 < count < 1 << 24 or not 0 < block <= 1 << 26:
+                return b""
+            first, = struct.unpack("<Q", read_at(f, 32, 8))
+            data = read_at(f, 32 + 12 * count + (first & ~(1 << 63)), min(block, 1 << 20))
+            return data[:128] if first >> 63 else zlib.decompressobj().decompress(data, 128)
+        return h[:128]
+
+
+def nintendo(path):
+    h = nintendo_header(path)
+    if len(h) < 0x60:
+        return {}
+    system = "wii" if h[0x18:0x1c] == b"\x5d\x1c\x9e\xa3" else "gc" if h[0x1c:0x20] == b"\xc2\x33\x9f\x3d" else None
+    if not system:
+        return {}
+    title = h[0x20:0x60].split(b"\0")[0].decode("shift_jis" if h[3:4] == b"J" else "latin-1", "replace")
+    serial = h[:6].decode("ascii", "replace")
+    return {"system": system, "title": title, "serial": serial if serial.isalnum() else None}
+
+
+def ps3_folder(d):
+    """Where PARAM.SFO is: in PS3_GAME of a disc folder, or in an installed game. Or None."""
+    for p in (d / "PS3_GAME", d):
+        if (p / "PARAM.SFO").is_file() and (p / "USRDIR/EBOOT.BIN").is_file():
+            return p
+    return None
+
+
+def ps3_info(path):
+    if path.is_dir():
+        p = ps3_folder(path)
+        with open(p / "PARAM.SFO", "rb") as f:
+            info = sfo(f.read(1 << 20))
+        try:
+            with open(p / "ICON0.PNG", "rb") as f:
+                icon = str(p / "ICON0.PNG") if f.read(8) == b"\x89PNG\r\n\x1a\n" else None
+        except OSError:
+            icon = None
+    else:
+        with open(path, "rb") as f:
+            iso = Iso(f)
+            info = sfo(iso.read("PS3_GAME/PARAM.SFO") or b"")
+            icon = keep_icon(path, iso.read("PS3_GAME/ICON0.PNG"))
+    return {"title": info.get("TITLE"), "serial": info.get("TITLE_ID"), "icon": icon,
+            "category": info.get("CATEGORY")}
+
+
+# ---- titles: the emulators bring lists of all PS1 and PS2 games ----
+
+TITLES = {"ps2": ("pcsx2", "GameIndex.yaml"), "ps1": ("duckstation", "gamedb.yaml")}
+_title_path, _title_data = {}, {}
+
+
+def title_list(system):
+    """(path, date) of the emulator's list of games; (None, 0) without one"""
+    if system not in _title_path:
+        _title_path[system] = (None, 0)
+        folder, name = TITLES.get(system, ("", ""))
+        for sub in ("usr/bin", "usr/share", "usr/share/duckstation", "usr", ".") if folder else ():
+            p = EMU / folder / sub / "resources" / name
+            try:
+                _title_path[system] = (p, p.stat().st_mtime_ns)
+                break
+            except OSError:
+                pass
+    return _title_path[system]
+
+
+def title_of(system, serial):
+    path, _ = title_list(system)
+    if not path:
+        return None
+    if system not in _title_data:
+        try:
+            _title_data[system] = b"\n" + path.read_bytes().replace(b"\r", b"")
+        except OSError:
+            _title_data[system] = b""
+    data = _title_data[system]
+    i = data.find(b"\n%s:\n" % serial.encode())
+    if i < 0:
+        return None
+    for line in data[i + 1:i + 1500].split(b"\n")[1:]:
+        if line[:1] not in (b" ", b"\t"):
+            break
+        m = re.match(rb'\s+name:\s*"?(.*?)"?\s*$', line)
+        if m:
+            return m[1].decode("utf-8", "replace").replace('\\"', '"')
+    return None
+
+
+# ---- finding games ----
+
+def inspect(system, path):
+    """Title, serial, icon and the real system of one game"""
+    info = {}
+    try:
+        if system == "ps3":
+            info = ps3_info(path)
+        elif system in ("gc", "wii"):
+            info = nintendo(path)
+        elif path.suffix.lower() == ".pbp":
+            info = pbp(path)
+        else:
+            info = {"serial": ps_serial(path)}
+    except (OSError, ValueError, IndexError, struct.error, zlib.error, TypeError):
+        pass
+    if info.get("serial") and system in TITLES and not info.get("title"):
+        t = title_of(system, info["serial"])
+        disc = re.search(r" \(Disc \d\)$", from_file_name(path))
+        info["title"] = t + disc[0] if t and disc and "(Disc " not in t else t
+    if not info.get("icon"):  # a picture next to the game
+        p = path.with_name((path.name if path.is_dir() else path.stem) + ".png")
+        if p.is_file():
+            info["icon"] = str(p)
+    return {"title": clean(info.get("title") or "") or from_file_name(path),
+            "serial": clean(info.get("serial") or ""), "icon": info.get("icon"),
+            "system": info.get("system") or system, "category": info.get("category")}
+
+
+def files_below(top, exts, depth=4):
+    """Games below a folder. Links are followed; each real folder is visited once."""
+    seen, todo, found = set(), [(top, 0)], []
+    folders = exts == SYSTEMS["ps3"][2]
+    while todo and len(found) < 5000 and len(seen) < 20000:
+        d, level = todo.pop()
+        try:
+            st = os.stat(d)
+            if (st.st_dev, st.st_ino) in seen:
+                continue
+            seen.add((st.st_dev, st.st_ino))
+            entries = list(os.scandir(d))
+        except OSError:
+            continue
+        for e in entries:
+            if e.name.startswith("."):
+                continue
+            p = Path(e.path)
+            try:
+                if e.is_dir():
+                    if folders and ps3_folder(p):
+                        found.append(p)
+                    elif level < depth:
+                        todo.append((p, level + 1))
+                elif p.suffix.lower() in exts and e.is_file():
+                    found.append(p)
+            except OSError:
+                continue
+    return found
+
+
+def rpcs3_dir(which):
+    """Where RPCS3 keeps dev_hdd0 or dev_flash; the user may have moved them"""
+    root = CONFIG / "rpcs3"
+    try:
+        text = (root / "vfs.yml").read_text("utf-8", "surrogateescape")
+        m = re.search(rf"^/{which}/:\s*\"?(.+?)\"?\s*$", text, re.M)
+        if m:
+            return Path(m[1].replace("$(EmulatorDir)", str(root) + "/"))
+    except OSError:
+        pass
+    return root / which
+
+
+def scan(system):
+    exts = SYSTEMS[system][2]
+    found = files_below(GAMES / SYSTEMS[system][1], exts)
+    if system == "ps3":
+        found += files_below(rpcs3_dir("dev_hdd0") / "game", exts, 0)
+    hide = set()  # tracks and discs that belong to a .cue or .m3u
+    for p in found:
+        if p.suffix.lower() in (".cue", ".m3u"):
+            try:
+                hide.update(cue_files(p))
+            except (OSError, ValueError):
+                pass
+    return sorted(p for p in found if p not in hide)
+
+
+def emulated():
+    """All games but the Windows ones; what the discs say is cached."""
+    added, hidden = user_games()
+    cache_file = CACHE / "games-cache.json"
+    old, new, out, todo = load_json(cache_file), {}, [], {}
+    for system in SYSTEMS:
+        if system != "windows":
+            for p in scan(system):
+                todo.setdefault(p, system)
+    for path, v in added.items():
+        if v.get("system") in SYSTEMS and os.path.exists(path):
+            todo.setdefault(Path(path), v["system"])
+    for path, system in todo.items():
+        k = shown(path)
+        if k in hidden:
+            continue
+        try:
+            st = (ps3_folder(path) / "PARAM.SFO").stat() if path.is_dir() else path.stat()
+        except (OSError, TypeError):
+            continue
+        stamp = [st.st_mtime_ns, st.st_size, title_list(system)[1], 1]
+        e = old.get(k)
+        if not (isinstance(e, dict) and e.get("stamp") == stamp and isinstance(e.get("info"), dict)
+                and (not e["info"].get("icon") or os.path.exists(e["info"]["icon"]))):
+            e = {"stamp": stamp, "info": inspect(system, path)}
+        new[k] = e
+        i = e["info"]
+        if i.get("category") in ("GD", "SD"):  # data or saves of a game, not a game
+            continue
+        name = clean(added.get(k, {}).get("name") or "")
+        out.append({"id": f"{system}-{digest(path)}", "name": name or i["title"], "system": i["system"],
+                    "path": path, "icon": i["icon"], "serial": i["serial"]})
+    if new != old:
+        try:
+            write(cache_file, json.dumps(new))
+        except OSError:
+            pass
+    return out
+
+
+def proton_env():
+    # zrn-proton takes every folder below its own for a Windows game
+    return dict(os.environ, ZRN_GAMES_DIR=str(GAMES / "Windows"))
+
+
+def windows():
+    if not shutil.which("zrn-proton"):
+        return
+    try:
+        r = subprocess.run(["zrn-proton", "list"], capture_output=True, timeout=60, env=proton_env())
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    for line in r.stdout.splitlines():
+        try:
+            g = json.loads(line)
+            yield {"id": f"win-{digest(g['exe'])}", "name": clean(g["name"]), "system": "windows",
+                   "path": Path(g["exe"]), "icon": g.get("icon"), "serial": ""}
+        except (ValueError, KeyError, TypeError):
+            continue
+
+
+def profiles_for(games):
+    """Ask zrn-padmap once for all games."""
+    lines = "".join("\t".join((g["id"], g["system"], g["serial"], g["name"])) + "\n" for g in games)
+    try:
+        r = subprocess.run(["zrn-padmap", "match"], input=lines.encode("utf-8", "replace"),
+                           capture_output=True, timeout=10)
+        names = r.stdout.decode("utf-8", "replace").split("\n")
+    except (OSError, subprocess.TimeoutExpired):
+        names = []
+    for i, g in enumerate(games):
+        n = names[i] if i < len(names) else ""
+        g["profile"] = n if re.fullmatch(r"[a-z0-9_][a-z0-9_-]{0,31}", n) else "none"
+
+
+def find(gid):
+    if not re.fullmatch(r"[a-z0-9]{2,8}-[0-9a-f]{12}", gid):
+        raise Problem("Not a game id.")
+    for g in windows() if gid.startswith("win-") else emulated():
+        if g["id"] == gid:
+            profiles_for([g])
+            return g
+    raise Problem("This game is no longer there.")
+
+
+# ---- emulators, firmware and BIOS files ----
+
+def emulator(system):
+    """The command that starts the emulator, or None"""
+    folder, program = SYSTEMS[system][3]
+    if folder and os.access(EMU / folder / "AppRun", os.X_OK):
+        return [str(EMU / folder / "AppRun")]
+    p = shutil.which(program)
+    return [p] if p else None
+
+
+def ps3_firmware():
+    try:
+        t = (rpcs3_dir("dev_flash") / "vsh/etc/version.txt").read_text(errors="replace")
+        m = re.search(r"^release:0*(\d+\.\d\d)", t, re.M)
+        return m[1] if m else None
+    except OSError:
+        return None
+
+
+def bios_kind(path):
+    """('ps1'|'ps2', version) if this is a dump of a console's BIOS"""
+    try:
+        size = path.stat().st_size
+        if size == 512 << 10:
+            data = path.read_bytes()
+            if b"Sony Computer Entertainment" in data and b"System ROM Version" in data:
+                m = re.search(rb"System ROM Version ([\d.]+ \d\d/\d\d/\d\d \w)", data)
+                return "ps1", m[1].decode() if m else "?"
+        elif 1 << 20 <= size <= 64 << 20 and size % 1024 == 0:
+            with open(path, "rb") as f:
+                data = f.read(4 << 20)
+            # The ROM directory: 16 byte entries, first RESET, then ROMDIR and ROMVER
+            i = data[:1 << 20].find(b"RESET\0\0\0\0\0")
+            if i >= 0 and b"ROMVER" in data[i:i + 4096]:
+                m = re.search(rb"\d{4}[A-Z][CDTZ]\d{8}", data)
+                return "ps2", m[0].decode() if m else "?"
+    except OSError:
+        pass
+    return None
+
+
+def bios(system):
+    try:
+        files = sorted(p for p in BIOS.iterdir() if p.is_file())
+    except OSError:
+        return None
+    for p in files[:200]:
+        k = bios_kind(p)
+        if k and k[0] == system:
+            return p
+    return None
+
+
+def why_not(system):
+    """What is missing before games of this system can start; None if nothing"""
+    name, _, _, _, emu = SYSTEMS[system]
+    if not emulator(system):
+        return f"{emu} is not installed."
+    if system == "windows":
+        try:
+            s = json.loads(subprocess.run(["zrn-proton", "status"], capture_output=True, timeout=20).stdout)
+            ok = s["umu"] and s["proton"]
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+            ok = False
+        if not ok:
+            return "Proton is not installed."
+    elif system == "ps3" and not ps3_firmware():
+        return ("The PS3 system software is missing. Download the update file PS3UPDAT.PUP from "
+                "playstation.com and choose it here.")
+    elif system in ("ps1", "ps2") and not bios(system):
+        return (f"The BIOS of a {name} console is missing. Copy it from your own console with a "
+                f"dumping tool and put the file into {shown(BIOS)}.")
+    return None
+
+
+# ---- first-run settings: written only where nothing exists ----
+
+SDL_NAMES = r"""
+import ctypes, json, sys
+s = ctypes.CDLL("libSDL3.so.0")
+s.SDL_GetGamepads.restype = ctypes.POINTER(ctypes.c_uint32)
+s.SDL_GetGamepadNameForID.restype = ctypes.c_char_p
+if not s.SDL_Init(0x2000): sys.exit(1)
+n = ctypes.c_int()
+g = s.SDL_GetGamepads(ctypes.byref(n))
+print(json.dumps([(s.SDL_GetGamepadNameForID(g[i]) or b"").decode("utf-8", "replace") for i in range(n.value)]))
+"""
+
+
+def sdl_pads():
+    """The names SDL gives to the connected real pads. The emulators ask SDL too,
+    so they are the right ones. In a process of its own: a library may crash."""
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", SDL_NAMES], capture_output=True, timeout=8)
+        names = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+    return [n for n in names if n and n.isprintable() and not set(n) & set("`\"'\\:/|")][:4]
+
+
+VIRTUAL = "Xbox 360 Controller"  # SDL's name for zrn-padmap's pad
+
+
+def tall_screen():
+    """True for 1080 lines or more. An external screen counts before the panel."""
+    best = {}
+    for d in Path("/sys/class/drm").glob("card*-*"):
+        try:
+            if (d / "status").read_text().strip() == "connected":
+                inside = bool(re.search(r"eDP|LVDS|DSI", d.name))
+                best.setdefault(inside, int((d / "modes").read_text().split("\n")[0].split("x")[1].rstrip("i")))
+        except (OSError, ValueError, IndexError):
+            continue
+    return best.get(False, best.get(True, 1080)) >= 1000
+
+
+def ini(sections):
+    out = []
+    for name, items in sections:
+        out.append(f"[{name}]")
+        out += [f"{k} = {v}" for k, v in items]
+        out.append("")
+    return "\n".join(out)
+
+
+# The PlayStation's button, its name in PCSX2 and in DuckStation
+PS_PAD = [(b, n, n) for b, n in (
+    ("Up", "DPadUp"), ("Down", "DPadDown"), ("Left", "DPadLeft"), ("Right", "DPadRight"),
+    ("Select", "Back"), ("Start", "Start"), ("L1", "LeftShoulder"), ("R1", "RightShoulder"),
+    ("L2", "+LeftTrigger"), ("R2", "+RightTrigger"), ("L3", "LeftStick"), ("R3", "RightStick"),
+    ("LUp", "-LeftY"), ("LDown", "+LeftY"), ("LLeft", "-LeftX"), ("LRight", "+LeftX"),
+    ("RUp", "-RightY"), ("RDown", "+RightY"), ("RLeft", "-RightX"), ("RRight", "+RightX"),
+    ("LargeMotor", "LargeMotor"), ("SmallMotor", "SmallMotor"))] + [
+    ("Cross", "FaceSouth", "A"), ("Circle", "FaceEast", "B"),
+    ("Square", "FaceWest", "X"), ("Triangle", "FaceNorth", "Y")]
+
+
+def ps_pad(kind, column):
+    # Port 1 listens to the first three pads, so the keyboard's pad and a real one
+    # both work, in whatever order they appear. A key given twice means "either".
+    return [("Type", kind)] + [(b[0], f"SDL-{n}/{b[column]}") for b in PS_PAD for n in range(3)]
+
+
+def pcsx2_ini():
+    b = bios("ps2")
+    return ini([
+        ("UI", [("SettingsVersion", 1), ("SetupWizardIncomplete", "false"), ("StartFullscreen", "true"),
+                ("ConfirmShutdown", "false"), ("HideMouseCursor", "true"), ("InhibitScreensaver", "true")]),
+        ("AutoUpdater", [("CheckAtStartup", "false")]),
+        ("Folders", [("Bios", BIOS)]),
+        ("Filenames", [("BIOS", b.name if b else "")]),
+        ("GameList", [("RecursivePaths", GAMES / "PS2")]),
+        ("EmuCore/GS", [("Renderer", 14), ("upscale_multiplier", 3 if tall_screen() else 2)]),
+        ("InputSources", [("Keyboard", "true"), ("Mouse", "true"), ("SDL", "true"),
+                          ("SDLControllerEnhancedMode", "true")]),
+        ("Hotkeys", [("ToggleFullscreen", "Keyboard/Alt & Keyboard/Return"), ("OpenPauseMenu", "Keyboard/Escape"),
+                     ("SaveStateToSlot", "Keyboard/F1"), ("LoadStateFromSlot", "Keyboard/F3")]),
+        ("Pad1", ps_pad("DualShock2", 1)),
+        ("Pad2", [("Type", "None")]),
+    ])
+
+
+def duckstation_ini():
+    return ini([
+        ("Main", [("SettingsVersion", 3), ("SetupWizardIncomplete", "false"), ("StartFullscreen", "true"),
+                  ("ConfirmPowerOff", "false"), ("HideCursorInFullscreen", "true"), ("InhibitScreensaver", "true")]),
+        ("AutoUpdater", [("CheckAtStartup", "false")]),
+        ("BIOS", [("SearchDirectory", BIOS)]),
+        ("GameList", [("RecursivePaths", GAMES / "PS1")]),
+        ("GPU", [("Renderer", "Vulkan"), ("ResolutionScale", 5 if tall_screen() else 4)]),
+        ("InputSources", [("Keyboard", "true"), ("Pointer", "true"), ("SDL", "true"),
+                          ("SDLControllerEnhancedMode", "true")]),
+        ("Hotkeys", [("OpenPauseMenu", "Keyboard/Escape")]),
+        ("Pad1", ps_pad("AnalogController", 2)),
+        ("Pad2", [("Type", "None")]),
+    ])
+
+
+def dolphin_ini():
+    return ini([
+        ("General", [("ISOPaths", 2), ("ISOPath0", GAMES / "GameCube"), ("ISOPath1", GAMES / "Wii"),
+                     ("RecursiveISOPaths", "True")]),
+        ("Core", [("GFXBackend", "Vulkan"), ("SIDevice0", 6)]),
+        ("Display", [("Fullscreen", "True"), ("DisableScreenSaver", "True")]),
+        ("Interface", [("ConfirmStop", "False"), ("UsePanicHandlers", "False")]),
+        ("Analytics", [("PermissionAsked", "True"), ("Enabled", "False")]),
+        ("AutoUpdate", [("UpdateTrack", "")]),
+        ("Input", [("BackgroundInput", "True")]),
+    ])
+
+
+def dolphin_gfx():
+    return ini([
+        ("Hardware", [("VSync", "True")]),
+        ("Settings", [("InternalResolution", 3 if tall_screen() else 2), ("ShaderCompilationMode", 2)]),
+    ])
+
+
+def dolphin_section(name, first, keys, pads):
+    """Every control listens to every pad. SDL/N/NAME: N counts pads of one name."""
+    devs, count = [], {}
+    for pad in [VIRTUAL] + pads:
+        n = count[pad] = count.get(pad, -1) + 1
+        devs.append(f"SDL/{n}/{pad}")
+    return ini([(name, first + [("Device", devs[0])] +
+                 [(k, " | ".join(f"`{d}:{c}`" for d in devs)) for k, c in keys])])
+
+
+DOLPHIN_DPAD = [("D-Pad/Up", "Pad N"), ("D-Pad/Down", "Pad S"), ("D-Pad/Left", "Pad W"), ("D-Pad/Right", "Pad E"),
+                ("Rumble/Motor", "Motor")]
+
+
+def dolphin_pad(pads):
+    return dolphin_section("GCPad1", [], [
+        ("Buttons/A", "Button S"), ("Buttons/B", "Button W"), ("Buttons/X", "Button E"),
+        ("Buttons/Y", "Button N"), ("Buttons/Z", "Shoulder R"), ("Buttons/Start", "Start"),
+        ("Main Stick/Up", "Left Y+"), ("Main Stick/Down", "Left Y-"), ("Main Stick/Left", "Left X-"),
+        ("Main Stick/Right", "Left X+"), ("C-Stick/Up", "Right Y+"), ("C-Stick/Down", "Right Y-"),
+        ("C-Stick/Left", "Right X-"), ("C-Stick/Right", "Right X+"), ("Triggers/L", "Trigger L"),
+        ("Triggers/R", "Trigger R"), ("Triggers/L-Analog", "Trigger L"), ("Triggers/R-Analog", "Trigger R"),
+    ] + DOLPHIN_DPAD, pads)
+
+
+def dolphin_wiimote(pads):
+    """A Wii Remote with Nunchuk on one pad; the right stick points."""
+    return dolphin_section("Wiimote1", [("Source", 1), ("Extension", "Nunchuk")], [
+        ("Buttons/A", "Button S"), ("Buttons/B", "Trigger R"), ("Buttons/1", "Button W"),
+        ("Buttons/2", "Button N"), ("Buttons/-", "Back"), ("Buttons/+", "Start"), ("Buttons/Home", "Guide"),
+        ("IR/Up", "Right Y+"), ("IR/Down", "Right Y-"), ("IR/Left", "Right X-"), ("IR/Right", "Right X+"),
+        ("Shake/X", "Button E"), ("Shake/Y", "Button E"), ("Shake/Z", "Button E"),
+        ("Nunchuk/Buttons/C", "Shoulder L"), ("Nunchuk/Buttons/Z", "Trigger L"),
+        ("Nunchuk/Stick/Up", "Left Y+"), ("Nunchuk/Stick/Down", "Left Y-"),
+        ("Nunchuk/Stick/Left", "Left X-"), ("Nunchuk/Stick/Right", "Left X+"),
+    ] + DOLPHIN_DPAD, pads)
+
+
+def rpcs3_yml():
+    return f"""Video:
+  Renderer: Vulkan
+  Resolution: 1280x720
+  Aspect ratio: 16:9
+  Resolution Scale: {150 if tall_screen() else 100}
+Miscellaneous:
+  Automatically start games after boot: true
+  Start games in fullscreen mode: true
+  Exit RPCS3 when process finishes: true
+  Pause emulation on RPCS3 focus loss: false
+"""
+
+
+RPCS3_GUI = """[main_window]
+infoBoxEnabledWelcome=false
+confirmationBoxExitGame=false
+confirmationBoxBootGame=false
+
+[Meta]
+checkUpdateStart=false
+
+[GSFrame]
+hideMouseOnIdle=true
+"""
+
+RPCS3_PAD = {
+    "Left Stick Left": "LS X-", "Left Stick Down": "LS Y-", "Left Stick Right": "LS X+", "Left Stick Up": "LS Y+",
+    "Right Stick Left": "RS X-", "Right Stick Down": "RS Y-", "Right Stick Right": "RS X+",
+    "Right Stick Up": "RS Y+", "Start": "Start", "Select": "Back", "PS Button": "Guide", "Square": "West",
+    "Cross": "South", "Circle": "East", "Triangle": "North", "Left": "Left", "Down": "Down", "Right": "Right",
+    "Up": "Up", "R1": "RB", "R2": "RT", "R3": "RS", "L1": "LB", "L2": "LT", "L3": "LS"}
+
+
+def rpcs3_pads(pads):
+    """RPCS3 takes one pad per player: pads[0] is player 1."""
+    count, out = {}, []
+    for player in range(1, 8):
+        out.append(f"Player {player} Input:")
+        if player > len(pads):
+            out += ['  Handler: "Null"', '  Device: "Null"']
+            continue
+        name = pads[player - 1]
+        count[name] = count.get(name, 0) + 1
+        out += ["  Handler: SDL", f'  Device: "{name} {count[name]}"', "  Config:"]
+        out += [f'    {k}: "{v}"' for k, v in RPCS3_PAD.items()]
+        # No rounding of the corners: full gas must not soften the steering.
+        out += ["    Left Stick Deadzone: 4000", "    Right Stick Deadzone: 4000",
+                "    Left Pad Squircling Factor: 0", "    Right Pad Squircling Factor: 0"]
+    return "\n".join(out) + "\n"
+
+
+def write_once(path, data):
+    if not os.path.lexists(path):
+        write(path, data)
+
+
+def write_pads(path, data):
+    """Pad files name the pads, so they follow what is plugged in, until the user
+    changes them in the emulator: from then on they are left alone."""
+    with locked(STATE) as state:
+        try:
+            now = hashlib.sha256(path.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            now = None
+        if now is None or state.get(str(path)) == now:
+            write(path, data)
+            state[str(path)] = hashlib.sha256(data.encode()).hexdigest()
+
+
+def configure(system, profile="gamepad"):
+    for d in [s[1] for s in SYSTEMS.values()] + ["BIOS"]:
+        (GAMES / d).mkdir(parents=True, exist_ok=True)
+    if system == "ps2":
+        write_once(CONFIG / "PCSX2/inis/PCSX2.ini", pcsx2_ini())
+    elif system == "ps1":
+        write_once(xdg("XDG_CONFIG_HOME", ".local/share") / "duckstation/settings.ini", duckstation_ini())
+    elif system == "ps3":
+        root = CONFIG / "rpcs3"
+        write_once(root / "config.yml", rpcs3_yml())
+        write_once(root / "GuiConfigs/CurrentSettings.ini", RPCS3_GUI)
+        real = sdl_pads()
+        write_pads(root / "input_configs/global/Default.yml",
+                   rpcs3_pads(real if real and profile == "none" else [VIRTUAL] + real))
+    elif system in ("gc", "wii"):
+        old = HOME / ".dolphin-emu"
+        root = old / "Config" if old.is_dir() else CONFIG / "dolphin-emu"
+        write_once(root / "Dolphin.ini", dolphin_ini())
+        write_once(root / "GFX.ini", dolphin_gfx())
+        real = sdl_pads()
+        write_pads(root / "GCPadNew.ini", dolphin_pad(real))
+        write_pads(root / "WiimoteNew.ini", dolphin_wiimote(real))
+
+
+# ---- starting and stopping ----
+
+def command(game):
+    system, path = game["system"], str(game["path"])
+    return emulator(system) + {
+        "ps3": ["--no-gui", "--fullscreen", path],
+        "ps2": ["-batch", "-nogui", "-fullscreen", "-fastboot", "--", path],
+        "ps1": ["-batch", "-nogui", "-fullscreen", "-fastboot", "--", path],
+        "gc": ["-b", "-e", path], "wii": ["-b", "-e", path], "windows": ["run", path]}[system]
+
+
+def stat_of(pid):
+    """(name, fields after it) from /proc/PID/stat; the name may contain anything"""
+    t = Path(f"/proc/{pid}/stat").read_text(errors="replace")
+    return t[t.index("(") + 1:t.rindex(")")], t[t.rindex(")") + 1:].split()
+
+
+def start_time(pid):
+    """Tells a process from a later one with the same number"""
+    try:
+        return stat_of(pid)[1][19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def running(gid):
+    try:
+        pid, start = (RUN / f"{gid}.pid").read_text().split()
+        if pid.isdigit() and int(pid) > 1 and start_time(pid) == start:
+            return int(pid)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def group(pgid):
+    """[(pid, name)] of a process group"""
+    out = []
+    for p in os.listdir("/proc"):
+        if p.isdigit():
+            try:
+                name, f = stat_of(p)
+                if int(f[2]) == pgid and f[0] != "Z":
+                    out.append((int(p), name))
+            except (OSError, ValueError, IndexError):
+                continue
+    return out
+
+
+def quiet(*cmd, timeout=30):
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def stop(pgid, game):
+    """End a game cleanly. Each process is asked once: a second SIGTERM makes
+    PCSX2 and DuckStation quit without saving."""
+    members = group(pgid)
+    if any(name == "zrn-padmap" for _, name in members):
+        quiet("zrn-padmap", "pause", timeout=5)  # the keyboard first
+    if game["system"] == "windows":
+        quiet("zrn-proton", "kill", str(game["path"]))
+    else:
+        for pid, name in members:
+            if name != "zrn-padmap":  # it ends with the game
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+    for _ in range(100):
+        if not group(pgid):
+            return
+        time.sleep(0.1)
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def run(gid):
+    game = find(gid)
+    problem = why_not(game["system"])
+    if problem:
+        raise Problem(problem)
+    if running(gid):
+        raise Problem("This game is already running.")
+    configure(game["system"], game["profile"])
+    cmd = command(game)
+    if game["system"] != "windows" and shutil.which("gamemoderun"):  # zrn-proton does this itself
+        cmd.insert(0, "gamemoderun")
+    if game["profile"] != "none" and shutil.which("zrn-padmap"):
+        cmd = ["zrn-padmap", "run", "--system", game["system"], game["profile"], "--"] + cmd
+    child, stopping = None, False
+
+    def on_signal(*_):
+        nonlocal stopping
+        first, stopping = not stopping, True
+        if child and first:
+            raise InterruptedError
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, on_signal)
+    RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
+    pidfile = RUN / f"{gid}.pid"
+    try:
+        child = subprocess.Popen(cmd, cwd=game["path"].parent, start_new_session=True)
+        write(pidfile, f"{child.pid} {start_time(child.pid)}\n", 0o600)
+        if stopping:
+            raise InterruptedError
+        return child.wait()
+    except InterruptedError:
+        stop(child.pid, game)
+        child.wait()
+        return 0
+    finally:
+        pidfile.unlink(missing_ok=True)
+
+
+def kill(gid):
+    if not re.fullmatch(r"[a-z0-9]{2,8}-[0-9a-f]{12}", gid):
+        raise Problem("Not a game id.")
+    pid = running(gid)
+    if not pid:
+        raise Problem("This game is not running.")
+    try:
+        game = find(gid)
+    except Problem:  # its files are gone, but it still runs
+        game = {"system": gid.split("-")[0], "path": Path("/")}
+    stop(pid, game)
+
+
+def open_system(system):
+    if system == "windows":
+        raise Problem("Windows games have no common settings window.")
+    if not emulator(system):
+        raise Problem(why_not(system))
+    configure(system)
+    return subprocess.call(emulator(system))
+
+
+# ---- adding, removing, setting up ----
+
+def kind_of(path):
+    """Which system is this file or folder for?"""
+    if path.is_dir():
+        return "ps3" if ps3_folder(path) else None
+    ext = path.suffix.lower()
+    if ext in SYSTEMS["windows"][2]:
+        return "windows"
+    for system, (_, folder, exts, _, _) in SYSTEMS.items():
+        if path.is_relative_to(GAMES / folder) and ext in exts:
+            return system
+    try:
+        if ext in GC_EXT and nintendo(path):
+            return nintendo(path)["system"]
+        if ext in (".iso", ".img", ".bin", ".cue", ".mdf"):
+            with open(cue_files(path)[0] if ext == ".cue" else path, "rb") as f:
+                iso = Iso(f)
+                if iso.read("PS3_GAME/PARAM.SFO"):
+                    return "ps3"
+                cnf = (iso.read("SYSTEM.CNF", 65536) or b"").upper()
+                return "ps2" if b"BOOT2" in cnf else "ps1" if b"BOOT" in cnf else None
+    except (OSError, ValueError, IndexError, struct.error, zlib.error):
+        pass
+    return {".cso": "ps2", ".zso": "ps2", ".m3u": "ps1", ".pbp": "ps1"}.get(ext)
+
+
+def add(path, name=None):
+    path = norm(path)
+    if not path.exists():
+        raise Problem("This file does not exist.")
+    system = kind_of(path)
+    if not system:
+        raise Problem("This is not a game I know. Put it into the folder of its system in ~/Games.")
+    if system == "windows":
+        r = subprocess.run(["zrn-proton", "add", str(path)] + ([name] if name else []),
+                           env=proton_env(), capture_output=True)
+        if r.returncode:
+            raise Problem(clean(r.stderr.decode("utf-8", "replace")) or "The game could not be added.")
+        print(json.dumps({"ok": True, "id": f"win-{digest(path)}", "system": system}))
+        return
+    if shown(path) != str(path):
+        raise Problem("The name of this file is not valid text. Rename it first.")
+    with locked(DB) as d:
+        added, hidden = user_games(d)
+        added[str(path)] = {"system": system, "name": clean(name) if name else None}
+        d["added"], d["hidden"] = added, sorted(hidden - {str(path)})
+    print(json.dumps({"ok": True, "id": f"{system}-{digest(path)}", "system": system}))
+
+
+def remove(gid):
+    game = find(gid)
+    if game["system"] == "windows":
+        if subprocess.call(["zrn-proton", "remove", str(game["path"])], env=proton_env()):
+            raise Problem("The game could not be removed.")
+        return
+    k = shown(game["path"])
+    with locked(DB) as d:
+        added, hidden = user_games(d)
+        added.pop(k, None)
+        d["added"], d["hidden"] = added, sorted(hidden | {k})
+
+
+def setup_ps3(file):
+    emu = emulator("ps3")
+    if not emu:
+        raise Problem(why_not("ps3"))
+    with open(file, "rb") as f:
+        magic = f.read(8)
+    if magic[:5] == b"SCEUF":
+        option = "--installfw"
+    elif magic[:4] == b"\x7fPKG":
+        option = "--installpkg"
+    else:
+        raise Problem("This is neither a PS3 update file (PS3UPDAT.PUP) nor a package (PKG).")
+    # Headless: RPCS3 asks nothing and ends by itself.
+    r = subprocess.run(emu + ["--headless", option, str(file)], env=dict(os.environ, QT_QPA_PLATFORM="offscreen"),
+                       stdout=subprocess.DEVNULL, timeout=1800)
+    if option == "--installfw" and not ps3_firmware():
+        raise Problem("RPCS3 could not install the system software. The file may be damaged.")
+    if r.returncode:
+        raise Problem("RPCS3 could not install this file.")
+    print(json.dumps({"ok": True, "firmware": ps3_firmware()}))
+
+
+def setup_bios(system, file):
+    k = bios_kind(file)
+    if not k:
+        raise Problem("This is not a BIOS file of a PlayStation or PlayStation 2.")
+    if k[0] != system:
+        raise Problem(f"This is the BIOS of a {SYSTEMS[k[0]][0]}.")
+    target = BIOS / (re.sub(r"[^A-Za-z0-9._-]", "_", file.name).lstrip(".") or "bios.bin")
+    data = file.read_bytes()
+    if target.exists() and target.read_bytes() != data:
+        target = target.with_name(f"{target.stem}-{hashlib.sha256(data).hexdigest()[:6]}{target.suffix}")
+    if not target.exists():
+        write(target, data)
+    if system == "ps2":  # settings written before there was a BIOS do not name one
+        cfg = CONFIG / "PCSX2/inis/PCSX2.ini"
+        text = cfg.read_text("utf-8", "surrogateescape")
+        fixed = re.sub(r"(?m)^BIOS[ \t]*=[ \t]*$", lambda _: f"BIOS = {target.name}", text, count=1)
+        if fixed != text:
+            write(cfg, fixed)
+    print(json.dumps({"ok": True, "bios": target.name, "version": k[1]}))
+
+
+def setup(system, file=None):
+    configure(system)
+    if file is None:
+        why = why_not(system)
+        print(json.dumps({"ok": not why, "why": why}))
+        return
+    file = norm(file)
+    if not file.is_file():
+        raise Problem("This file does not exist.")
+    if system == "ps3":
+        setup_ps3(file)
+    elif system in ("ps1", "ps2"):
+        setup_bios(system, file)
+    else:
+        raise Problem("This system needs no files.")
+
+
+def list_games():
+    games = sorted(emulated() + list(windows()), key=lambda g: (g["name"].casefold(), g["id"]))
+    profiles_for(games)
+    why = {s: why_not(s) for s in {g["system"] for g in games}}
+    for g in games:
+        s = g["system"]
+        print(json.dumps({"id": g["id"], "name": g["name"], "system": s, "path": shown(g["path"]),
+                          "icon": shown(g["icon"]) if g["icon"] else None, "profile": g["profile"],
+                          "ready": why[s] is None, "why": why[s]}))
+
+
+def list_systems():
+    for s, (name, folder, _, _, _) in SYSTEMS.items():
+        why = why_not(s)
+        print(json.dumps({"system": s, "name": name, "installed": emulator(s) is not None,
+                          "ready": why is None, "why": why, "folder": shown(GAMES / folder)}))
+
+
+def main(a):
+    commands = {"list": (list_games, 0, 0), "systems": (list_systems, 0, 0), "run": (run, 1, 1),
+                "kill": (kill, 1, 1), "add": (add, 1, 2), "remove": (remove, 1, 1),
+                "open": (open_system, 1, 1), "setup": (setup, 1, 2)}
+    do, least, most = commands.get(a[0] if a else "", (None, 0, 0))
+    if not do or not least <= len(a) - 1 <= most:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    if a[0] in ("open", "setup") and a[1] not in SYSTEMS:
+        raise Problem("No such system.")
+    return do(*a[1:]) or 0
+
+
+def tell(text):
+    print("zrn-games:", text, file=sys.stderr)
+    if not sys.stdout.isatty():
+        print(text)  # the shell shows what it reads from here
+
+
+if __name__ == "__main__":
+    try:
+        code = main(sys.argv[1:])
+        sys.stdout.flush()
+    except Problem as e:
+        tell(e)
+        code = 1
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        code = 1
+    except (OSError, subprocess.SubprocessError) as e:
+        tell("An error occurred. " + clean(e))
+        code = 1
+    sys.exit(code)
