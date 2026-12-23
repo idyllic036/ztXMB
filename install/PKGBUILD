@@ -6,7 +6,7 @@ pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and GLES2 shell
 arch=(x86_64)
 license=(custom)
 depends=(wlroots0.20 wayland libinput libxkbcommon libevdev freetype2 harfbuzz fontconfig
-  librsvg cairo libjpeg-turbo libpng sdl3 pipewire systemd-libs python python-pillow
+  librsvg cairo pango glib2 libglvnd libjpeg-turbo libpng sdl3 libpipewire pipewire systemd-libs python python-pillow
   xdg-user-dirs brightnessctl wireplumber)
 makedepends=(meson ninja wayland-protocols)
 optdepends=('umu-launcher: Windows games' 'icoutils: icons of Windows games'
