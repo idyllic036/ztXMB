@@ -1,0 +1,3 @@
+# Windows games without Steam, and their 32-bit libraries
+umu-launcher icoutils gamemode lib32-gamemode mangohud lib32-mangohud
+lib32-libpulse lib32-pipewire lib32-gnutls lib32-mesa

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=XMB
+Comment=XrossMediaBar session
+Exec=zrn-xmb-session
+Type=Application
+DesktopNames=zrn-xmb

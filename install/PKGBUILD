@@ -1,0 +1,26 @@
+# Built from a source tarball made by install/make-dist.sh. Contains no Sony files.
+pkgname=zrn-xmb
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and GLES2 shell)"
+arch=(x86_64)
+license=(custom)
+depends=(wlroots0.20 wayland libinput libxkbcommon libevdev freetype2 harfbuzz fontconfig
+  librsvg cairo libjpeg-turbo libpng pipewire systemd-libs python python-pillow
+  xdg-user-dirs brightnessctl wireplumber)
+makedepends=(meson ninja wayland-protocols)
+optdepends=('umu-launcher: Windows games' 'icoutils: icons of Windows games'
+  'networkmanager: network settings' 'bluez-utils: Bluetooth settings'
+  'mpv: music and video' 'imv: photos' 'xorg-xwayland: X11 programs'
+  'python-cryptography: unpack your own firmware for the original look')
+source=(zrn-xmb-src.tar.gz)
+sha256sums=(SKIP)
+options=(!debug)
+build() { arch-meson zrn-xmb build; meson compile -C build; }
+package() {
+  meson install -C build --destdir "$pkgdir"
+  cd zrn-xmb
+  install -Dm755 install/zrn-xmb-session install/zrn-proton tools/zrn-xmb-extract -t "$pkgdir/usr/bin"
+  install -Dm644 install/zrn-xmb.desktop -t "$pkgdir/usr/share/wayland-sessions"
+  install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/zrn-xmb"
+}

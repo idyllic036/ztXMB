@@ -43,9 +43,16 @@ RTX 3050 Mobile (nvidia-open), 1920x1080@144 internal panel, optional HDMI TV.
 Search order: `$ZRN_XMB_ASSETS`, `$XDG_DATA_HOME/zrn-xmb/assets`,
 `/usr/share/zrn-xmb/assets`. Layout: `icons/*.png`, `sounds/*.wav`,
 `fonts/*.ttf`, `manifest.json`.
-**Every asset is optional.** Without them the shell must look complete using
-its own drawn icons and a system font.
+Also `layout/*.json` (RCO object trees) and `strings/en.json`.
+**The extracted XMB components are the primary look** (user decision,
+2026-12-23), and behaviour is ported from what the XMB modules do. The shell
+must still work without them, using drawn icons and a system font.
 Nothing extracted from Sony firmware, and no key material, goes into git.
+
+## Windows games
+`/usr/bin/zrn-proton` (install/zrn-proton, lead) runs games with umu-launcher
+and GE-Proton, no Steam: `run EXE [args]`, `list` (JSON lines), `add`,
+`remove`, `kill`, `status`.
 
 ## Building
 Source of truth is ~/zrn-xmb on the Mac. Build on the Linux laptop

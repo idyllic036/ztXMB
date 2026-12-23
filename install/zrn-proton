@@ -1,0 +1,216 @@
+#!/usr/bin/python3 -I
+"""zrn-proton: run Windows games with umu-launcher and GE-Proton, no Steam.
+
+  zrn-proton run EXE [ARGS...]    zrn-proton list | status
+  zrn-proton add EXE [NAME]       zrn-proton remove EXE | kill EXE
+"""
+import fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+HOME = Path.home()
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "zrn-xmb"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "zrn-xmb/exe-icons"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "zrn-proton"
+GAMES = Path(os.environ.get("ZRN_GAMES_DIR") or HOME / "Games")
+PROTON_ROOT = Path(os.environ.get("ZRN_PROTON_ROOT") or "/opt/zrn-proton")
+DB = DATA / "games.json"
+SKIP = re.compile(r"unins|setup|install|redist|crash|report|dxweb|dotnet|vc_?red|helper|updater|"
+                  r"directx|config|settings|server|benchmark|easyanticheat|battleye", re.I)
+BINDIRS = {"bin", "binaries", "win64", "win32", "x64", "x86", "game", "build"}
+
+
+def key(exe): return hashlib.sha256(str(exe).encode()).hexdigest()[:12]
+def norm(p): return Path(os.path.abspath(os.path.expanduser(p)))
+def squash(s): return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def prefix(exe):
+    slug = re.sub(r"[^a-z0-9]+", "-", exe.stem.lower()).strip("-")[:32] or "game"
+    return DATA / "prefixes" / f"{slug}-{key(exe)}"
+
+
+def proton():
+    dirs = [d for d in PROTON_ROOT.glob("*") if (d / "proton").is_file()]
+    num = lambda d: [int(n) for n in re.findall(r"\d+", d.name)]
+    return max(dirs, key=num, default=None)
+
+
+def load():
+    try:
+        d = json.loads(DB.read_text())
+        return {"added": dict(d.get("added", {})), "hidden": list(d.get("hidden", []))}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {"added": {}, "hidden": []}
+
+
+@contextmanager
+def edit():
+    DATA.mkdir(parents=True, exist_ok=True)
+    with open(DATA / "games.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        db = load()
+        yield db
+        fd, tmp = tempfile.mkstemp(dir=DATA)
+        with os.fdopen(fd, "w") as f:
+            json.dump(db, f, indent=1)
+        os.replace(tmp, DB)
+
+
+def scan():
+    """One entry per folder in ~/Games: the exe that looks most like the game."""
+    if not GAMES.is_dir():
+        return
+    for top in sorted(GAMES.iterdir()):
+        if top.name.startswith("."):
+            continue
+        if top.is_file():
+            if top.suffix.lower() == ".exe" and not SKIP.search(top.name):
+                yield top.stem, top
+            continue
+        best = None
+        for root, dirs, files in os.walk(top):
+            depth = len(Path(root).relative_to(top).parts)
+            dirs[:] = [d for d in dirs if not d.startswith(".")] if depth < 5 else []
+            for f in files:
+                if not f.lower().endswith(".exe") or SKIP.search(f):
+                    continue
+                p = Path(root, f)
+                try:
+                    size = p.stat().st_size
+                except OSError:
+                    continue
+                a, b = squash(p.stem), squash(top.name)
+                like = bool(a and b and (a in b or b in a))
+                shipping = "shipping" in f.lower()
+                good = depth == 0 or Path(root).name.lower() in BINDIRS
+                rank = (like or shipping, good, size)
+                if best is None or rank > best[0]:
+                    best = (rank, p)
+        if best:
+            yield top.name, best[1]
+
+
+def icon(exe):
+    out = CACHE / f"{key(exe)}.png"
+    miss = out.with_suffix(".none")
+    if out.exists():
+        return str(out)
+    if miss.exists() or not shutil.which("wrestool"):
+        return None
+    CACHE.mkdir(parents=True, exist_ok=True)
+    try:
+        ico = subprocess.run(["wrestool", "-x", "-t14", str(exe)], capture_output=True, timeout=10).stdout
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(ico))
+        im.size = max(im.ico.sizes())
+        tmp = out.with_suffix(".tmp")
+        im.convert("RGBA").save(tmp, "PNG")
+        os.replace(tmp, out)
+        return str(out)
+    except Exception:
+        miss.touch()
+        return None
+
+
+def entries():
+    db = load()
+    seen = set()
+    for exe, name in db["added"].items():
+        if Path(exe).is_file():
+            seen.add(exe)
+            yield name, Path(exe)
+    for name, exe in scan():
+        if str(exe) not in seen and str(exe) not in db["hidden"]:
+            yield name, exe
+
+
+def environment(exe):
+    p = proton()
+    if not p:
+        sys.exit(f"zrn-proton: no Proton in {PROTON_ROOT}")
+    if not shutil.which("umu-run"):
+        sys.exit("zrn-proton: umu-launcher is not installed")
+    pfx = prefix(exe)
+    pfx.mkdir(parents=True, exist_ok=True)
+    return dict(os.environ, WINEPREFIX=str(pfx), PROTONPATH=str(p),
+                GAMEID=os.environ.get("GAMEID", "umu-default"), STORE="none")
+
+
+def pidfile(exe): return RUN / f"{key(exe)}.pid"
+
+
+def run(exe, args):
+    if not exe.is_file():
+        sys.exit(f"zrn-proton: not found: {exe}")
+    env = environment(exe)
+    cmd = ["umu-run"] + (["msiexec", "/i", str(exe)] if exe.suffix.lower() == ".msi" else [str(exe)]) + args
+    if shutil.which("gamemoderun"):
+        cmd.insert(0, "gamemoderun")
+    RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
+    child = subprocess.Popen(cmd, env=env, cwd=exe.parent, start_new_session=True)
+    stop = lambda *_: kill(exe)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    pidfile(exe).write_text(str(child.pid))
+    try:
+        return child.wait()
+    finally:
+        pidfile(exe).unlink(missing_ok=True)
+
+
+def kill(exe):
+    """Ask Wine to end the prefix, then end our own process group."""
+    try:
+        pid = int(pidfile(exe).read_text())
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+        if b"umu" not in cmdline or os.getpgid(pid) != pid:
+            return 1
+    except (OSError, ValueError):
+        return 1
+    try:
+        subprocess.run(["umu-run", "wineboot", "-k"], env=environment(exe), timeout=15,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    return 0
+
+
+def main(a):
+    cmd = a[0] if a else ""
+    if cmd == "list" and len(a) == 1:
+        for name, exe in entries():
+            print(json.dumps({"name": name, "exe": str(exe), "icon": icon(exe),
+                              "prefix": str(prefix(exe))}), flush=True)
+    elif cmd == "status" and len(a) == 1:
+        p = proton()
+        print(json.dumps({"umu": bool(shutil.which("umu-run")), "proton": p.name if p else None}))
+    elif cmd == "run" and len(a) >= 2:
+        return run(norm(a[1]), a[2:])
+    elif cmd == "kill" and len(a) == 2:
+        return kill(norm(a[1]))
+    elif cmd == "add" and len(a) in (2, 3):
+        exe = norm(a[1])
+        if not exe.is_file() or exe.suffix.lower() not in (".exe", ".msi"):
+            sys.exit(f"zrn-proton: not a Windows program: {exe}")
+        with edit() as db:
+            db["added"][str(exe)] = a[2] if len(a) == 3 else exe.stem
+            db["hidden"] = [h for h in db["hidden"] if h != str(exe)]
+    elif cmd == "remove" and len(a) == 2:
+        exe = str(norm(a[1]))
+        with edit() as db:
+            db["added"].pop(exe, None)
+            if exe not in db["hidden"]:
+                db["hidden"].append(exe)
+    else:
+        sys.exit(__doc__.strip())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
