@@ -18,7 +18,9 @@ shell_scene = static_library('zrn-xmb-scene', 'wave_scene.cpp',
   override_options: ['cpp_std=c++20', 'optimization=2'],
   # The arithmetic has to come out as on the console.
   cpp_args: ['-ffp-contract=off', '-fno-fast-math', '-fwrapv', '-fno-strict-aliasing',
-    '-Wno-unused-parameter'],
+    '-Wno-unused-parameter'] +
+    # Qt's libraries refuse copy relocations, which a PIE would make otherwise.
+    meson.get_compiler('cpp').get_supported_arguments('-fPIC', '-mno-direct-extern-access'),
   dependencies: [dependency('Qt6Core', method: 'pkg-config'), dependency('egl'), dependency('threads')])
 
 shell_args = ['-D_GNU_SOURCE', '-DXMB_VERSION="' + meson.project_version() + '"']

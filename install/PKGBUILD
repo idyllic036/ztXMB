@@ -15,7 +15,7 @@ optdepends=('umu-launcher: Windows games' 'icoutils: icons of Windows games'
   'python-cryptography: unpack your own firmware for the original look')
 source=(zrn-xmb-src.tar.gz)
 sha256sums=(SKIP)
-options=(!debug)
+options=(!debug !lto)  # link-time changes to the wave's arithmetic are not wanted
 backup=(etc/zrn-xmb/comp.conf)
 build() { arch-meson zrn-xmb build; meson compile -C build; }
 package() {
