@@ -9,7 +9,8 @@
   zrn-games setup SYSTEM [FILE]     ps3: firmware (PUP) or a PKG; ps1, ps2: a BIOS file
 Systems: ps3 ps2 ps1 gc wii windows. Games: ~/Games/<System>, BIOS: ~/Games/BIOS.
 """
-import fcntl, hashlib, json, os, re, shutil, signal, struct, subprocess, sys, tempfile, time, zlib
+import ctypes, fcntl, hashlib, json, os, re, resource, select, shutil, signal, socket, struct, \
+    subprocess, sys, tempfile, threading, time, zlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -519,9 +520,20 @@ def emulator(system):
     return [p] if p else None
 
 
-def ps3_firmware():
+# From every part of the update that games need, down to the file RPCS3 unpacks last
+FIRMWARE = ["vsh/etc/version.txt", "vsh/module/vsh.self", "data/cert/CA_LIST.cer", "ps1emu/ps1_netemu.self",
+            "ps2emu/ps2_netemu.self"] + [f"sys/external/lib{n}.sprx" for n in (
+                "audio", "fiber", "font", "gcm_sys", "http", "io", "l10n", "lv2", "net", "pngdec", "resc", "rtc",
+                "spurs_jq", "sre", "sysmodule", "sysutil", "sysutil_np", "vdec")]
+
+
+def ps3_firmware(flash=None):
+    """The version of the PS3 system software, if all of it is there"""
+    flash = flash or rpcs3_dir("dev_flash")
     try:
-        t = (rpcs3_dir("dev_flash") / "vsh/etc/version.txt").read_text(errors="replace")
+        if not all((flash / f).stat().st_size for f in FIRMWARE):
+            return None
+        t = (flash / FIRMWARE[0]).read_text(errors="replace")
         m = re.search(r"^release:0*(\d+\.\d\d)", t, re.M)
         return m[1] if m else None
     except OSError:
@@ -682,6 +694,7 @@ def duckstation_ini():
         ("InputSources", [("Keyboard", "true"), ("Pointer", "true"), ("SDL", "true"),
                           ("SDLControllerEnhancedMode", "true")]),
         ("Hotkeys", [("OpenPauseMenu", "Keyboard/Escape")]),
+        ("Logging", [("LogToConsole", "true"), ("LogTimestamps", "false")]),
         ("Pad1", ps_pad("AnalogController", 2)),
         ("Pad2", [("Type", "None")]),
     ])
@@ -841,9 +854,9 @@ def configure(system, profile="gamepad"):
 
 # ---- starting and stopping ----
 
-def command(game):
+def command(game, extra):
     system, path = game["system"], str(game["path"])
-    return emulator(system) + {
+    return emulator(system) + extra + {
         "ps3": ["--no-gui", "--fullscreen", path],
         "ps2": ["-batch", "-nogui", "-fullscreen", "-fastboot", "--", path],
         "ps1": ["-batch", "-nogui", "-fullscreen", "-fastboot", "--", path],
@@ -874,50 +887,343 @@ def running(gid):
     return None
 
 
-def group(pgid):
-    """[(pid, name)] of a process group"""
-    out = []
+def descendants(top):
+    """[(pid, name)] of all living processes below top"""
+    children = {}
     for p in os.listdir("/proc"):
         if p.isdigit():
             try:
                 name, f = stat_of(p)
-                if int(f[2]) == pgid and f[0] != "Z":
-                    out.append((int(p), name))
+                children.setdefault(int(f[1]), []).append((int(p), name, f[0]))
             except (OSError, ValueError, IndexError):
                 continue
+    out, todo = [], [top]
+    while todo:
+        for pid, name, state in children.pop(todo.pop(), []):
+            todo.append(pid)
+            if state != "Z":
+                out.append((pid, name))
     return out
 
 
-def quiet(*cmd, timeout=30):
+def send(pid, sig):
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def quiet(*cmd, timeout):
     try:
         subprocess.run(cmd, stdout=subprocess.DEVNULL, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         pass
 
 
-def stop(pgid, game):
-    """End a game cleanly. Each process is asked once: a second SIGTERM makes
-    PCSX2 and DuckStation quit without saving."""
-    members = group(pgid)
+def wait_gone(seconds):
+    """True once this process has no descendants left"""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            return True
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+
+
+def end_all(windows_game=None):
+    """End everything below this process cleanly, then by force. Each process is
+    asked once: a second SIGTERM makes PCSX2 and DuckStation quit without saving."""
+    members = descendants(os.getpid())
+    if not members:
+        return
     if any(name == "zrn-padmap" for _, name in members):
-        quiet("zrn-padmap", "pause", timeout=5)  # the keyboard first
-    if game["system"] == "windows":
-        quiet("zrn-proton", "kill", str(game["path"]))
+        quiet("zrn-padmap", "pause", timeout=3)  # the keyboard first
+    if windows_game:
+        quiet("zrn-proton", "kill", str(windows_game), timeout=8)
     else:
         for pid, name in members:
             if name != "zrn-padmap":  # it ends with the game
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-    for _ in range(100):
-        if not group(pgid):
-            return
-        time.sleep(0.1)
+                send(pid, signal.SIGTERM)
+    while not wait_gone(3 if windows_game else 8):
+        for pid, _ in descendants(os.getpid()):
+            send(pid, signal.SIGKILL)
+
+
+# ---- what games and emulators print goes to the journal, for the log screen ----
+
+JOURNAL = os.environ.get("ZRN_JOURNAL") or "/run/systemd/journal/stdout"
+APPS = {"ps3": "rpcs3", "ps2": "pcsx2", "ps1": "duckstation", "gc": "dolphin", "wii": "dolphin", "windows": "proton"}
+RPCS3_LEVEL = re.compile(rb"^(?:\xef\xbb\xbf)?\xc2\xb7(.) \d+:\d\d:\d\d\.")
+# Escape sequences, then all other control characters
+CONTROLS = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*\x07?|.)|[\x00-\x08\x0a-\x1f\x7f]")
+
+
+def detailed():
     try:
-        os.killpg(pgid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+        return bool(re.search(r"(?m)^\s*detail\s*=\s*detailed\s*$", (CONFIG / "zrn-xmb/logscreen.conf").read_text()))
+    except (OSError, ValueError):
+        return False
+
+
+class Log:
+    """What one program says: extra arguments and environment that make it speak,
+    the log files to follow, and the thread that carries it all to the journal."""
+
+    def __init__(self, system, title):
+        self.app, self.title, self.more = APPS[system], title, detailed()
+        self.args, self.env, self.files, self.own = [], {}, [], None
+        # Lines per second, and at once. journald itself drops everything of the
+        # whole session from 333 a second on.
+        self.rate, self.burst = (200, 1000) if self.more else (20, 200)
+        self.sock = None
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(2)
+            s.connect(JOURNAL)
+            s.sendall(f"zrn-app-{self.app}\n\n6\n1\n0\n0\n0\n".encode())
+            self.sock = s
+        except OSError:
+            return
+        if system == "ps3":
+            self.files = [xdg("XDG_CACHE_HOME", ".cache") / "rpcs3/RPCS3.log"]
+        elif system == "ps2":
+            self.files = [CONFIG / "PCSX2/logs/emulog.txt"]
+            if self.more:  # this option also raises the level
+                self.args = ["-logfile", str(self.own_folder() / "pcsx2.txt")]
+                self.files = [self.own / "pcsx2.txt"]
+        elif system in ("gc", "wii"):
+            kinds = ["BOOT", "CORE", "COMMON", "OSREPORT", "OSREPORT_HLE", "Video", "CI"]
+            kinds += ["DVD", "DIO", "IOS", "IOS_ES", "IOS_FS", "DSPHLE", "SI", "Audio"] if self.more else []
+            for o in ["Options.WriteToConsole=True", f"Options.Verbosity={4 if self.more else 3}"] + \
+                    [f"Logs.{k}=True" for k in kinds]:
+                self.args += ["-C", "Logger." + o]
+        elif system == "windows" and self.more:
+            self.env = {"UMU_LOG": "debug", "PROTON_LOG": "1", "PROTON_LOG_DIR": str(self.own_folder())}
+            self.files = [self.own / "steam-*.log"]
+
+    def own_folder(self):
+        """For logs that only we read. On the disk: they can get large."""
+        CACHE.mkdir(parents=True, exist_ok=True)
+        for old in CACHE.glob("log-*"):  # left by a crash
+            if time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old, ignore_errors=True)
+        self.own = Path(tempfile.mkdtemp(dir=CACHE, prefix="log-"))
+        return self.own
+
+    def start(self):
+        """The file the program shall print to"""
+        self.tails = {}
+        for f in self.found():  # from earlier runs
+            self.tails[f] = [f.stat().st_mtime_ns, None, b""]
+        self.r, w = os.pipe2(os.O_CLOEXEC)
+        try:
+            fcntl.fcntl(w, fcntl.F_SETPIPE_SZ, 1 << 20)
+        except OSError:
+            pass
+        os.set_blocking(self.r, False)
+        self.left, self.since, self.lost = self.burst, time.monotonic(), 0
+        self.partial, self.show, self.ended = b"", True, threading.Event()
+        return w
+
+    def found(self):
+        out = []
+        for f in self.files:
+            out += [p for p in (f.parent.glob(f.name) if "*" in f.name else [f]) if p.is_file()]
+        return out
+
+    def pump(self):
+        self.say(5, self.title.encode("utf-8", "replace"))
+        self.thread = threading.Thread(target=self.carry, daemon=True)
+        self.thread.start()
+
+    def finish(self, code):
+        """The program has ended: the rest of its lines, then our last one"""
+        self.ended.set()
+        self.thread.join(3)
+        self.say(5, f"Ended ({code}).".encode() if code else b"Ended.")
+        if self.own:
+            shutil.rmtree(self.own, ignore_errors=True)
+
+    def say(self, level, text):
+        if self.sock:
+            try:
+                self.sock.sendall(b"<%d>%s\n" % (level, text))
+            except OSError:  # journald is gone or stuck: the game matters more
+                self.sock = None
+
+    def carry(self):
+        # This must be quicker than the program is: a full pipe would hold it up.
+        open_pipe = True
+        while True:
+            last = self.ended.is_set()
+            if open_pipe:
+                if select.select([self.r], [], [], 0 if last else 0.25)[0]:
+                    data = os.read(self.r, 1 << 20)
+                    open_pipe = bool(data)
+                    self.partial = self.lines(self.partial + data)
+                    if data and not self.files:
+                        continue
+            else:
+                self.ended.wait(0.25)
+            for f in self.found():
+                self.follow(f)
+            if last:
+                break
+        if self.partial:
+            self.lines(self.partial + b"\n")
+        self.report()
+
+    def follow(self, path):
+        """New lines of a log file. The emulators write it anew at each start."""
+        t = self.tails.setdefault(path, [0, None, b""])
+        try:
+            st = path.stat()
+            if t[1] is None:
+                if st.st_mtime_ns == t[0]:
+                    return
+                t[1] = 0
+            if st.st_size < t[1]:
+                t[1], t[2] = 0, b""
+            if st.st_size - t[1] > 8 << 20:  # far behind: skip to the end
+                t[1], t[2] = st.st_size - (1 << 20), b""
+                self.lost += 1
+            while st.st_size > t[1]:
+                with open(path, "rb") as f:
+                    data = read_at(f, t[1], min(1 << 20, st.st_size - t[1]))
+                if not data:
+                    break
+                t[1] += len(data)
+                t[2] = self.lines(t[2] + data, self.app == "rpcs3")
+        except OSError:
+            pass
+
+    def lines(self, data, rpcs3=False):
+        """Pass on whole lines; returns the unfinished rest"""
+        whole, _, rest = data.rpartition(b"\n")
+        if whole or data[:1] == b"\n":
+            for line in whole.split(b"\n"):
+                level = 6
+                if rpcs3:  # notices are most of the log; following lines belong to the one before
+                    m = RPCS3_LEVEL.match(line)
+                    if m:
+                        self.show = self.more or m[1] not in b"!T"
+                        self.level = {b"F": 2, b"E": 3, b"U": 4, b"W": 4}.get(m[1], 6)
+                    if not self.show:
+                        continue
+                    level = getattr(self, "level", 6)
+                if self.left < 1:
+                    self.refill()
+                    if self.left < 1:
+                        self.lost += 1
+                        continue
+                line = CONTROLS.sub(b"", line[:1000].removeprefix(b"\xef\xbb\xbf")).strip()
+                if line:
+                    self.report()
+                    self.left -= 1
+                    self.say(level, line)
+        return rest[-4096:]
+
+    def refill(self):
+        now = time.monotonic()
+        self.left = min(self.burst, self.left + (now - self.since) * self.rate)
+        self.since = now
+
+    def report(self):
+        if self.lost:
+            self.say(5, b"(%d lines left out)" % self.lost)
+            self.lost = 0
+
+
+SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
+PR_SET_PDEATHSIG, PR_SET_CHILD_SUBREAPER = 1, 36
+
+
+class Stop(BaseException):
+    pass
+
+
+def guard(parent, cmd, cwd, env, out, pidfile, windows_game, limit, log):
+    """The guard process: starts cmd and outlives it. Whatever cmd starts stays
+    below the guard, also when it detaches itself (subreaper), and ends with it."""
+    libc = ctypes.CDLL(None)
+    os.setsid()
+
+    def on_signal(*_):
+        for s in SIGNALS:
+            signal.signal(s, signal.SIG_IGN)
+        raise Stop
+    for s in SIGNALS:
+        signal.signal(s, on_signal)
+    last = signal.SIGTERM if os.path.basename(cmd[0]) == "zrn-padmap" else signal.SIGKILL
+
+    def in_child():
+        for s in SIGNALS:
+            signal.signal(s, signal.SIG_DFL)
+        libc.prctl(PR_SET_PDEATHSIG, last, 0, 0, 0)  # should the guard be killed
+    code, child, err = 0, None, None
+    try:
+        try:
+            libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+            libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)  # should zrn-games be killed
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS)
+            if os.getppid() != parent:
+                return 0
+            if pidfile:
+                write(pidfile, f"{os.getpid()} {start_time(os.getpid())}\n", 0o600)
+            signal.alarm(limit)
+            if log and log.sock:
+                out = err = log.start()
+                env = dict(env or os.environ, **log.env)
+            child = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=out, stderr=err, preexec_fn=in_child)
+            if err is not None:  # the thread only now: no fork after it runs
+                os.close(err)
+                log.pump()
+            while True:
+                pid, status = os.wait()
+                if pid == child.pid:
+                    break
+            child.returncode = code = os.waitstatus_to_exitcode(status)
+            wait_gone(3)  # helpers that are about to end by themselves
+            for s in SIGNALS:  # nothing may interrupt the cleaning up
+                signal.signal(s, signal.SIG_IGN)
+        except Stop:
+            pass
+        end_all(windows_game)
+        code = code if code >= 0 else 128 - code
+        if log and hasattr(log, "thread"):
+            log.finish(code)
+        return code
+    finally:
+        if pidfile:
+            pidfile.unlink(missing_ok=True)
+
+
+def guarded(cmd, cwd=None, env=None, out=None, pidfile=None, windows_game=None, limit=0, log=None):
+    """Run cmd until it ends or we are told to; nothing of it is left behind."""
+    sys.stdout.flush()
+    me = os.getpid()
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            code = guard(me, cmd, cwd, env, out, pidfile, windows_game, limit, log)
+        except OSError as e:
+            tell("An error occurred. " + clean(e))
+            sys.stdout.flush()
+        finally:
+            os._exit(code)
+    for s in SIGNALS:
+        signal.signal(s, lambda *_: send(pid, signal.SIGTERM))
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS)
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    for s in SIGNALS:
+        signal.signal(s, signal.SIG_DFL)
+    return code if code >= 0 else 128 - code
 
 
 def run(gid):
@@ -928,34 +1234,15 @@ def run(gid):
     if running(gid):
         raise Problem("This game is already running.")
     configure(game["system"], game["profile"])
-    cmd = command(game)
+    log = Log(game["system"], game["name"])
+    cmd = command(game, log.args)
     if game["system"] != "windows" and shutil.which("gamemoderun"):  # zrn-proton does this itself
         cmd.insert(0, "gamemoderun")
     if game["profile"] != "none" and shutil.which("zrn-padmap"):
         cmd = ["zrn-padmap", "run", "--system", game["system"], game["profile"], "--"] + cmd
-    child, stopping = None, False
-
-    def on_signal(*_):
-        nonlocal stopping
-        first, stopping = not stopping, True
-        if child and first:
-            raise InterruptedError
-    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(s, on_signal)
     RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
-    pidfile = RUN / f"{gid}.pid"
-    try:
-        child = subprocess.Popen(cmd, cwd=game["path"].parent, start_new_session=True)
-        write(pidfile, f"{child.pid} {start_time(child.pid)}\n", 0o600)
-        if stopping:
-            raise InterruptedError
-        return child.wait()
-    except InterruptedError:
-        stop(child.pid, game)
-        child.wait()
-        return 0
-    finally:
-        pidfile.unlink(missing_ok=True)
+    return guarded(cmd, cwd=game["path"].parent, pidfile=RUN / f"{gid}.pid",
+                   windows_game=game["path"] if game["system"] == "windows" else None, log=log)
 
 
 def kill(gid):
@@ -964,11 +1251,13 @@ def kill(gid):
     pid = running(gid)
     if not pid:
         raise Problem("This game is not running.")
-    try:
-        game = find(gid)
-    except Problem:  # its files are gone, but it still runs
-        game = {"system": gid.split("-")[0], "path": Path("/")}
-    stop(pid, game)
+    send(pid, signal.SIGTERM)  # its guard does the rest
+    for _ in range(260):
+        if running(gid) != pid:
+            return
+        time.sleep(0.05)
+    for p, _ in descendants(pid) + [(pid, "")]:
+        send(p, signal.SIGKILL)
 
 
 def open_system(system):
@@ -977,7 +1266,8 @@ def open_system(system):
     if not emulator(system):
         raise Problem(why_not(system))
     configure(system)
-    return subprocess.call(emulator(system))
+    log = Log(system, f"{SYSTEMS[system][4]} settings")
+    return guarded(emulator(system) + log.args, log=log)
 
 
 # ---- adding, removing, setting up ----
@@ -1043,25 +1333,60 @@ def remove(gid):
         d["added"], d["hidden"] = added, sorted(hidden | {k})
 
 
+def rpcs3_install(option, file, home):
+    """Let RPCS3 install a file; home gets its log. True if it says it worked.
+    Its exit code says nothing: 0.0.44 aborts while it ends, after the work is
+    done ("Verification failed" in ~manual_typemap)."""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CACHE_HOME=str(home))
+    if option == "--installfw":
+        env["XDG_CONFIG_HOME"] = str(home)
+    # 1: no core dump of that abort, not even through systemd-coredump
+    limits = resource.getrlimit(resource.RLIMIT_CORE)
+    resource.setrlimit(resource.RLIMIT_CORE, (min(1, limits[1]) if limits[1] >= 0 else 1, limits[1]))
+    said = Log("ps3", f"Installing {clean(file.name)}")
+    said.files = [home / "rpcs3/RPCS3.log"]
+    guarded(emulator("ps3") + ["--headless", option, str(file)], env=env, out=subprocess.DEVNULL, limit=1500,
+            log=said)
+    try:
+        log = (home / "rpcs3/RPCS3.log").read_text("utf-8", "replace")
+    except OSError:
+        return False
+    return "Successfully installed " in log
+
+
 def setup_ps3(file):
-    emu = emulator("ps3")
-    if not emu:
+    if not emulator("ps3"):
         raise Problem(why_not("ps3"))
     with open(file, "rb") as f:
         magic = f.read(8)
-    if magic[:5] == b"SCEUF":
-        option = "--installfw"
-    elif magic[:4] == b"\x7fPKG":
-        option = "--installpkg"
-    else:
+    if magic[:5] != b"SCEUF" and magic[:4] != b"\x7fPKG":
         raise Problem("This is neither a PS3 update file (PS3UPDAT.PUP) nor a package (PKG).")
-    # Headless: RPCS3 asks nothing and ends by itself.
-    r = subprocess.run(emu + ["--headless", option, str(file)], env=dict(os.environ, QT_QPA_PLATFORM="offscreen"),
-                       stdout=subprocess.DEVNULL, timeout=1800)
-    if option == "--installfw" and not ps3_firmware():
-        raise Problem("RPCS3 could not install the system software. The file may be damaged.")
-    if r.returncode:
-        raise Problem("RPCS3 could not install this file.")
+    flash = rpcs3_dir("dev_flash")
+    top = flash.parent  # the same disk, so the finished firmware only has to be renamed
+    top.mkdir(parents=True, exist_ok=True)
+    with open(top / ".zrn-setup.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Problem("Another installation is running.") from None
+        for old in top.glob(".zrn-setup-*"):  # one that was interrupted
+            shutil.rmtree(old, ignore_errors=True)
+        work = Path(tempfile.mkdtemp(dir=top, prefix=".zrn-setup-"))
+        try:
+            if magic[:4] == b"\x7fPKG":
+                if not rpcs3_install("--installpkg", file, work):
+                    raise Problem("RPCS3 could not install this package.")
+            else:
+                done = rpcs3_install("--installfw", file, work)
+                new = work / "rpcs3/dev_flash"
+                if not done or not ps3_firmware(new):
+                    raise Problem("RPCS3 could not install the system software. The file may be damaged, "
+                                  "or the disk full.")
+                if os.path.lexists(flash):
+                    os.rename(flash, work / "old")
+                os.rename(new, flash)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     print(json.dumps({"ok": True, "firmware": ps3_firmware()}))
 
 

@@ -18,6 +18,12 @@ No game, BIOS or firmware file comes with the system or is downloaded by it.
 BIOS files are recognised by their contents, not their names. `zrn-games
 systems` says what is missing.
 
+The PS3 firmware is unpacked beside `dev_flash` and moved into place only when
+complete, so a failed or interrupted installation leaves the old state; the next
+one removes its remains. PS3 is "ready" only if the version file and the needed
+modules are all there. RPCS3 0.0.44 aborts at the end of every installation
+without a window, after its work is done; `zrn-games` goes by its log and the files.
+
 ## Where games go
 `~/Games/PS3`, `PS2`, `PS1`, `GameCube`, `Wii`, `Windows`, up to four folders deep.
 
@@ -129,6 +135,31 @@ tried in the real games yet.
   the game's defaults. The Tab and menu keys are assumed.
 - PS2 disc numbers in `match.conf`: PCSX2 2.8.2's `GameIndex.yaml`.
 - Assumed throughout: `racing` in all other games, and its PS1 and Wii buttons.
+
+## Stopping
+`run` and `open` start a guard process that owns everything the emulator starts,
+even what detaches itself. On SIGTERM, SIGINT or SIGHUP, or when `zrn-games` is
+killed, the guard asks each process once to end and kills what is left after
+8 seconds. When the emulator ends by itself, leftovers go the same way.
+
+## Logs
+Games and emulators write to the journal as `zrn-app-rpcs3`, `zrn-app-pcsx2`,
+`zrn-app-duckstation`, `zrn-app-dolphin` and `zrn-app-proton`, the title first:
+`journalctl -t zrn-app-rpcs3 -f`. RPCS3 and PCSX2 are read from their log files, the
+others from their output. Without a journal the output stays where it was.
+
+`detail = detailed` in `~/.config/zrn-xmb/logscreen.conf` counts from the next start:
+
+| | normal | detailed |
+|---|---|---|
+| RPCS3 | without its "notice" lines | everything |
+| PCSX2 | its own level | debug level |
+| DuckStation | its own level | the same: it has no switch outside its settings |
+| Dolphin | warnings and up, main parts | info, more parts |
+| Proton | umu's messages | `UMU_LOG=debug`, `PROTON_LOG=1` (slower) |
+
+At most 20 lines a second pass (200 at once); detailed 200 (1000). The rest is
+counted: "(N lines left out)". The emulator never waits for the journal.
 
 ## Limits
 - No rumble on the keyboard's pad.

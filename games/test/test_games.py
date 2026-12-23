@@ -7,7 +7,7 @@ Everything happens in a temporary home. The pretend emulators are scripts that
 write down how they were started. No real game, emulator or keyboard is used;
 with ZRN_PADMAP only its "match" command runs.
 """
-import json, os, shutil, signal, struct, subprocess, sys, tempfile, time, unittest, zlib
+import json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, unittest, zlib
 from pathlib import Path
 
 TOOL = Path(sys.argv[1]).resolve()
@@ -75,18 +75,31 @@ def nintendo(gid, title, wii):
     return bytes(h)
 
 
+FIRMWARE = json.loads(subprocess.check_output([sys.executable, "-I", "-c", """
+import importlib.machinery, importlib.util, json, sys
+sys.dont_write_bytecode = True
+l = importlib.machinery.SourceFileLoader("g", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("g", l)); l.exec_module(m)
+print(json.dumps(m.FIRMWARE))""", str(TOOL)]))
+
 FAKE = r"""#!/usr/bin/python3 -I
 import json, os, signal, sys, time
 me = os.path.basename(os.path.dirname(sys.argv[0])) if sys.argv[0].endswith("AppRun") else os.path.basename(sys.argv[0])
 log = open(os.environ["FAKE_LOG"], "a")
 def say(**k): log.write(json.dumps(dict(k, emu=me)) + "\n"); log.flush()
 say(argv=sys.argv[1:], cwd=os.getcwd(), path_env=os.environ.get("ZRN_GAMES_DIR"))
-if "--installfw" in sys.argv:
-    d = os.path.join(os.environ["HOME"], ".config/rpcs3/dev_flash/vsh/etc")
-    if b"BROKEN" not in open(sys.argv[-1], "rb").read():
-        os.makedirs(d, exist_ok=True)
-        open(d + "/version.txt", "w").write("release:04.9200:\nbuild:0,0:x\n")
-    sys.exit(0)
+if "--installfw" in sys.argv:  # like RPCS3 0.0.44: unpacks, logs, aborts
+    d = os.environ["XDG_CONFIG_HOME"] + "/rpcs3/dev_flash/"
+    pup = open(sys.argv[-1], "rb").read()
+    files = json.loads(os.environ["FAKE_FIRMWARE"])
+    for f in files[:-1] if b"BROKEN" in pup else files:
+        os.makedirs(os.path.dirname(d + f), exist_ok=True)
+        open(d + f, "w").write("release:04.9200:\nbuild:0,0:x\n")
+    if b"SLOW" in pup: say(ready=1); time.sleep(60)
+    os.makedirs(os.environ["XDG_CACHE_HOME"] + "/rpcs3", exist_ok=True)
+    with open(os.environ["XDG_CACHE_HOME"] + "/rpcs3/RPCS3.log", "w") as f:
+        if b"BROKEN" not in pup: f.write("GUI: Successfully installed PS3 firmware version 4.92.\n")
+    os.abort()
 if me == "zrn-proton":
     if sys.argv[1] == "status": print(json.dumps({"umu": True, "proton": "GE"})); sys.exit()
     if sys.argv[1] == "list":
@@ -94,7 +107,12 @@ if me == "zrn-proton":
         if os.path.exists(e): print(json.dumps({"name": "NFS Most Wanted", "exe": e, "icon": None, "prefix": "x"}))
         sys.exit()
     if sys.argv[1] in ("add", "remove", "kill"): sys.exit()
+exec(os.environ.get("FAKE_EXEC", ""))
 if os.environ.get("FAKE_STAY"):
+    if os.environ.get("FAKE_DETACH") and os.fork() == 0:  # a helper that hides and does not listen
+        os.setsid()
+        if os.fork(): os._exit(0)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300); os._exit(0)
     def term(*_): say(term=1); time.sleep(0.3); sys.exit(0)
     signal.signal(signal.SIGTERM, term)
     say(ready=1)
@@ -115,7 +133,7 @@ class Games(unittest.TestCase):
             d.mkdir(parents=True)
         self.env = {"HOME": str(self.home), "PATH": str(self.bin), "LANG": "C.UTF-8",
                     "XDG_RUNTIME_DIR": str(self.tmp / "run"), "ZRN_EMU_ROOT": str(self.emu),
-                    "FAKE_LOG": str(self.log)}
+                    "FAKE_LOG": str(self.log), "ZRN_JOURNAL": "/nonexistent", "FAKE_FIRMWARE": json.dumps(FIRMWARE)}
         # Never the machine's own programs, whatever is installed there.
         for n in ("gamemoderun", "zrn-padmap"):
             self.script(n, '#!/bin/sh\nexit 1\n' if n == "zrn-padmap" else '#!/bin/sh\nexec "$@"\n')
@@ -426,7 +444,172 @@ if a[0] == "run":
         f.write_text(f"{os.getpid()} 12345\n")
         self.call("kill", gid, ok=False)
 
+    def tree(self):
+        """Everything that still runs out of this test's folder"""
+        out = []
+        for p in os.listdir("/proc"):
+            if p.isdigit():
+                try:
+                    if str(self.tmp).encode() in Path(f"/proc/{p}/environ").read_bytes() and \
+                            Path(f"/proc/{p}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z":
+                        out.append(int(p))
+                except OSError:
+                    pass
+        return out
+
+    def test_nothing_is_left(self):
+        self.ready()
+        self.put("GameCube/d.iso", nintendo(b"GOWE69", b"D", False))
+        gid = self.list()["D"]["id"]
+        for what in (("open", "ps3"), ("run", gid)):
+            for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGKILL):
+                if sig in (signal.SIGINT, signal.SIGHUP) and what[1] != "ps3":  # 8 s each
+                    continue
+                self.log.unlink(missing_ok=True)
+                p = subprocess.Popen([str(TOOL), *what], start_new_session=True,
+                                     env=dict(self.env, FAKE_STAY="1", FAKE_DETACH="1"))
+                for _ in range(200):
+                    if any("ready" in r for r in self.logged()):
+                        break
+                    time.sleep(0.05)
+                self.assertGreaterEqual(len(self.tree()), 4)  # tool, guard, emulator, helper
+                p.send_signal(sig)
+                p.wait(20)
+                for _ in range(240):
+                    if not self.tree():
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(self.tree(), [], (what, sig))
+                self.assertEqual(len([r for r in self.logged() if "term" in r]), 1, (what, sig))
+
+    # ---- the journal ----
+
+    def journal(self):
+        """A pretend journald: {identifier: [(level, line)]}"""
+        srv = socket.socket(socket.AF_UNIX)
+        path = str(self.tmp / "journal")
+        srv.bind(path)
+        srv.listen()
+        got = {}
+
+        def client(c):
+            f = c.makefile("rb")
+            head = [f.readline().decode().strip() for _ in range(7)]
+            rows = got.setdefault(head[0], [])
+            for line in f:
+                rows.append((int(line[1:2]), line[3:-1].decode()))
+
+        def accept():
+            while True:
+                try:
+                    c = srv.accept()[0]
+                except OSError:
+                    return
+                threading.Thread(target=client, args=(c,), daemon=True).start()
+        threading.Thread(target=accept, daemon=True).start()
+        self.addCleanup(srv.close)
+        self.env["ZRN_JOURNAL"] = path
+        return got
+
+    def ended(self, got, app):
+        for _ in range(100):
+            rows = got.get(app, [])
+            if rows and rows[-1][1].startswith("Ended"):
+                return rows
+            time.sleep(0.02)
+        self.fail(got)
+
+    def test_journal(self):
+        self.ready()
+        got = self.journal()
+        self.put("GameCube/d.iso", nintendo(b"GOWE69", b"D Game", False))
+        self.ps3(title="P Game")
+        self.put("Windows/NFS Most Wanted/speed.exe", b"MZ")
+        g = {v["system"]: v for v in self.list().values()}
+        say = r"""print("one", flush=True); print("\x1b[31mtwo\x1b[0m\x07", file=sys.stderr, flush=True); sys.stdout.write("no end")"""
+        r = subprocess.run([str(TOOL), "run", g["gc"]["id"]], env=dict(self.env, FAKE_EXEC=say, FAKE_EXIT="3"),
+                           capture_output=True)
+        self.assertEqual((r.returncode, r.stdout), (3, b""))
+        self.assertEqual(self.ended(got, "zrn-app-dolphin"),
+                         [(5, "D Game"), (6, "one"), (6, "two"), (6, "no end"), (5, "Ended (3).")])
+        self.assertIn("Logger.Options.Verbosity=3", self.logged("dolphin-emu")[-1]["argv"])
+        # RPCS3 only writes a file; its notices are left out
+        log = self.home / ".cache/rpcs3/RPCS3.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("·E 0:00:01.000001 old line\n" * 50)
+        code = r"""
+f = open(os.environ["HOME"] + "/.cache/rpcs3/RPCS3.log", "wb")
+f.write("RPCS3 v0\n·! 0:00:00.000017 SYS: quiet\n  more quiet\n·E 0:00:01.000017 {PPU} bad\n  more bad\n".encode()); f.flush()
+time.sleep(0.6); f.write("·S 0:00:02.000017 done\n·W 0:00".encode()); f.flush()"""
+        self.call("run", g["ps3"]["id"], FAKE_EXEC=code)
+        self.assertEqual(self.ended(got, "zrn-app-rpcs3"),
+                         [(5, "P Game"), (6, "RPCS3 v0"), (3, "·E 0:00:01.000017 {PPU} bad"), (3, "more bad"),
+                          (6, "·S 0:00:02.000017 done"), (5, "Ended.")])
+        # detailed
+        conf = self.home / ".config/zrn-xmb/logscreen.conf"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        code = r"""
+say(proton_log=os.environ.get("PROTON_LOG"), umu=os.environ.get("UMU_LOG"))
+if os.environ.get("PROTON_LOG_DIR"): open(os.environ["PROTON_LOG_DIR"] + "/steam-1.log", "w").write("wine line\n")"""
+        self.call("run", g["windows"]["id"], FAKE_EXEC=code)
+        self.assertEqual([r["umu"] for r in self.logged("zrn-proton") if "umu" in r][-1:], [None])
+        self.ended(got, "zrn-app-proton")
+        conf.write_text("enabled = true\ndetail = detailed\n")
+        self.call("run", g["windows"]["id"], FAKE_EXEC=code)
+        self.assertIn({"proton_log": "1", "umu": "debug", "emu": "zrn-proton"}, self.logged("zrn-proton"))
+        time.sleep(0.2)
+        self.assertIn((6, "wine line"), self.ended(got, "zrn-app-proton"))
+        self.assertEqual(list((self.home / ".cache/zrn-xmb").glob("log-*")), [])
+
+    def test_floods_do_not_hold_a_game_up(self):
+        self.ready()
+        got = self.journal()
+        code = r"""
+b, t = b"a flood of lines\n" * 4000, time.time()
+for _ in range(200): os.write(1, b)
+say(took=time.time() - t)"""
+        self.call("open", "gc", FAKE_EXEC=code)
+        rows = self.ended(got, "zrn-app-dolphin")
+        self.assertLess(len(rows), 500)
+        left = sum(int(r[1][1:].split()[0]) for r in rows if "left out" in r[1])
+        self.assertGreater(left, 100000)
+        took = [r["took"] for r in self.logged("dolphin-emu") if "took" in r][0]
+        print(f"[flood: 800000 lines in {took:.2f} s]", end="", flush=True)
+        self.assertLess(took, 5)
+
     # ---- setting up ----
+
+    def test_firmware_is_all_or_nothing(self):
+        self.emulators()
+        flash = self.home / ".config/rpcs3/dev_flash"
+        pup = self.tmp / "x.PUP"
+        ready = lambda: self.systems()["ps3"]["ready"]
+        for f in FIRMWARE[:-1]:  # half a firmware, from somewhere else
+            (flash / f).parent.mkdir(parents=True, exist_ok=True)
+            (flash / f).write_text("release:04.9000:\n")
+        self.assertFalse(ready())
+        pup.write_bytes(b"SCEUF\0\0\0BROKEN")
+        self.call("setup", "ps3", pup, ok=False)
+        self.assertFalse(ready())
+        pup.write_bytes(b"SCEUF\0\0\0SLOW")
+        p = subprocess.Popen([str(TOOL), "setup", "ps3", str(pup)], env=self.env, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        while not any("ready" in r for r in self.logged("rpcs3")):
+            time.sleep(0.05)
+        self.assertFalse(ready())
+        self.assertIn("Another", self.call("setup", "ps3", pup, ok=False))
+        p.kill()
+        p.wait()
+        while self.tree():
+            time.sleep(0.05)
+        self.assertFalse(ready())
+        pup.write_bytes(b"SCEUF\0\0\0")
+        self.assertEqual(json.loads(self.call("setup", "ps3", pup))["firmware"], "4.92")
+        self.assertTrue(ready())
+        self.assertEqual([x.name for x in flash.parent.glob(".zrn-setup-*")], [])
+        pup.write_bytes(b"SCEUF\0\0\0BROKEN")  # a failed update keeps the old one
+        self.call("setup", "ps3", pup, ok=False)
+        self.assertTrue(ready())
 
     def test_setup(self):
         self.emulators()
@@ -486,4 +669,4 @@ if a[0] == "run":
 
 
 if __name__ == "__main__":
-    unittest.main(argv=sys.argv[:1], verbosity=1)
+    unittest.main(argv=sys.argv[:1], warnings="ignore")
