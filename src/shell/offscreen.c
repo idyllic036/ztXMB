@@ -26,14 +26,32 @@ static const OffscreenOptions *O;
 static double t;
 static bool sync_on = true, bare;
 
+/* The first graphics card that works, for drivers without the platform below. */
+static EGLDisplay device_display(void)
+{
+    PFNEGLGETPLATFORMDISPLAYEXTPROC get =
+        (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
+    PFNEGLQUERYDEVICESEXTPROC query = (PFNEGLQUERYDEVICESEXTPROC)eglGetProcAddress("eglQueryDevicesEXT");
+    EGLDeviceEXT dev[8];
+    EGLint n = 0;
+    if (!get || !query || !query(8, dev, &n))
+        return EGL_NO_DISPLAY;
+    for (int i = 0; i < n; i++) {
+        EGLDisplay d = get(EGL_PLATFORM_DEVICE_EXT, dev[i], NULL);
+        if (d && eglInitialize(d, NULL, NULL))
+            return d;
+    }
+    return EGL_NO_DISPLAY;
+}
+
 static bool egl_start(void)
 {
     PFNEGLGETPLATFORMDISPLAYEXTPROC get =
         (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
     EGLDisplay d = get ? get(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL) : EGL_NO_DISPLAY;
     if (!d || !eglInitialize(d, NULL, NULL)) {
-        d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        if (!d || !eglInitialize(d, NULL, NULL))
+        d = device_display();
+        if (!d)
             return false;
     }
     EGLConfig conf;
@@ -66,6 +84,8 @@ static void frame(void)
         glClear(GL_COLOR_BUFFER_BIT);
     }
     glFlush();
+    for (GLenum e; (e = glGetError()) != GL_NO_ERROR;)
+        g_printerr("GL error 0x%x at %.2f s\n", e, t);
 }
 
 static void run_ms(int ms)

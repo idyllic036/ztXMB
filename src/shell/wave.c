@@ -1,14 +1,28 @@
 /* The background: the original's scene (wave_scene.h), or a simple ribbon
  * where its data or OpenGL 4.2 are missing, or a picture. */
 #include "wave.h"
+#include "app.h"
 #include "images.h"
 #include "metrics.h"
 #include "ribbon.h"
 #include "util.h"
 #include "wave_scene.h"
+#include <EGL/egl.h>
 #include <math.h>
 
-static enum { UNTRIED, ORIGINAL, SIMPLE } kind;
+#define COMPILERS 4
+
+static enum { UNTRIED, WAITING, ORIGINAL, SIMPLE } kind;
+static char *data_dir;
+static double first_month, first_hour;
+static gint64 begun;
+
+static struct {
+    GThread *thread;
+    EGLContext ctx[COMPILERS];
+    int done;              /* atomic */
+} compiler;
+
 static double passed = 1 / 60.0; /* seconds since it was last drawn; the first frame counts */
 
 /* Month 1..12 and the part of it that has passed, as the console counts:
@@ -20,27 +34,98 @@ double wave_month(int month, int day)
     return month + (double)(MIN(day, n) - 1) / n;
 }
 
-/* Compiles some twenty shaders, so not before the background is wanted. */
-static bool start(double month, double hour)
+static void simple(void)
 {
-    char *file = gfx_desktop() ? asset_path("wave/data/shaders/manifest.json") : NULL;
+    kind = SIMPLE;
+    ribbon_init();
+}
+
+static bool forced(void) { return !g_strcmp0(g_getenv("ZRN_XMB_WAVE"), "original"); }
+
+/* The directory with the original's data, or NULL to draw the simple one. */
+static char *original_data(void)
+{
+    if (!gfx_desktop() || !g_strcmp0(g_getenv("ZRN_XMB_WAVE"), "simple"))
+        return NULL;
+    if (gfx_software() && !forced()) {
+        g_printerr("wave: %s draws without a graphics chip; drawing the simple one\n", glGetString(GL_RENDERER));
+        return NULL;
+    }
+    char *file = asset_path("wave/data/shaders/manifest.json"), *dir = NULL;
     if (file) {
-        char *shaders = g_path_get_dirname(file), *dir = g_path_get_dirname(shaders);
-        if (wave_scene_init(dir, month, hour))
-            kind = ORIGINAL;
-        gfx_restore();
-        g_free(dir);
+        char *shaders = g_path_get_dirname(file);
+        dir = g_path_get_dirname(shaders);
         g_free(shaders);
         g_free(file);
     }
-    if (kind != ORIGINAL)
-        kind = SIMPLE;
-    return kind == ORIGINAL || ribbon_init();
+    return dir;
 }
 
-bool wave_init(const WaveLook *look)
+static void original(void)
 {
-    return look->picture || start(look->month, look->hour);
+    kind = wave_scene_init(data_dir, first_month, first_hour) ? ORIGINAL : UNTRIED;
+    gfx_restore();
+    if (kind != ORIGINAL)
+        simple();
+    else
+        g_printerr("wave: ready after %.2f s\n", (g_get_monotonic_time() - begun) / 1e6);
+    passed = 1 / 60.0;
+}
+
+static bool use_context(int i) { return gfx_use_context(compiler.ctx[i]); }
+static void drop_context(int i) { gfx_drop_context(compiler.ctx[i]); }
+
+static void *compile(void *unused)
+{
+    int n = 0;
+    while (n < COMPILERS && compiler.ctx[n] != EGL_NO_CONTEXT)
+        n++;
+    wave_scene_compile(data_dir, first_month, first_hour, n, use_context, drop_context);
+    g_atomic_int_set(&compiler.done, 1);
+    return unused;
+}
+
+static void finish(void)
+{
+    g_thread_join(compiler.thread);
+    compiler.thread = NULL;
+    original(); /* quick now */
+}
+
+void wave_prepare(const WaveLook *look, bool now)
+{
+    if (kind != UNTRIED || look->picture)
+        return;
+    data_dir = original_data();
+    if (!data_dir) {
+        simple();
+        return;
+    }
+    begun = g_get_monotonic_time();
+    first_month = look->month;
+    first_hour = look->hour;
+    if (!wave_scene_compiled()) {
+        for (int i = 0; i < MIN(COMPILERS, (int)g_get_num_processors()); i++)
+            if ((compiler.ctx[i] = gfx_second_context()) == EGL_NO_CONTEXT)
+                break;
+    }
+    if (compiler.ctx[0] == EGL_NO_CONTEXT) {
+        original();
+        return;
+    }
+    kind = WAITING;
+    compiler.thread = g_thread_new("wave", compile, NULL);
+    if (now)
+        finish();
+}
+
+bool wave_busy(void) { return compiler.thread && !g_atomic_int_get(&compiler.done); }
+
+bool wave_ready(void)
+{
+    if (kind == WAITING && g_atomic_int_get(&compiler.done))
+        finish();
+    return kind != WAITING;
 }
 
 void wave_step(double dt)
@@ -100,12 +185,14 @@ void wave_draw(int w, int h, double time, const WaveLook *look)
         draw_picture(w, h, look);
         return;
     }
-    if (kind == UNTRIED)
-        start(look->month, look->hour);
-    if (kind == ORIGINAL && !draw_scene(w, h, look)) {
-        kind = SIMPLE;
-        ribbon_init();
+    if (kind == UNTRIED) /* there was a picture until now */
+        wave_prepare(look, false);
+    if (!wave_ready()) {
+        gfx_rect(0, 0, w, h, BLACK(look->alpha));
+        return;
     }
+    if (kind == ORIGINAL && !draw_scene(w, h, look))
+        simple();
     if (kind == SIMPLE)
         ribbon_draw(h, time, look);
 }

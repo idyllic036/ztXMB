@@ -58,6 +58,33 @@ GLuint gfx_program(const char *vs, const char *fs, const char *const *attribs)
     return p;
 }
 
+static struct { EGLDisplay d; EGLConfig conf; const EGLint *attribs; } main_context;
+
+EGLContext gfx_second_context(void)
+{
+    if (!main_context.attribs || !eglBindAPI(EGL_OPENGL_API))
+        return EGL_NO_CONTEXT;
+    return eglCreateContext(main_context.d, main_context.conf, EGL_NO_CONTEXT, main_context.attribs);
+}
+
+bool gfx_use_context(EGLContext c)
+{
+    return eglBindAPI(EGL_OPENGL_API) && eglMakeCurrent(main_context.d, EGL_NO_SURFACE, EGL_NO_SURFACE, c);
+}
+
+void gfx_drop_context(EGLContext c)
+{
+    eglMakeCurrent(main_context.d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroyContext(main_context.d, c);
+    eglReleaseThread();
+}
+
+bool gfx_software(void)
+{
+    const char *r = (const char *)glGetString(GL_RENDERER);
+    return r && (strstr(r, "llvmpipe") || strstr(r, "softpipe") || strstr(r, "swrast") || strstr(r, "Software"));
+}
+
 EGLContext gfx_context(EGLDisplay d, EGLint surface, EGLConfig *conf)
 {
     /* The simple ribbon has edges that want multisampling, the scene has not. */
@@ -77,8 +104,14 @@ EGLContext gfx_context(EGLDisplay d, EGLint surface, EGLConfig *conf)
         if (!eglBindAPI(kind[i].api) || !eglChooseConfig(d, cfg, conf, 1, &n) || !n)
             continue;
         EGLContext c = eglCreateContext(d, *conf, EGL_NO_CONTEXT, kind[i].ctx);
-        if (c != EGL_NO_CONTEXT)
+        if (c != EGL_NO_CONTEXT) {
+            if (kind[i].api == EGL_OPENGL_API) {
+                main_context.d = d;
+                main_context.conf = *conf;
+                main_context.attribs = kind[i].ctx;
+            }
             return c;
+        }
     }
     return EGL_NO_CONTEXT;
 }

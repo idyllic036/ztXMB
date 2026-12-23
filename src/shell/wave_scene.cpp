@@ -1,8 +1,10 @@
 #include "wave_scene.h"
 #include "OriginalScene.h"
+#include "wave_programs.h"
 #include <QFile>
 #include <cstdio>
 #include <memory>
+#include <thread>
 
 namespace {
 
@@ -36,8 +38,10 @@ private:
     QSize size_;
 };
 
-std::unique_ptr<OriginalScene> scene;
-std::unique_ptr<Target> target;
+/* Never destroyed: at exit the driver is gone before they would be, and the
+ * calls to delete what they own would end in unloaded code. */
+auto &scene = *new std::unique_ptr<OriginalScene>;
+auto &target = *new std::unique_ptr<Target>;
 double shownMonth, shownHour;
 
 void fail(const std::exception &e)
@@ -65,11 +69,40 @@ bool wave_scene_init(const char *dir, double month, double hour)
                                                 "clock", month, hour);
         shownMonth = month;
         shownHour = hour;
+        programs::save();
         return true;
     } catch (const std::exception &e) {
         fail(e);
         return false;
     }
+}
+
+bool wave_scene_compiled(void) { return programs::load(); }
+
+void wave_scene_compile(const char *dir, double month, double hour, int n, bool (*use)(int), void (*drop)(int))
+{
+    /* A scene that is thrown away tells which programs there are. */
+    if (use(0)) {
+        try {
+            const QString data = QFile::decodeName(dir);
+            programs::collect(true);
+            OriginalScene once(data + "/shaders", data + "/reference", data + "/cpu", QString(), "clock", month, hour);
+        } catch (const std::exception &) {
+            /* The real one will fail as well, and say why. */
+        }
+        programs::collect(false);
+    }
+    std::vector<std::thread> others;
+    for (int i = 1; i < n; i++)
+        others.emplace_back([=] {
+            if (use(i))
+                programs::compile();
+            drop(i);
+        });
+    programs::compile();
+    drop(0);
+    for (auto &t : others)
+        t.join();
 }
 
 unsigned wave_scene_draw(int w, int h, double dt, const SceneLook *look)

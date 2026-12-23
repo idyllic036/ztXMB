@@ -243,12 +243,15 @@ void gamepad_init(void)
 
 void gamepad_set_active(bool on, bool grab)
 {
+    bool woke = on && !active;
     active = on;
     want_grab = on && grab;
     if (!pads)
         return;
     for (unsigned i = 0; i < pads->len; i++)
         apply_grab(pads->pdata[i]);
+    if (woke) /* a stick still held from the game must be let go first */
+        held = direction();
     if (!on) {
         held = B_NONE;
         if (repeat_timer)

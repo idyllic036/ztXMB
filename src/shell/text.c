@@ -1,6 +1,7 @@
 #include "text.h"
 #include "util.h"
 #include "app.h"
+#include "metrics.h"
 #include <fontconfig/fontconfig.h>
 #include <fontconfig/fcfreetype.h>
 #include <math.h>
@@ -13,6 +14,7 @@ static struct {
     PangoContext *ctx;
     char *family;
     int weight;
+    float scale;   /* of the screen: shadow and glow do not follow the text size */
     GHashTable *cache;
     double last_sweep;
 } T;
@@ -25,40 +27,59 @@ static void entry_free(void *p)
     g_free(e);
 }
 
+static bool add_font(GString *families, const char *file)
+{
+    FcPattern *pat = file ? FcFreeTypeQuery((const FcChar8 *)file, 0, NULL, NULL) : NULL;
+    FcChar8 *fam;
+    bool ok = pat && FcPatternGetString(pat, FC_FAMILY, 0, &fam) == FcResultMatch &&
+              FcConfigAppFontAddFile(NULL, (const FcChar8 *)file);
+    if (ok)
+        g_string_append_printf(families, "%s, ", (const char *)fam);
+    if (pat)
+        FcPatternDestroy(pat);
+    return ok;
+}
+
+void text_scale(float s) { T.scale = s; }
+
+/* Radius of the three box passes of blur_a8() for a Gaussian. */
+static int radius(float sigma)
+{
+    return MAX(1, (int)lroundf((sqrtf(4 * sigma * sigma + 1) - 1) / 2));
+}
+
 void text_init(void)
 {
-    char *asset = NULL;
-    /* An extracted font wins; else a light humanist sans, else any sans. */
-    char *dir = asset_path("fonts");
-    GDir *d = dir ? g_dir_open(dir, 0, NULL) : NULL;
-    if (d) {
-        const char *name;
-        while ((name = g_dir_read_name(d))) {
-            char *p = g_build_filename(dir, name, NULL);
-            if (g_str_has_suffix(name, ".ttf") || g_str_has_suffix(name, ".otf"))
-                FcConfigAppFontAddFile(NULL, (const FcChar8 *)p);
-            g_free(p);
-        }
-        g_dir_close(d);
-        char *best = asset_role("font.ui");
-        FcPattern *pat = best ? FcFreeTypeQuery((const FcChar8 *)best, 0, NULL, NULL) : NULL;
-        FcChar8 *fam;
-        if (pat && FcPatternGetString(pat, FC_FAMILY, 0, &fam) == FcResultMatch)
-            asset = g_strdup((const char *)fam);
-        if (pat)
-            FcPatternDestroy(pat);
-        g_free(best);
+    T.scale = 1;
+    /* The extracted fonts by exact file, in the order of the original's font
+     * set [measured: firmware font set 0x219, video]: Latin first, then what has the characters it
+     * lacks. Only these are added: with their light and bold sisters present,
+     * fontconfig may pick one of those. */
+    static const char *const fallback[][2] = {
+        {"font.fallback.1", "fonts/SCE-PS3-NR-R-JPN.ttf"}, {"font.fallback.2", "fonts/SCE-PS3-YG-R-KOR.ttf"},
+        {"font.fallback.3", "fonts/SCE-PS3-NR-R-EXT.ttf"}, {"font.fallback.4", "fonts/SCE-PS3-DH-R-CGB.ttf"}};
+    GString *asset = g_string_new(NULL);
+    char *latin = asset_path("fonts/SCE-PS3-RD-R-LATIN2.ttf");
+    if (!latin || !add_font(asset, latin)) {
+        g_free(latin);
+        latin = asset_role("font.ui");
+        add_font(asset, latin);
     }
-    g_free(dir);
+    g_free(latin);
+    for (unsigned i = 0; i < G_N_ELEMENTS(fallback); i++) {
+        char *file = asset_role(fallback[i][0]);
+        if (!file)
+            file = asset_path(fallback[i][1]);
+        add_font(asset, file);
+        g_free(file);
+    }
     char *chosen = config_str("font", "");
     if (*chosen)
         T.family = g_strdup(chosen);
-    else if (asset)
-        T.family = g_strdup_printf("%s, Noto Sans, sans-serif", asset);
     else
-        T.family = g_strdup("Noto Sans, Open Sans, sans-serif");
+        T.family = g_strconcat(asset->str, asset->len ? "Noto Sans, sans-serif" : "Noto Sans, Open Sans, sans-serif", NULL);
     g_free(chosen);
-    g_free(asset);
+    g_string_free(asset, TRUE);
     T.weight = PANGO_WEIGHT_NORMAL;
 
     PangoFontMap *map = pango_cairo_font_map_new();
@@ -76,14 +97,14 @@ void text_init(void)
 }
 
 /* White text on a soft black shadow; the glow is a second, blurred texture. */
-static void rasterise(Text *t, PangoLayout *l, float px)
+static void rasterise(Text *t, PangoLayout *l)
 {
     PangoRectangle r; /* x: where a centred paragraph starts */
     pango_layout_get_extents(l, NULL, &r);
     t->w = (float)r.width / PANGO_SCALE;
     t->h = (float)r.height / PANGO_SCALE;
     t->base = (float)pango_layout_get_baseline(l) / PANGO_SCALE;
-    t->pad = (int)ceilf(px * 0.45f) + 2;
+    t->pad = (int)ceilf(M.GLOW_SOFT * 3 * T.scale) + 2;
     int w = (int)ceilf(t->w) + 2 * t->pad, h = (int)ceilf(t->h) + 2 * t->pad;
     w = MIN(w, 8192);
     h = MIN(h, 8192);
@@ -102,19 +123,19 @@ static void rasterise(Text *t, PangoLayout *l, float px)
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
             a[y * w + x] = g[y * w + x] = d[y * stride + x * 4 + 3];
-    blur_a8(a, w, h, MAX(1, (int)lroundf(px * 0.055f)));
-    blur_a8(g, w, h, MAX(1, (int)lroundf(px * 0.12f)));
-    int off = MAX(1, (int)lroundf(px * 0.05f));
+    blur_a8(a, w, h, radius(M.SHADOW_SOFT * T.scale));
+    blur_a8(g, w, h, radius(M.GLOW_SOFT * T.scale));
+    int ox = MAX(1, (int)lroundf(M.SHADOW_X * T.scale)), oy = MAX(1, (int)lroundf(M.SHADOW_Y * T.scale));
     for (int y = h - 1; y >= 0; y--)
         for (int x = w - 1; x >= 0; x--) {
             uint8_t *p = d + y * stride + x * 4;
-            int sh = y >= off && x >= off ? a[(y - off) * w + x - off] * 190 / 255 : 0;
+            int sh = y >= oy && x >= ox ? (int)(a[(y - oy) * w + x - ox] * M.SHADOW_ALPHA) : 0;
             p[3] = p[3] + sh * (255 - p[3]) / 255; /* black: colour unchanged */
         }
     t->tex = gfx_upload(d, w, h, stride, false);
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            int v = MIN(255, g[y * w + x] * 3 / 2);
+            int v = MIN(255, (int)(g[y * w + x] * M.GLOW_GAIN));
             memset(d + y * stride + x * 4, v, 4);
         }
     t->glow = gfx_upload(d, w, h, stride, false);
@@ -164,7 +185,7 @@ const Text *text_get(const char *s, float px, float max_w, int lines, Align alig
                 }
             }
         }
-        rasterise(&e->t, l, px);
+        rasterise(&e->t, l);
         g_object_unref(l);
         g_hash_table_insert(T.cache, key, e);
     }
@@ -190,10 +211,11 @@ float text_draw_ex(const char *s, float px, float scale, float x, float y, float
         top = roundf(top);
         left = roundf(left);
     }
+    gfx_tex(&t->tex, left, top, t->tex.w * scale, t->tex.h * scale, c);
+    /* Over the text, which stays white, so that it also covers the shadow. */
     if (glow > 0)
         gfx_tex(&t->glow, left, top, t->glow.w * scale, t->glow.h * scale,
                 (Color){1, 1, 1, glow * c.a});
-    gfx_tex(&t->tex, left, top, t->tex.w * scale, t->tex.h * scale, c);
     return w;
 }
 

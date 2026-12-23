@@ -8,6 +8,7 @@
 #include "ui_state.h"
 #include "util.h"
 #include "wave.h"
+#include <math.h>
 #include <string.h>
 
 static float W, H, s;      /* size of the display area and scale */
@@ -24,10 +25,11 @@ static void hit(HitKind k, int i, float x, float y, float w, float h)
 /* The centre of capitals for a baseline. */
 static float mid(float baseline, float px) { return baseline - 0.36f * px; }
 
-static float pulse(double since)
+/* Light around the selected text: evenly up and down since the selection. */
+static float glow(double since)
 {
     float t = (float)fmod(app.now - since, M.GLOW_PERIOD_S) / M.GLOW_PERIOD_S;
-    return 0.5f - 0.5f * cosf(t * 2 * (float)M_PI);
+    return lerpf(M.GLOW_LOW, M.GLOW_HIGH, 1 - fabsf(2 * t - 1));
 }
 
 /* Texture stretched in three by three parts; corners keep their size. */
@@ -109,77 +111,138 @@ static void draw_status(float a)
 
 /* ---- columns ---------------------------------------------------------- */
 
-/* Distance of row rel (0 = selected) from the selected row's y. */
-static float row_y(float rel, bool root)
+static const Level *level_at(int level) { return ui.stack->pdata[level - 1]; }
+
+static bool is_settings(const Level *l) { return g_str_has_prefix(l->key, "set:"); }
+
+/* The columns of game, device, network and system settings stand where the
+ * category column was [measured: attribute ch_pos], with their sub-pages. */
+static bool home_column(const Level *l)
 {
-    /* In the category column the rows above jump over the category icons. */
-    float gap = rel < 0 && root ? M.ITEM_ABOVE : M.ITEM_GAP, n = fabsf(rel);
-    float y = n <= 1 ? n * gap : gap + (n - 1) * M.ITEM_STEP;
-    return rel < 0 ? -y : y;
+    static const char *const keys[] = {"set:game", "set:system", "set:accessory", "set:network",
+                                       "set:bt", "set:pad", "set:wifi"};
+    for (unsigned i = 0; i < G_N_ELEMENTS(keys); i++)
+        if (g_str_has_prefix(l->key, keys[i]))
+            return true;
+    return false;
 }
 
-/* How far the menu has moved to the left at this depth [measured: spec 2a]. */
-static float level_x(float d) { return d <= 1 ? d : d <= 2 ? 1 + 1.5f * (d - 1) : d + 0.5f; }
+/* What one level moves, by category [measured: spec 2a]. */
+static bool wide_category(void)
+{
+    const char *k = ui_category_key();
+    return !strcmp(k, "cat:video") || !strcmp(k, "cat:game") || !strcmp(k, "cat:network");
+}
+
+static float level_shift(void)
+{
+    return wide_category() ? M.LEVEL_SHIFT_WIDE
+           : !strcmp(ui_category_key(), "cat:photo") ? M.LEVEL_SHIFT_PHOTO : M.LEVEL_SHIFT;
+}
+
+/* How far a column has moved to the left with this many levels above it. */
+static float moved(float depth)
+{
+    depth += M.PANEL_SHIFT * ui.panel.show.x;
+    return level_shift() * (depth + M.LEVEL_BEYOND * clamp01(depth - 1));
+}
 
 /* x of the column of one level, in the present state of all movements. */
 static float column_x(int level)
 {
-    float now = level_x(ui.depth_pos.x) + M.PANEL_SHIFT * ui.panel.show.x;
-    return W * M.FX_CROSS - S(M.LEVEL_SHIFT) * (now - level_x(level));
+    float at = ui.depth_pos.x - level, x = at < 0 ? -level_shift() * at : 0;
+    x -= moved(fmaxf(0, at));
+    if (level)
+        x += (home_column(level_at(level)) ? M.LEVEL_HOME_DX : M.LEVEL_LIST_DX) * (1 - clamp01(at));
+    return W * M.FX_CROSS + S(x);
 }
 
 typedef struct {
     float x;       /* column centre */
     float alpha;   /* of everything */
-    float rest;    /* of everything but the selected icon */
-    float text;    /* of titles */
-    bool root, focus;
+    float depth;   /* levels above it */
+    bool root, focus, settings, system;
 } Column;
+
+/* What stands behind is smaller and nearer to the centre of the screen. */
+static float push_back(float *x, float *y, float distance)
+{
+    float k = 2700 / (2700 + distance);
+    *x = W / 2 + (*x - W / 2) * k;
+    *y = H / 2 + (*y - H / 2) * k;
+    return k;
+}
+
+/* Distance of row rel (0 = selected) from the selected row's y. */
+static float row_y(float rel, const Column *c)
+{
+    /* In the category column the rows above jump over the category icons. */
+    float n = fabsf(rel), gap = rel < 0 && c->root ? M.ITEM_ABOVE
+                                : rel < 0 ? M.ITEM_GAP : lerpf(M.ITEM_GAP, M.SIDE_GAP, clamp01(c->depth));
+    float y = n <= 1 ? n * gap : gap + (n - 1) * M.ITEM_STEP;
+    return rel < 0 ? -y : y;
+}
 
 static void draw_row(const Item *it, int i, float rel, const Column *c)
 {
-    float y = S(M.ITEM_Y + row_y(rel, c->root)) + (H - S(1080)) / 2;
-    if (y < -S(90) || y > H + S(90))
+    float sel = clamp01(1 - fabsf(rel)), side = 1 - sel;
+    float back = c->depth > 0 ? level_shift() * (c->depth + M.LEVEL_BEYOND * clamp01(c->depth - 1)) : 0;
+    float x = c->x + S(M.SIDE_DX * back) * side, y = H / 2 + S(M.ITEM_Y - 540 + row_y(rel, c));
+    float k = push_back(&x, &y, M.LEVEL_BACK * back * side);
+    if (y < -S(110) || y > H + S(110))
         return;
-    float sel = clamp01(1 - fabsf(rel)), a = c->alpha;
-    if (sel < 1)
-        a *= lerpf(c->rest, 1, sel);
+    float a = c->alpha * (it->dim ? 0.6f : 1);
     /* Rows pass behind the category icons. */
     if (c->root && rel < 0 && rel > -1)
         a *= 1 - 0.85f * sinf(-rel * (float)M_PI);
     if (a <= 0.004f)
         return;
-    float size = S(lerpf(M.ITEM_ICON, M.ITEM_ICON_SEL, sel));
-    float glow = c->focus ? sel * 0.55f * pulse(ui.moved_at) : 0;
-    if (it->icon.kind != IMG_NONE)
-    {
-        float k = size / M.ITEM_ICON_SEL, bw = size, bh = size;
-        if (it->icon.wide || it->icon.kind == IMG_VIDEO)
-            bw = M.ITEM_WIDE_W * k, bh = M.ITEM_WIDE_H * k;
-        else if (it->icon.kind == IMG_PHOTO)
-            bw = M.ITEM_PHOTO_W * k, bh = M.ITEM_PHOTO_H * k;
-        image_draw_in(&it->icon, c->x, y, bw, bh, WHITE(it->dim ? a * 0.6f : a), glow * 0.8f);
+
+    bool wide = it->icon.wide || it->icon.kind == IMG_VIDEO, photo = it->icon.kind == IMG_PHOTO && !wide;
+    float dx = wide ? M.ITEM_TEXT_DX_WIDE : photo ? M.ITEM_TEXT_DX_PHOTO
+               : c->system ? M.ITEM_TEXT_DX_SYSTEM : c->settings ? M.ITEM_TEXT_DX_SET : it->icon.kind == IMG_NONE ? 0 : M.ITEM_TEXT_DX;
+    if (it->icon.kind != IMG_NONE) {
+        /* The system's symbols are fitted to the width of the box, although square
+         * ones are higher than it then; pictures and app icons fit into it. */
+        float bw = M.ITEM_PHOTO_W, bh = M.ITEM_PHOTO_H;
+        if (wide)
+            bw = M.ITEM_WIDE_W, bh = M.ITEM_WIDE_H;
+        else if (c->settings)
+            bw = bh = M.ITEM_ICON_SET;
+        else if (it->icon.kind == IMG_BUILTIN)
+            bw = bh = M.ITEM_ICON_SEL;
+        k *= S(lerpf(wide ? M.ITEM_SMALL_WIDE : M.ITEM_SMALL, 1, sel));
+        float ia = a * fmaxf(0, 1 - M.PARENT_FADE * back / level_shift()) *
+                   lerpf(1, wide_category() ? M.SIDE_ALPHA_WIDE : M.SIDE_ALPHA, clamp01(c->depth) * side);
+        image_draw_in(&it->icon, x, y, bw * k, bh * k, WHITE(ia), 0);
     }
-    float tx = c->x + (it->icon.kind == IMG_NONE ? -S(20) : PX(ITEM_TEXT_DX)), end = W * M.FX_TEXT_END;
+    float tx = x + S(dx), end = W * M.FX_TEXT_END;
     if (c->focus)
-        hit(HIT_ITEM, i, c->x - S(M.ITEM_ICON_SEL / 2), y - S(M.ITEM_STEP / 2), end - c->x, S(M.ITEM_STEP));
-    float ta = lerpf(M.ITEM_ALPHA, 1, sel) * a * c->text * (it->dim ? 0.7f : 1);
+        hit(HIT_ITEM, i, x - S(M.ITEM_ICON_SEL / 2), y - S(M.ITEM_STEP / 2), end - x, S(M.ITEM_STEP));
+    float ta = lerpf(M.ITEM_ALPHA, 1, sel) * a * (1 - clamp01(c->depth * 2.5f));
+    if (wide) /* pictures speak for themselves [film of 4.92] */
+        ta *= sel;
     if (ta <= 0.004f)
         return;
 
-    bool sub = it->sub && *it->sub;
-    float px = PX(PX_ITEM), one = y - PX(ITEM_ONE_UP);
-    float ty = sub ? lerpf(one, mid(y - PX(ITEM_TITLE_UP), px), sel) : one;
-    float width = fminf(PX(ITEM_TITLE_W), (it->value ? W * M.FX_VALUE - S(24) : end) - tx);
-    text_draw_ex(it->title, px, 1, tx, ty, width, ALIGN_LEFT, WHITE(ta), glow);
-    if (sub && sel > 0.5f) {
-        float spx = PX(PX_SUB);
-        text_draw(it->sub, spx, tx, y + PX(ITEM_SUB_DY) + spx * 0.62f, fminf(PX(ITEM_SUB_W), end - tx),
-                  ALIGN_LEFT, WHITE(ta * smooth01(sel * 2 - 1)));
+    float px = PX(PX_ITEM), vx = x + PX(VALUE_DX);
+    float width = fminf(c->settings ? PX(ITEM_SET_W) : PX(ITEM_TITLE_W), (it->value ? vx - S(24) : end) - tx);
+    text_draw_ex(it->title, px, 1, tx, mid(y + PX(ITEM_BASE), px), width, ALIGN_LEFT, WHITE(ta),
+                 c->focus ? sel * glow(ui.moved_at) : 0);
+    /* The explanation of a setting is there for the selected one only. */
+    float sa = c->settings || (c->root && !strcmp(ui_category_key(), "cat:settings")) ? smooth01(sel * 2 - 1) : 1;
+    if (it->sub && *it->sub && sa > 0) {
+        px = PX(PX_SUB);
+        /* Two lines at most, for the selected row [film of 4.92]. */
+        const Text *t = text_get(it->sub, px, fminf(c->settings ? PX(ITEM_SET_W) : PX(ITEM_SUB_W), end - tx),
+                                 sel > 0.5f ? 2 : 1, ALIGN_LEFT);
+        gfx_tex(&t->tex, roundf(tx) - t->pad, roundf(y + PX(ITEM_SUB_BASE)) - roundf(t->base) - t->pad, t->tex.w,
+                t->tex.h, WHITE(ta * sa));
     }
-    if (it->value)
-        text_draw(it->value, PX(PX_VALUE), W * M.FX_VALUE + c->x - W * M.FX_CROSS, ty,
-                  end - W * M.FX_VALUE, ALIGN_LEFT, WHITE(ta));
+    if (it->value) {
+        px = PX(PX_VALUE);
+        text_draw(it->value, px, vx, mid(y + PX(ITEM_VALUE_BASE), px), end - vx, ALIGN_LEFT, WHITE(ta));
+    }
 }
 
 static void draw_column(Level *l, const Column *c)
@@ -199,21 +262,36 @@ static float category_x(float rel)
 
 static void draw_categories(float d, float a)
 {
-    float others = a * (1 - clamp01(d)), top = (H - S(1080)) / 2;
+    float back = d > 0 ? level_shift() * d : 0;
     for (unsigned i = 0; i < ui.cats->len; i++) {
         const Level *l = ui.cats->pdata[i];
-        float rel = i - ui.cat_pos.x, sel = clamp01(1 - fabsf(rel));
-        float x = category_x(rel), y = top + S(lerpf(M.CAT_Y_REST, M.CAT_Y, sel));
+        float rel = i - ui.cat_pos.x, sel = clamp01(1 - fabsf(rel)), side = 1 - sel;
+        float x = category_x(rel) + S(M.CAT_BACK_DX * d) * side;
+        float y = H / 2 + S(lerpf(M.CAT_Y_REST - M.CAT_BACK_UP * d, M.CAT_Y, sel) - 540);
+        float k = push_back(&x, &y, M.LEVEL_BACK * back * side);
         if (x < -S(120) || x > W + S(120))
             continue;
-        float alpha = lerpf(others * M.CAT_ALPHA, a, sel);
-        image_draw_builtin(l->icon, x, y, S(lerpf(M.CAT_ICON, M.CAT_ICON_SEL, sel)), WHITE(alpha), 0);
+        float rest = lerpf(M.CAT_ALPHA, M.CAT_BACK_ALPHA, clamp01(d));
+        image_draw_builtin(l->icon, x, y, S(k * lerpf(M.CAT_ICON, M.CAT_ICON_SEL, sel)),
+                           WHITE(a * lerpf(rest, 1, sel)), 0);
         if (sel > 0)
-            text_draw(l->title, PX(PX_CATEGORY), x, top + mid(PX(CAT_LABEL_Y), PX(PX_CATEGORY)), 0,
-                      ALIGN_CENTER, WHITE(others * sel));
+            text_draw(l->title, PX(PX_CATEGORY), x, H / 2 - S(540) + mid(PX(CAT_LABEL_Y), PX(PX_CATEGORY)), 0,
+                      ALIGN_CENTER, WHITE(a * sel * (1 - clamp01(d))));
         if (d < 0.5f)
             hit(HIT_CATEGORY, i, x - S(M.CAT_STEP / 2), y - S(80), S(M.CAT_STEP), S(160));
     }
+}
+
+/* A strip of 14 pictures, light runs along it. */
+static void draw_arrow(float x, float y, float a)
+{
+    const Tex *strip = asset_tex("list.submenu_arrow");
+    if (!strip) {
+        image_draw_builtin("arrow-left", x, y, PX(ARROW), WHITE(a), 0);
+        return;
+    }
+    float w = roundf(PX(ARROW)), at = floorf((float)fmod(app.now * 10, 14)) / 14;
+    gfx_tex_uv(strip, roundf(x - w / 2), roundf(y - w / 2), w, w, (float[4]){0, at, 1, at + 1 / 14.0f}, WHITE(a));
 }
 
 static void draw_menu(float a)
@@ -226,24 +304,23 @@ static void draw_menu(float a)
         float rel = i - ui.cat_pos.x, near = clamp01(1 - fabsf(rel));
         if (near <= 0)
             continue;
-        Column c = {.x = category_x(rel), .alpha = a * near * near,
-                    .rest = 1 - clamp01(d * 1.8f), .text = 1 - clamp01(d * 2.5f),
+        Column c = {.x = category_x(rel), .alpha = a * near * near, .depth = d,
                     .root = true, .focus = !ui.depth && (int)i == ui.cat};
         draw_column(ui.cats->pdata[i], &c);
     }
-    for (unsigned i = 0; i < ui.stack->len; i++) {
-        float behind = d - (i + 1); /* < 0: coming in, > 0: already a parent */
-        Column c = {.x = column_x(i + 1), .root = false, .focus = (int)i + 1 == ui.depth};
-        c.alpha = a * clamp01(1 + behind);
-        c.rest = behind <= 0 ? 1 : 1 - clamp01(behind * 1.8f);
-        c.text = behind <= 0 ? 1 : 1 - clamp01(behind * 2.5f);
-        draw_column(ui.stack->pdata[i], &c);
-    }
-    if (ui.depth) { /* the way back: an arrow beside the parent's icon */
-        float x = (column_x(ui.depth) + column_x(ui.depth - 1)) / 2, y = (H - S(1080)) / 2 + PX(ITEM_Y);
-        float k = clamp01(1 - (ui.depth - d));
-        image_draw_builtin("arrow-left", x, y, S(31), WHITE(a * k * (0.6f + 0.4f * pulse(0))), 0);
-        hit(HIT_CRUMB, 0, 0, y - S(90), x + S(20), S(180));
+    for (int i = 1; i <= (int)ui.stack->len; i++) {
+        float at = d - i; /* < 0: coming in, > 0: already a parent */
+        Column c = {.x = column_x(i), .alpha = a * clamp01(1 + at), .depth = fmaxf(0, at),
+                    .focus = i == ui.depth, .settings = is_settings(level_at(i)),
+                    .system = !strcmp(level_at(i)->key, "set:system")};
+        draw_column(ui.stack->pdata[i - 1], &c);
+        /* The way back: an arrow beside the parent's icon, for this column only. */
+        float dx = c.system ? M.ARROW_DX_SYSTEM
+                            : level_shift() * (home_column(level_at(i)) ? M.ARROW_AT_HOME : M.ARROW_AT);
+        float x = c.x - S(dx), y = H / 2 + S(M.ITEM_Y - 540);
+        draw_arrow(x, y, a * clamp01(1 - fabsf(at)));
+        if (i == ui.depth)
+            hit(HIT_CRUMB, 0, 0, y - S(90), x + S(20), S(180));
     }
 }
 
@@ -264,7 +341,8 @@ static void panel_background(float x, float a)
         gfx_grad(x, y + h / 2, t, h / 2, WHITE(0.8f * a), WHITE(0.8f * a), WHITE(0), WHITE(0));
         return;
     }
-    gfx_rect(x, y, w, h, BLACK(M.PANEL_BASE * a));
+    if (M.PANEL_BASE > 0)
+        gfx_rect(x, y, w, h, BLACK(M.PANEL_BASE * a));
     gfx_tex(bg, x, y, NEAR(536), h, WHITE(M.PANEL_LIGHT * a));
     gfx_tex(line, x, y, fmaxf(1, roundf(NEAR(4))), h, WHITE(a));
 }
@@ -323,13 +401,8 @@ static void draw_panel(float a)
         if (edge <= 0.004f)
             continue;
         float sel = clamp01(1 - fabsf(i - p->pos.x)), ea = t * edge;
-        if (sel > 0) {
-            float ph = 0.75f + 0.25f * pulse(ui.moved_at);
-            if (obi)
-                gfx_tex(obi, x, roundf(y - row / 2), w + OX, roundf(row), WHITE(ea * sel * ph));
-            gfx_grad(x, roundf(y - row / 2), w + OX, roundf(row), WHITE(0.34f * ea * sel * ph), WHITE(0),
-                     WHITE(0.34f * ea * sel * ph), WHITE(0));
-        }
+        if (sel > 0 && obi && M.PANEL_FOCUS > 0)
+            gfx_tex(obi, x, roundf(y - row / 2), w + OX, roundf(row), WHITE(ea * sel * M.PANEL_FOCUS));
         float tx = left;
         if (e->swatch) {
             float q = roundf(S(24));
@@ -338,7 +411,7 @@ static void draw_panel(float a)
             tx += S(40);
         }
         text_draw_ex(e->label, px, 1, tx, y, W - S(40) - tx, ALIGN_LEFT,
-                     WHITE(ea * lerpf(0.75f, 1, sel)), sel * 0.5f * pulse(ui.moved_at));
+                     WHITE(ea * lerpf(0.75f, 1, sel)), sel * glow(ui.moved_at));
         hit(HIT_PANEL, i, x, y - row / 2, w, row);
     }
 }
@@ -454,7 +527,7 @@ static void draw_dialog(float a)
             float x = W / 2 + (i ? both - bw[1] : bw[0] - both) / 2;
             bool on = d->sel == i;
             text_draw_ex(label[i], PX(PX_DIALOG), 1, x, by, 0, ALIGN_CENTER, WHITE(on ? a : 0.55f * a),
-                         on ? 0.55f + 0.45f * pulse(d->opened) : 0);
+                         on ? glow(d->opened) : 0);
             hit(HIT_DIALOG, i, x - S(90), by - S(30), S(180), S(60));
         }
         draw_hint(M.HINT_X1, true, enter, a);
@@ -476,9 +549,12 @@ void ui_draw(int w, int h, float alpha)
     W = w - 2 * ox;
     H = h - 2 * oy;
     s = fminf(W / 1920.0f, H / 1080.0f);
-    float sizes[] = {PX(CAT_ICON), PX(CAT_ICON_SEL), PX(ITEM_ICON), PX(ITEM_ICON_SEL), PX(STATUS_ICON),
+    text_scale(s);
+    float sizes[] = {PX(CAT_ICON), PX(CAT_ICON_SEL), S(M.ITEM_ICON_SEL * M.ITEM_SMALL), PX(ITEM_ICON_SEL),
+                     PX(ITEM_PHOTO_H), S(M.ITEM_PHOTO_H * M.ITEM_SMALL),
+                     PX(ITEM_ICON_SET), S(M.ITEM_ICON_SET * M.ITEM_SMALL), PX(STATUS_ICON),
                      PX(HINT_ICON), PX(BAR_ICON), PX(NOTE_ICON), S(31), S(110), S(56 * 0.16f),
-                     PX(ITEM_PHOTO_W), S(M.ITEM_PHOTO_W * 0.42f), PX(ITEM_WIDE_W), S(M.ITEM_WIDE_W * 0.42f)};
+                     PX(ITEM_PHOTO_W), S(M.ITEM_PHOTO_W * M.ITEM_SMALL), PX(ITEM_WIDE_W), S(M.ITEM_WIDE_W * M.ITEM_SMALL_WIDE)};
     image_set_sizes(sizes, G_N_ELEMENTS(sizes));
     ui.n_hits = 0;
     gfx_view(ox, oy);

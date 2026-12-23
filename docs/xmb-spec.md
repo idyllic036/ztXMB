@@ -21,6 +21,12 @@ collects everything the firmware did not settle.
   `layout_factor_table_N.txt`, 143 entries). Resources refer to entries by
   index, so the same scene is laid out per resolution.
   [measured: vsh/etc, paths referenced in vsh.self]
+- A position or size in an RCO file = grid[low half of the reference word] +
+  factor[high half] * the plain number beside it. The extractor writes the
+  result for 1080 and keeps `grid`, `factor` and `literal` for the other sets.
+  [measured: raw records; checked with `indi_base`, whose plate then has its
+  centre exactly on `indi_adjust` at 1080] Earlier versions of the tool dropped
+  the plain number and the factor whenever a grid entry was present.
 - 1366x768: the firmware has no set for a 768-line screen. Use the 720 set
   times 768/720 = 1.0667 (1366/1280 = 1.0672, so width fits too). [estimate]
   At 1920x1080 use the 1080 set as it is.
@@ -89,11 +95,13 @@ From the top at 1080: icon centre y 280 (selected) or 290, label baseline 359.
   used by the busy arrow (0x3b9edc, grid 100, 101); items may set their own box.
   Boxes of real items, 1080 / 720 / 480
   [measured: explore_plugin, function in brackets]:
-  - fixed entries (settings, users, "search for media", ...): 194x128 /
-    128x85 / 85x85 (grid 271 x 277; 0x85320, 0x8b894). Their
-    textures are 128x128; draw them 128x128, not stretched. [inferred: no
-    stretched drawing makes sense, the fit code of the icon part was not read]
-  - album art, photos: fitted into 194x128, aspect kept (0xee618)
+  - fixed entries (settings, users, "search for media", ...): square, 194 /
+    128 / 85 (grid 271 x 277; 0x85320, 0x8b894). Their textures are 128x128 and
+    are drawn over the whole box: the drawing code stretches the picture to box *
+    scale and has no aspect rule. [measured: 0x3f6a80, 0x36f1b4] The films agree
+    (r0165, f12743). An earlier version said 194x128; that was a misreading of
+    grid 277 = 194 / 128 / 85.
+  - album art, photos: fitted into 194x194, aspect kept (0xee618)
   - games and videos with a wide picture: 320x176 / 214x117.5 / 142x79.5
     (grid 274 x 280; 0x869f0, 0x9bac8)
   - while the picture is loading: 90 / 59 / 40 square (grid 300, 301)
@@ -119,7 +127,7 @@ From the top at 1080: icon centre y 280 (selected) or 290, label baseline 359.
   | some trophy/list rows | 139/93/66 | 4049 | EP 0x95174, 0xba274 |
 
   Film: ordinary rows 114 +- 2 [video 4.92: f3303]; wide pictures 186 +- 4 and
-  192 +- 8 [f536, f1717], so 196 is plausible but not proved; System Settings
+  189 +- 7 [f536, f1717], so 196 is plausible but not proved; System Settings
   62 +- 1, or 59 when scaled to a 32 px title [f12743], so 60 and not 80. Which
   pages use the 80 row was not seen.
   In a list with wide pictures only the selected row shows its text.
@@ -274,14 +282,14 @@ Mode 5 with T = 200 ms: k = 0.2206, i.e. 53 % after 50 ms, 78 % after 100 ms,
     about 404. [video 4.92: f12743, f2070]
   - The row of the parent that was entered is at x 565 - F, with the category icon
     above it at the same x: 303, 287 (photo) or 205 (video, game, network).
-    Film, game folder: 202 +- 6 and 195 +- 16. [video 4.92: f536, f1717]
+    Film, game folder: 202 +- 6 and 187 +- 15. [video 4.92: f536, f1717]
   - arrow between parent and child: `list.submenu_arrow` (tex_arrow_anim, 30x420
     = 14 pictures of 30x30, 100 ms each), size 30 / 20 / 18, points left, on the
     row centre. Its centre is 0.76 F left of the
     child icon column, 0.64 F for the `ch_pos` lists; with the option panel open
     1.06 F and 0.94 F. At 1080, for a child column at 625: F 262: 199 left,
     x 426; F 278: 211, x 414; F 360: 274, x 351. For `ch_pos` lists: 168 left,
-    x 397. Film, game folder: x 347 +- 5 and 343 +- 11. [video 4.92: f536, f1717]
+    x 397. Film, game folder: x 347 +- 5 and 337 +- 11. [video 4.92: f536, f1717]
     Fades in within
     1.5 T, hidden (alpha 0) for all but the current list.
     [measured: 0x594e0, 0x5adb0; grid 394, 395; frame time from the call
@@ -307,15 +315,53 @@ Mode 5 with T = 200 ms: k = 0.2206, i.e. 53 % after 50 ms, 78 % after 100 ms,
   or 200 ms * 1.5.
 
 ## 3. Status area
-Top-right indicator, children relative to `indi_adjust` at (830, 436):
-[measured: xmb_plugin_normal.rco page_xmb_indicator, grid 656/657]
-clock right aligned, baseline y -12 (right edge x 1790, baseline y 116 from the
-top), text size 26 / 18 / 17 (grid 19), white, shadow offset (4, -5) in 25 %
-grey; icons 32x32 at x -244 message, -274 chat, -342 online (number at +14,+2,
-size 19 / 14 / 13), -376 avatar, -410 plus. Plate `status.background` 560x82,
-its top right corner in the top right corner of the screen (anchor 0x12).
-How the plain numbers in the file scale for 720 and 480: not confirmed.
+All from xmb_plugin_normal.rco page_xmb_indicator and the code that resizes it
+(xmb_plugin 0xbc08), system_plugin.rco page_busy and basic_plugins. Positions are
+from the top left of the screen, triples 1080 / 720 / 480. [measured: these files]
 
+- **Plate** (`status.background`, tex_indi_bg 24x24): right edge on the right edge
+  of the screen, top at y 74 / 49.3 / 32.9. Size without a ticker text: 592x60 /
+  407x41.5 / 362x39.2. With a ticker text the height becomes 88 / 60.9 / 53.6 (the
+  top stays). Width without flag 1: 412 / 282 / 244; the home screen sets the flag.
+  Changes take 200 ms, mode 5. The 560x82 in the file is replaced at once.
+  Film: 53 to 54 between the two bright lines, which fits a height of 60 because
+  the lines lie about 3 inside the picture's edge. [video 4.92: f2070, f12743]
+- It is a nine-patch (mode 3): insets one third of the texture, 8 texels on every
+  side, drawn 8 / 5.3 / 3.6 px wide (factor 5), never more than half of the plate;
+  edges and middle stretched. The right third of the texture has no corner, so the
+  plate looks open to the right. [measured: vsh 0x36ff38, 0x36dad4, 0x36dc9c]
+- **Clock text**: right edge x 1764 / 1175 / 563, baseline y 116 / 78.3 / 57.8, size
+  26 / 18 / 17 (grid 19), white, shadow offset (4, -5) in 25 % grey.
+- **Icons** 32 / 22.2 / 20.9 square, centres, all at y 104 / 70 / 50 (the plate's
+  centre); x at 1080: message 1520, chat 1490, online 1422, avatar 1388, plus
+  1354, i.e. -244, -274, -342, -376, -410 from 1764. For 720 and 480 multiply
+  these offsets by factor 7 (.6923, .6538) and count from 1175 / 563. Number of
+  friends online: 14 right of and 2 above its icon's centre, left aligned, size
+  19 / 14 / 13.
+- An earlier version had the clock at x 1790 and the plate at the top edge; both
+  came from the dropped plain numbers (section 1).
+
+**Round clock** right of the time (also the busy sign) [measured: page_busy;
+basic_plugins 0x3354, 0x3454, 0x3584, 0x77a4]
+- Centre (1790, 104) / (1193, 70) / (580, 50). Shadow `tex_busy_shadow` 46 / 32 /
+  30 square below everything, same centre, no offset, blend mode 11 (its meaning:
+  not confirmed); ring `tex_busy` 36 / 25 / 24 square; on it the hands
+  `tex_busy_s` (hour) and `tex_busy_l` (minute), 8x36, same centre, turned around
+  it. All white, alpha 1.
+- Idle it shows the time: minute hand clockwise 360 deg * (60 min + s) / 3600; hour hand
+  360 deg * (3600 (h mod 12) + 60 min + s) / 43200, so it moves with the minutes. Set
+  every 1000 ms, each time 750 ms mode 5.
+- Busy: the minute hand turns clockwise at 4 rad/s (1.57 s per turn). The hour hand
+  stays until the minute hand reaches it and is then carried along at the same
+  angle. The alpha of both hands falls by 0.01 per frame to 0.25. A second
+  ring pulses over the first: scale s starts at 1, grows by 1.6 per second below 0.8
+  and by 2 (1.55 - s) per second above, and jumps to 0.1 when it passes 1.5; alpha
+  0.25 + 0.75 s up to s = 1, then 1.55 - s.
+- Going idle: second ring fades out in 100 ms, hands fade back to 1 in 100 ms and
+  turn to the time in 750 ms.
+- Visible while something is busy, or while the idle clock is switched on (a flag
+  other modules set); otherwise faded out in 100 ms. On the XMB it is always
+  there. [video 4.92]
 ## 4. Sounds
 | Action | Role | Tag |
 |---|---|---|
@@ -717,7 +763,7 @@ lines at y +340 / -340, 1920x2, grey 0.8, alpha 0.5; arrows 120x30 at x -800 and
   above it size 21 / 15 / 14, 15 / 10 / 7 apart; status text size 19 / 14 / 13;
   a second bar 95 / 64 / 50 lower. [measured: vsh 0x38535c, 0x386bb0, table
   0x6fa9ac] Parts `progress.base`, `progress.slider`.
-- Settings pages: text bottom at y +60, bar 800x6 at y 0, percentage centred
+- Settings pages: text bottom at y +60, bar 1000x6 at y 0, percentage centred
   with its top at y -15, "remaining time" label right aligned to x -20 and value
   left aligned to x +20, both with their bottom at y +15.
   [measured: sysconf_plugin.rco page_console_format_hdd_proceed_hdd]
@@ -733,15 +779,19 @@ Info bar at the top: bottom at y +340, icon 46 square at x 130, title from
 x 163, right text ends at x 1815. [measured: page_infobar]
 
 ### 7.6 On-screen messages
-Plate 540x110 / 360x73 / 351x72 with its top left corner at (320, 459) /
+Two forms with the same plate position. A: one text; plate 540x166 at 1080, text
+top 55 below the plate's top. B: up to three lines; plate 540x110 / 360x73 /
+351x72; lines at 37, 68.5 and 73 below the top (first two: anchor 0x21, bottom;
+third: anchor 0x11, top). Top left corner of both at (320, 459) /
 (213, 306) / (-79, 204), i.e. from the top left at 1080: x 1280, y 81. Nine-patch
-`notification.background`; icon 80 square (shadow 100) centred 55 from the left
-edge and 55 from the top; text at most 410 wide, one text or up to three lines.
+`notification.background`; icon 80 square (shadow 100, 3 right
+and 3 below) centred 55 from the left edge and 55 from the top; texts start 110 from
+the left edge, at most 410 wide.
 [measured: system_plugin.rco page_notification; grid 3500-3510]
 How it appears and how long it stays: not confirmed.
 
 ### 7.7 Busy sign
-36x36 at (830, 436) from the centre, shadow plane 46x46. [measured: page_busy]
+The round clock of section 3.
 
 ### 7.8 "Reassign Controller Buttons"
 This screen does not exist in 4.92: neither the 25 string tables nor the layouts
@@ -753,10 +803,8 @@ with one row per button, values chosen in the settings panel (7.1). [estimate]
 
 ## 8. Not confirmed
 - Layout for 768 lines (section 1): no such set exists.
-- Layout type of the first level (2.1); drawing of 128x128 icons in the 194x128
-  box (2.3).
+- Layout type of the first level (2.1).
 - Softness and colour of the icon shadow; delay before the first key repeat.
-- 720 and 480 values of the status area and of other plain numbers in RCO files.
 - Panel: row pitch, highlight of the selected row and scrolling of long lists.
 - Message: animation and time on screen. The PUP has no sound of its own for it.
 - Wave: stripe coordinate (5.1). Known only from the ps3-xmb port, not checked in

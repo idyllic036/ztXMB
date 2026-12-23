@@ -106,6 +106,13 @@ def differs(a, b):
     return sum(x != y for x, y in zip(a[2][::301], b[2][::301])) > 20
 
 
+def icons(shot):
+    """The bright points in the row of categories, above the wave."""
+    w, h, px = shot
+    return {(x, y) for y in range(h * 21 // 100, h * 31 // 100, 3) for x in range(0, w, 3)
+            if min(px[(y * w + x) * 3:(y * w + x) * 3 + 3]) > 110}
+
+
 def shell_pid():
     out = subprocess.run(["pgrep", "-f", "-x", args], capture_output=True, text=True).stdout.split()
     return int(out[0]) if out else 0
@@ -125,13 +132,25 @@ try:
     check(bool(pid), "shell starts with no output at all")
     hook("add TV-1 1920 1080", 2.5)
     c = Client()
+    c.tap(42, settle=0.3)                    # the test keyboard appears with its first key, which is lost
     home = c.shot("home", "TV-1")
     check(home[:2] == (1920, 1080) and len(set(home[2][::999])) > 20, "home is drawn at 1920x1080")
     if sound:
         dump = subprocess.run(["pw-dump"], env=env, capture_output=True, text=True).stdout
         check('"XMB"' in dump, "sound stream is connected to (a private) PipeWire")
     c.tap(RIGHT, settle=0.8)
-    check(differs(home, c.shot("home2", "TV-1")), "keyboard reaches the menu")
+    time.sleep(1.5)                          # let everything come to rest
+    before = c.shot("home2", "TV-1")
+    check(len(icons(home) ^ icons(before)) > 200, "keyboard reaches the menu")
+
+    mark = len(c.lines)
+    c.do("win app 20c040 0 0 0", settle=1.5)
+    for code in (105, 105, DOWN):            # left: for the app, not for the menu
+        c.tap(code, settle=0.3)
+    got = sum("key" in l for l in c.lines[mark:])
+    c.do("destroy app", settle=1.5)
+    moved = len(icons(before) ^ icons(c.shot("home3", "TV-1")))
+    check(got and moved < 200, f"keys go to the app and do not move the menu ({got} events, {moved} points differ)")
 
     c.do("win app 20c040 0 0 0", settle=1.5)
     check(share(c.shot("app", "TV-1"), APP) > 0.98, "app covers the screen, menu hidden")

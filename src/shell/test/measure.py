@@ -9,7 +9,7 @@ outline. For icons the outline of the drawn part of the texture is taken into
 account. Games and power come from the stand-ins in test/stub. Prints a table: element, spec, measured, difference (pixels).
 """
 import json, os, subprocess, sys
-from PIL import Image
+from PIL import Image, ImageChops
 
 shell, assets, work = (os.path.abspath(a) for a in sys.argv[1:4])
 os.makedirs(work + "/config/zrn-xmb", exist_ok=True)
@@ -27,8 +27,8 @@ def render(script, *more):
 render("wait1500,left,left,left,left,wait3000,shot:m0,down,down,down,wait3000,shot:m1,enter,wait3000,shot:m2")
 render("wait1500,enter,wait800,menu,wait3000,shot:options,back,back,wait500," + "left," * 5 +
        "wait800,enter,wait3000,shot:dialog")
-render("wait1500," + "left," * 4 + "wait800,down,down,enter,wait800,enter,wait3000,shot:values")
-render("nosync,wait3100,shot:boot", "--boot")
+render("wait1500," + "left," * 4 + "wait800,down,enter,wait800,enter,wait3000,shot:values")
+render("nosync,wait4200,shot:boot", "--boot")
 render("wait1500,enter,wait800,nosync,enter,wait1450,shot:gameboot")
 roles = json.load(open(assets + "/manifest.json"))["roles"]
 worst = 0
@@ -71,19 +71,23 @@ b = box("m0", 480, 335, 650, 359)
 row("category label, middle x", 565, (b[0] + b[2]) / 2)
 b = box("m0", 500, 338, 575, 380)   # "Setti", no descender
 row("category label, baseline y", 359, b[3])
-b = box("m0", 740, 440, 1100, 477)
-row("selected title, left edge x", 752, b[0])
-# only the "A" of "Accessory": round letters reach below the baseline
-b = box("m1", 740, 440, 776, 490)
-row("selected title, baseline y", 477, b[3])
+# Text starts 116 right of the icon, its glyph a little later; baselines 5 and
+# 35 below the row. The glow around the selected title is left out by its level.
+b = box("m0", 672, 480, 1100, 512, 0.75)
+row("selected title, left edge x", 681, b[0])
+# only the first letter: round ones reach below the baseline
+b = box("m1", 672, 470, 704, 518, 0.75)
+row("selected title, baseline y", 510, b[3])
+b = box("m1", 672, 520, 692, 550, 0.6)      # the "A" of "Adjusts"
+row("second line, baseline y", 540, b[3])
 for i, y in enumerate((680, 760, 840)):
-    b = box("m1", 740, y - 36, 795, y + 34)
-    row(f"row {i + 1} below, middle of capitals y", y - 5, (b[1] + b[3]) / 2)
+    b = box("m1", 672, y - 36, 704, y + 34)
+    row(f"row {i + 1} below, baseline y", y + 5, b[3])
 for i, y in enumerate((120, 40)):
-    b = box("m1", 740, y - 36, 775, y + 34)
-    row(f"row {i + 1} above, middle of capitals y", y - 5, (b[1] + b[3]) / 2)
-icon("selected item icon", "m0", "settings.system", 565, 505, 128, 75)
-icon("unselected item icon", "m1", "settings.date_time", 565, 120, 53.76, 36)
+    b = box("m1", 672, y - 36, 704, y + 34)
+    row(f"row {i + 1} above, baseline y", y + 5, b[3])
+icon("selected item icon", "m0", "settings.system", 565, 505, 194, 100)
+icon("unselected item icon", "m1", "settings.date_time", 565, 120, 81.48, 39)
 icon("category icon after entering a level", "m2", "category.settings", 303, 280, 159, 78)
 b = box("m0", 1560, 85, 1900, 130)
 row("clock, right edge x", 1790, b[2])
@@ -117,8 +121,11 @@ row("dialog, room between Yes and No", 120, gap)
 row("dialog, Yes and No, middle x", 960, 700 + (lit[0] + lit[-1] + 1) / 2)
 
 
-def plane(what, shot, role, cx, cy, width):
-    t = Image.open(f"{assets}/{roles.get(role, role)}").convert("RGBA").getchannel("A")
+def plane(what, shot, names, cx, cy, width):
+    t = None
+    for role in names:
+        a = Image.open(f"{assets}/{roles.get(role, role)}").convert("RGBA").getchannel("A")
+        t = ImageChops.lighter(t, a) if t else a
     a = t.point(lambda v: 255 if v > 90 else 0).getbbox()
     k = width / t.width
     b = box(shot, int(cx - width / 2), int(cy - t.height * k / 2), int(cx + width / 2), int(cy + t.height * k / 2))
@@ -129,6 +136,6 @@ def plane(what, shot, role, cx, cy, width):
 
 
 # A plane from -1.28 to 1.28 at x = 1.85; 4 units are the height of the screen.
-plane("start-up logo", "boot", "boot.logo", 960 + 1.85 * 270, 540, 2.56 * 270)
-plane("game start logo", "gameboot", "icons/custom_render_plugin.tex_ps3logo.png", 960, 540, 1200)
+plane("start-up logo", "boot", ["boot.logo", "boot.logo_footer"], 960 + 1.85 * 270, 540, 2.56 * 270)
+plane("game start logo", "gameboot", ["icons/custom_render_plugin.tex_ps3logo.png"], 960, 540, 1200)
 print(f"\nlargest difference {worst:.1f} px")

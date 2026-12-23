@@ -2,8 +2,10 @@
  *
  * Lengths are in pixels of a 1920x1080 reference screen and are multiplied by
  * the output scale (min(w/1920, h/1080)). FX_ values are fractions of
- * the output width. The comments say where a value comes from; see
- * docs/xmb-spec.md.
+ * the output width. The comments say where a value comes from: [measured] is
+ * system software 4.92, see docs/xmb-spec.md, and decides; [video] is a
+ * 1080p60 capture of system software 2.50, for looks and for checking: with
+ * the values of test/metrics-2.50.json the menu has to lie on its pictures.
  *
  * These are defaults: they are read through the global M, and an asset
  * directory may override any of them by name in layout/shell-metrics.json. */
@@ -27,27 +29,66 @@
     X(ITEM_STEP,          80.0f) /* between unselected rows */ \
     X(ITEM_GAP,          175.0f) /* selected row to the next one */ \
     X(ITEM_ABOVE,        385.0f) /* to the row above the category icons */ \
-    X(ITEM_ICON_SEL,     128.0f) /* [measured: texture; box 194x128] */ \
-    X(ITEM_ICON,         53.76f) /* 0.42 of it [measured] */ \
-    X(ITEM_PHOTO_W,      194.0f) /* photos, album art [measured] */ \
+    X(ITEM_ICON_SEL,     194.0f) /* 128 px textures fill the width of the box 194x128 [2.50 video, film of 4.92] */ \
+    X(ITEM_SMALL,         0.42f) /* unselected icons */ \
+    X(ITEM_SMALL_WIDE,    0.42f) \
+    X(ITEM_ICON_SET,      81.0f) /* rows inside a settings category [measured] */ \
+    X(ITEM_PHOTO_W,      194.0f) /* box of all others [measured] */ \
     X(ITEM_PHOTO_H,      128.0f) \
     X(ITEM_WIDE_W,       320.0f) /* games, videos [measured] */ \
     X(ITEM_WIDE_H,       176.0f) \
     X(PICTURE_FADE_S,     0.40f) /* new pictures fade in [measured] */ \
-    X(ITEM_TEXT_DX,      187.0f) /* icon centre to the start of the title */ \
+    /* Icon centre to the start of the title [measured: spec 2.3] */ \
+    X(ITEM_TEXT_DX,      116.0f) \
+    X(ITEM_TEXT_DX_SET,   80.0f) \
+    X(ITEM_TEXT_DX_PHOTO, 142.0f) \
+    X(ITEM_TEXT_DX_WIDE, 196.0f) \
     X(ITEM_ALPHA,         0.45f) /* text of unselected rows */ \
-    X(ITEM_ONE_UP,         5.0f) /* a single line sits this far up */ \
-    X(ITEM_TITLE_UP,      28.0f) /* title baseline above the row centre */ \
-    X(ITEM_SUB_DY,        18.0f) /* top of the second line below it */ \
+    /* Baselines below the row centre: line boxes 5 above, 18 below and at the \
+     * centre, with the line height of the font [measured: spec 2.3, 2.5]. */ \
+    X(ITEM_BASE,           6.0f) /* title */ \
+    X(ITEM_SUB_BASE,      35.0f) /* second line */ \
+    X(ITEM_VALUE_BASE,     7.0f) \
     X(ITEM_TITLE_W,      964.0f) \
     X(ITEM_SUB_W,        900.0f) \
-    X(FX_VALUE,         0.6600f) /* x of the value column [estimate] */ \
+    X(ITEM_SET_W,       1189.0f) /* both lines of a settings row */ \
+    X(VALUE_DX,          735.0f) /* value column from the icon centre [measured] */ \
     X(FX_TEXT_END,      0.9500f) /* 1824 px: the 1728x972 safe area */ \
     /* ---- sub-menus ---- */ \
-    X(LEVEL_SHIFT,       262.0f) /* the menu moves left per level [measured] */ \
-    X(PANEL_SHIFT,        0.60f) /* ... and by this part for the options panel */ \
-    X(PANEL_MENU,         0.40f) /* opacity of the menu beside the panel */ \
+    /* The menu moves left per level, half a step more beyond the first \
+     * [measured: spec 2a]. */ \
+    X(LEVEL_SHIFT,       262.0f) \
+    X(LEVEL_SHIFT_PHOTO, 278.0f) \
+    X(LEVEL_SHIFT_WIDE,  360.0f) /* video, game, network */ \
+    X(LEVEL_BEYOND,       0.50f) \
+    X(LEVEL_LIST_DX,      60.0f) /* columns stand this much further right ... */ \
+    X(LEVEL_HOME_DX,       0.0f) /* ... but not the four of home_column() */ \
+    X(LEVEL_BACK,         0.60f) /* rows beside a parent go back by this part of the shift */ \
+    X(SIDE_DX,            0.47f) /* ... and to the right by this */ \
+    X(SIDE_GAP,          175.0f) /* parent to the first row below it */ \
+    X(PARENT_FADE,        0.15f) /* parents and the rows beside them, per level */ \
+    X(SIDE_ALPHA,         0.30f) /* the latter are dim [film of 4.92, +- 0.1] */ \
+    X(SIDE_ALPHA_WIDE,    0.10f) /* ... in video, game, network */ \
+    X(CAT_BACK_DX,         0.0f) /* the other categories leave with the menu ... */ \
+    X(CAT_BACK_UP,         0.0f) \
+    X(CAT_BACK_ALPHA,     0.00f) /* ... and vanish */ \
+    X(ARROW_AT,           0.76f) /* the way back: arrow left of the column, part of the shift ... */ \
+    X(ARROW_AT_HOME,      0.64f) /* ... of those four */ \
+    /* System Settings have a layout of their own [film of 4.92, video]. */ \
+    X(ARROW_DX_SYSTEM,   121.0f) \
+    X(ITEM_TEXT_DX_SYSTEM, 60.0f) \
+    X(ARROW,              30.0f) \
+    X(PANEL_SHIFT,        0.60f) /* ... and by this part of it for the side panel */ \
+    X(PANEL_MENU,         0.40f) /* opacity of the menu beside the panel [measured] */ \
     /* ---- text sizes: Sony's sizes 0..5 [measured: grid entries 18..23] ---- */ \
+    X(SHADOW_X,            4.0f) /* of all text [measured, video] */ \
+    X(SHADOW_Y,            5.0f) \
+    X(SHADOW_SOFT,         1.8f) /* [video] */ \
+    X(SHADOW_ALPHA,       0.43f) /* [video] */ \
+    /* Light around the selected title: blurred text, times GLOW_GAIN, at a \
+     * level that goes up and down [measured; the video shows the same]. */ \
+    X(GLOW_SOFT,           5.4f) \
+    X(GLOW_GAIN,           4.0f) \
     X(PX_CATEGORY,        21.0f) \
     X(PX_VALUE,           19.0f) /* [measured: third text] */ \
     X(PX_ITEM,            32.0f) \
@@ -73,11 +114,12 @@
     X(PANEL_END,          96.0f) /* room right of the longest option */ \
     X(PANEL_TEXT_DX,      15.0f) \
     X(PANEL_ROW,          40.0f) \
-    X(PANEL_VALUES_Y,      7.0f) /* settings lists sit this far below */ \
+    X(PANEL_VALUES_Y,      7.0f) /* settings lists sit this far below the centre */ \
     X(PANEL_VALUES_N,     21.0f) /* rows at once: settings */ \
     X(PANEL_OPTIONS_N,     7.0f) /* rows at once: options */ \
-    X(PANEL_BASE,         0.60f) /* opacity of the black base [estimate] */ \
-    X(PANEL_LIGHT,        0.35f) /* ... and of the light on it [estimate] */ \
+    X(PANEL_BASE,         0.00f) /* opacity of a black base: none [video] */ \
+    X(PANEL_FOCUS,        0.00f) /* bar behind the selected row: none [video] */ \
+    X(PANEL_LIGHT,        0.30f) /* the light on it [video] */ \
     X(PANEL_PAD,          56.0f) /* slider [estimate] */ \
     /* ---- dialog and wizard [measured: page_infobar, page_btnnavi, \
      * plane_wizard_separation_*] ---- */ \
@@ -123,7 +165,9 @@
     X(BOOT_HOUR_S,         7.5f) /* ... in this time */ \
     X(BOOT_MENU_S,         5.5f) /* menu appears, input unlocked */ \
     X(BOOT_SHORT_S,        2.4f) /* the same without logo assets */ \
-    X(GLOW_PERIOD_S,       2.4f) /* pulse of the selected item */ \
+    X(GLOW_LOW,           0.30f) \
+    X(GLOW_HIGH,          0.68f) \
+    X(GLOW_PERIOD_S,       1.2f) /* up and down */ \
     X(KEY_DELAY_MS,         320) /* pad auto-repeat */ \
     X(LAUNCH_FADE_S,      0.24f) /* the menu leaves [measured] */ \
     X(BUSY_X,            830.0f) /* from the centre [measured: page_busy] */ \
@@ -138,8 +182,8 @@
     X(WAVE_DUSK,           1.06f) /* [measured: higure] */ \
     X(WAVE_ALPHA,         0.62f) \
     /* 1: larger, fainter particles below 1080 lines, as the firmware does. The
-     * approved reference pictures were made without it. */ \
-    X(PARTICLE_HEIGHT_RULE, 0.0f) \
+     * pictures night.png and noon.png were made without it. */ \
+    X(PARTICLE_HEIGHT_RULE, 1.0f) \
     X(OVERLAY_ALPHA,      0.74f) /* background opacity over a running app */ \
     /* [measured: override/day/BACKGROUND.mnu] hours */ \
     X(NIGHT2DAY_BEGIN,     0.0f) \

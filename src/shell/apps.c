@@ -524,5 +524,5 @@ void apps_add_folder(Level *l, Column c)
     it->arg = g_strdup_printf("%d", c);
     it->activate = act_folder;
     it->submenu = true;
-    item_icon(it, IMG_BUILTIN, c == COL_GAME ? "game-folder" : "folder", NULL);
+    item_icon(it, IMG_BUILTIN, c == COL_GAME ? "game-folder" : c == COL_SETTINGS ? "setting" : "folder", NULL);
 }

@@ -19,7 +19,11 @@ typedef struct {
     float boot[2];           /* 0..1: coldboot1 to coldboot2, then to the hour */
 } WaveLook;
 
-bool wave_init(const WaveLook *look); /* month, hour and picture of the first frame */
+/* Gets the background ready. When its shaders have to be compiled first, which
+ * takes seconds, that is done on other threads; now waits for them. */
+void wave_prepare(const WaveLook *look, bool now);
+bool wave_ready(void);                /* until then it is black */
+bool wave_busy(void);                 /* those threads still run */
 void wave_step(double dt);
 void wave_draw(int w, int h, double t, const WaveLook *look);
 double wave_month(int month, int day);

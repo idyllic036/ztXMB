@@ -14,12 +14,13 @@ typedef struct {
 } Text;
 
 void text_init(void);
+void text_scale(float s);      /* size of the screen, 1 at 1080 lines */
 /* px: em size in real pixels. max_w: ellipsis there (0 = no limit); with
  * lines > 1 it wraps first. */
 const Text *text_get(const char *s, float px, float max_w, int lines, Align align);
 /* y is the middle of the capitals. Returns the drawn width. */
 float text_draw(const char *s, float px, float x, float y, float max_w, Align align, Color c);
-/* The same, drawn at another scale (for motion) and with a glow behind it. */
+/* The same, drawn at another scale (for motion) and with a glow around it. */
 float text_draw_ex(const char *s, float px, float scale, float x, float y, float max_w,
                    Align align, Color c, float glow);
 void text_collect(double now); /* once per frame: drop unused textures */

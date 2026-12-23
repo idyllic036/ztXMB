@@ -18,6 +18,12 @@ typedef struct {
 
 /* dir holds reference/, shaders/ and cpu/ (see docs/shell.md). */
 bool wave_scene_init(const char *dir, double month, double hour);
+/* Compiles the shaders on n threads and keeps the results, in memory and in the
+ * user's cache directory. Called on a thread of its own; use(i) makes context i
+ * current there, drop(i) ends it. */
+void wave_scene_compile(const char *dir, double month, double hour, int n, bool (*use)(int), void (*drop)(int));
+/* There are results for this driver. The main context has to be current. */
+bool wave_scene_compiled(void);
 /* Moves on by dt seconds and draws. 0 = failed, else a w x h texture with its
  * first row at the bottom. Leaves its own GL state behind. */
 unsigned wave_scene_draw(int w, int h, double dt, const SceneLook *look);

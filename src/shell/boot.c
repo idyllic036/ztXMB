@@ -15,7 +15,7 @@
 #define AUDIO_WAIT 3.0   /* seconds to wait for the sound server */
 
 static struct {
-    bool play, logo, started, chime;
+    bool play, logo, started, chime, ready, drawn;
     Sound sound;
     double asked, t0, skipped; /* < 0 = not yet */
     GLuint prog, vbo;
@@ -67,8 +67,22 @@ void boot_init(bool play)
     glBufferData(GL_ARRAY_BUFFER, sizeof q, q, GL_STATIC_DRAW);
 }
 
+void boot_ready(void)
+{
+    if (B.ready)
+        return;
+    B.ready = true;
+    B.asked = app.now;
+    if (app.mode != MODE_HOME) /* a program is already in front: no sequence behind it */
+        B.play = B.logo = B.chime = false;
+}
+
+void boot_drawn(void) { B.drawn = B.ready; }
+
 void boot_step(void)
 {
+    if (!B.ready || !(B.drawn || app.offscreen))
+        return;
     if (B.started)
         return;
     /* Picture and sound start together; the screen stays black until then. */
@@ -84,11 +98,18 @@ static double now(void) { return B.started ? app.now - B.t0 : 0; }
 
 static float since_skip(void) { return B.skipped < 0 ? 0 : (float)(app.now - B.skipped); }
 
-bool boot_locked(void) { return B.play && B.skipped < 0 && now() < (B.logo ? M.BOOT_MENU_S : M.BOOT_SHORT_S); }
+/* When the menu starts to show; input is unlocked at the same moment
+ * [measured: xmb-spec.md 6]. No key skips the sequence. */
+static float menu_at(void) { return B.logo ? M.BOOT_MENU_S : B.play ? M.BOOT_SHORT_S : M.INTRO_MENU_AT_S; }
+
+bool boot_locked(void)
+{
+    return !B.started || (B.skipped < 0 ? now() < menu_at() : since_skip() < 0.15f);
+}
 
 void boot_skip(void)
 {
-    if (!boot_locked())
+    if (!B.ready || !B.play || B.skipped >= 0 || !boot_locked())
         return;
     if (!B.started) {
         B.started = true;
@@ -131,8 +152,7 @@ float boot_menu(void)
 {
     if (!B.started)
         return 0;
-    float at = B.logo ? M.BOOT_MENU_S : B.play ? M.BOOT_SHORT_S : M.INTRO_MENU_AT_S;
-    float v = smooth01(((float)now() - at) / M.INTRO_MENU_S);
+    float v = smooth01(((float)now() - menu_at()) / M.INTRO_MENU_S);
     return fmaxf(v, smooth01((since_skip() - 0.15f) / 0.4f));
 }
 

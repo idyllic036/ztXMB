@@ -6,6 +6,7 @@
 #include "scene.h"
 #include "ui_state.h"
 #include "util.h"
+#include "wave.h"
 #include "shell-wlr-layer-shell-unstable-v1-client.h"
 #include "shell-zrn-xmb-v1-client.h"
 #include <EGL/egl.h>
@@ -450,10 +451,8 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
     repeat_stop();
     app.hints = HINT_KEYS;
     Button b = button_of(xkb_state_key_get_one_sym(C.state, key + 8));
-    if (b == B_NONE) {
-        boot_skip(); /* any key */
+    if (b == B_NONE)
         return;
-    }
     if (C.rate > 0 && xkb_keymap_key_repeats(C.keymap, key + 8)) {
         C.repeat_key = key;
         C.repeat = g_timeout_add((unsigned)M.KEY_DELAY_MS, repeat_fire, NULL);
@@ -546,10 +545,8 @@ static void pt_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t
     (void)d, (void)p, (void)serial, (void)t;
     if (st != WL_POINTER_BUTTON_STATE_PRESSED || !C.under)
         return;
-    if (boot_locked()) {
-        boot_skip();
+    if (boot_locked())
         return;
-    }
     cursor_show();
     int n = b == BTN_LEFT ? 0 : b == BTN_RIGHT ? 1 : b == BTN_SIDE || b == BTN_BACK ? 2 : -1;
     if (n >= 0 && menu_out(C.under))
@@ -851,6 +848,10 @@ int wl_run(bool boot)
         Out *o = C.outs->pdata[0];
         g_ptr_array_remove_index(C.outs, 0);
         out_free(o);
+    }
+    if (wave_busy()) { /* its thread cannot be stopped, nor may EGL go under it */
+        wl_display_flush(C.display);
+        _exit(C.rc);
     }
     eglMakeCurrent(C.egl, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(C.egl, C.ctx);

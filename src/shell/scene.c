@@ -82,10 +82,6 @@ bool scene_init(bool boot)
     theme_load();
     if (!gfx_init())
         return false;
-    WaveLook first = {0};
-    look_at(&first, 1920, 1080);
-    if (!wave_init(&first))
-        return false;
     text_init();
     ui_init();
     status_poll();
@@ -109,6 +105,9 @@ bool scene_init(bool boot)
     audio_set_muted(!config_int("sounds", 1));
     boot_init(boot);
     g_timeout_add_seconds(1, every_second, NULL);
+    WaveLook first = {0};
+    look_at(&first, 1920, 1080);
+    wave_prepare(&first, app.offscreen);
     return true;
 }
 
@@ -146,7 +145,6 @@ void app_set_mode(Mode mode)
 
 void app_menu_toggle(void)
 {
-    boot_skip();
     if (app.mode == MODE_HIDDEN)
         app_set_mode(MODE_OVERLAY);
     else if (app.mode == MODE_OVERLAY)
@@ -193,6 +191,8 @@ void scene_step(double now)
     app.now = now;
     wave_time += dt;
     wave_step(exact);
+    if (wave_ready() || app.mode != MODE_HOME)
+        boot_ready();
     boot_step();
     gameboot_step();
     spring_step(&cover, dt);
@@ -215,6 +215,7 @@ void scene_draw(int w, int h, bool menu)
         if (app.mode != MODE_HOME || cover.x < 1)
             k.fade *= lerpf(0.55f, 1, cover.x); /* darker, so that text stays readable */
         wave_draw(w, h, wave_time, &k);
+        boot_drawn();
     }
     if (menu) {
         boot_draw(w, h);
@@ -228,10 +229,12 @@ void scene_draw(int w, int h, bool menu)
 
 void scene_button(int b, bool repeat)
 {
-    if (boot_locked()) {
-        if (!repeat)
-            boot_skip();
+    if (app.mode == MODE_HIDDEN) /* a program has the controls */
         return;
-    }
+    static bool swallowed; /* so that a key held from before does not move the menu later */
+    if (!repeat)
+        swallowed = boot_locked();
+    if (swallowed || boot_locked())
+        return;
     ui_button(b, repeat);
 }

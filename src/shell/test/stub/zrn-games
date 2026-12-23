@@ -8,6 +8,11 @@ list) cat <<'E'
 {"id":"win-1","name":"Trackmania","system":"windows","path":"/g/Windows/tm.exe","icon":null,"profile":"gamepad","ready":true,"why":null}
 E
 ;;
+bios) [ -z "$2" ] || exit 0; cat <<'E'
+{"system":"ps1","name":"PlayStation","setting":"auto","choices":[{"id":"auto","name":"Automatic","available":true},{"id":"usa","name":"USA","available":true},{"id":"europe","name":"Europe","available":true},{"id":"japan","name":"Japan","available":false}]}
+{"system":"ps2","name":"PlayStation 2","setting":"europe","choices":[{"id":"auto","name":"Automatic","available":true},{"id":"usa","name":"USA","available":true},{"id":"europe","name":"Europe","available":true},{"id":"japan","name":"Japan","available":true}]}
+E
+;;
 systems) cat <<'E'
 {"system":"ps3","name":"PlayStation 3","installed":true,"ready":false,"why":"The PS3 firmware is not installed yet.","folder":"/g/PS3"}
 {"system":"ps2","name":"PlayStation 2","installed":true,"ready":true,"why":null,"folder":"/g/PS2"}

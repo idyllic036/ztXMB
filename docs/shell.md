@@ -2,14 +2,15 @@
 
 The menu of the zrn-xmb session: a Wayland client in C (gnu11), `src/shell/`.
 It uses wayland-client, wlr-layer-shell, EGL and OpenGL 4.2 core, or OpenGL ES 2
-where that is missing (`ZRN_XMB_GLES=1` forces it). There is no UI toolkit; GLib is the main loop, Pango/cairo lay out text (on FreeType and
+where that is missing (`ZRN_XMB_GLES=1` forces it). `ZRN_XMB_WAVE=original` or
+`simple` forces one of the two backgrounds. There is no UI toolkit; GLib is the main loop, Pango/cairo lay out text (on FreeType and
 HarfBuzz), librsvg and libjpeg read pictures, PipeWire plays sound.
 
     zrn-xmb-shell [--assets DIR|none] [--boot|--no-boot] [--dry-run] [--time "YYYY-MM-DD HH:MM"]
 
 `--dry-run` prints commands that would change something instead of running them.
 The start-up sequence plays once per login (`$XDG_RUNTIME_DIR/zrn-xmb-booted`);
-any key skips it. On other layer-shell compositors the menu works too, without
+input is ignored until the menu appears, as on the PS3. On other layer-shell compositors the menu works too, without
 menu-over-app and "Quit Game".
 
 ## Controls
@@ -51,7 +52,7 @@ the logs of games itself.
 |---|---|
 | main.c, wl.c, offscreen.c | options; Wayland, input, outputs; PNG rendering |
 | scene.c, boot.c, gameboot.c | one frame; start-up; start of a game |
-| wave.c, wave_scene.cpp, wave-original/, ribbon.c | background; the original's scene (C++20, Qt Core); simple stand-in |
+| wave.c, wave_scene.cpp, wave_programs.cpp, wave-original/, ribbon.c | background; the original's scene (C++20, Qt Core); its shader cache; simple stand-in |
 | ui.c, ui_draw.c, anim.h, metrics.h | menu state; drawing; motion; every measure in one table |
 | gfx.c, text.c, images.c, icons.c, icontheme.c | drawing, own fallback icons, themes |
 | apps.c, media.c, games.c, running.c, users.c, status.c | contents of the columns |
@@ -82,7 +83,39 @@ Its data is made from the user's own firmware and is expected in
 The month, its day and the hour choose colours and presets. Start-up lays the
 presets coldboot1 and coldboot2 over the hour's, a game start gameboot2 and
 gameboot3. Behind a picture, or while an app covers the menu, nothing is computed.
-Without the data or OpenGL 4.2, `ribbon.c` draws a simpler wave.
+Without the data or OpenGL 4.2, or when only a software renderer (llvmpipe,
+softpipe, swrast) is there, `ribbon.c` draws a simpler wave; the log says why.
+
+### Until the first picture
+All stays black, and neither the sequence nor its sound starts, until the scene is
+ready and has been drawn once. Nearly all of that time is shader compilation. The
+scene asks for about 27 programs, of which 11 are different; `wave_programs.cpp`
+compiles each once, on up to four threads, and keeps the driver's results in
+`$XDG_CACHE_HOME/zrn-xmb/programs.bin`. The file is bound to the driver's version
+strings and to a hash of each source; when it is damaged or from another driver it
+is ignored and written again. The log line is `wave: ready after N s`. On an Intel
+HD 4000, with other work running: first start 3 to 4.3 s, later ones 0.3 to 0.7 s;
+before, compiling took about 17 s. Pictures are bit-identical with and without the
+cache.
+
+The generated fragment programs keep the console's registers in an array behind
+functions with loops and masks. `plain_registers()` writes them out as variables
+before compiling, because NVIDIA's compiler (470, GT 650M) took 62 s for one of
+them (`back_colours0`) as it was. All 47 are rewritten; the pictures stay
+bit-identical on the HD 4000. The time on NVIDIA after this change: not measured yet.
+
+## Layout
+Positions, sizes and times in `metrics.h` are those of system software 4.92
+(xmb-spec.md 2.1 to 2.3, 2a). `src/shell/test/metrics-2.50.json` has the values read
+from a video of 2.50; as `layout/shell-metrics.json` in an asset directory it allows
+laying our picture over that video. With them the text fits within about 0.4 px and
+the icons within about 1 px, which checks the drawing, not the 4.92 values.
+
+The font is SCE-PS3-RD-R-LATIN2 with the firmware's four fallbacks, else Noto Sans.
+The selected title glows between 0.30 and 0.68 in a period of 1.2 s.
+
+Game Settings has a row for the BIOS region of each system that `zrn-games bios`
+lists. The menu only calls that command; it never writes games.conf.
 
 When a game starts, `gameboot.c` plays the original timeline with its sound. The
 program itself is started when the logo has left (1.8 s), because its window
@@ -92,7 +125,8 @@ name and a busy sign.
 ## Comparison with the original
 Measured in rendered pictures by `measure.py`, 1920x1080, Settings column.
 Source of every "spec" value: xmb-spec.md 2.1 to 2.3, 2a; clock: section 3.
-Up to 1.4 px comes from pixel snapping and the outline threshold.
+Up to 2.5 px comes from pixel snapping, the outline threshold and the empty space
+beside a letter; between Yes and No that space counts twice.
 
 | Element (px at 1920x1080) | Spec | Ours | Difference |
 |---|---|---|---|
@@ -110,13 +144,14 @@ Up to 1.4 px comes from pixel snapping and the outline threshold.
 | second category to the right, size | 112 | 111.7 | -0.3 |
 | category label, middle x | 565 | 565.0 | +0.0 |
 | category label, baseline y | 359 | 360.0 | +1.0 |
-| selected title, left edge x | 752 | 753.0 | +1.0 |
-| selected title, baseline y | 477 | 478.0 | +1.0 |
-| row 1 below, middle of capitals y | 675 | 675.0 | +0.0 |
-| row 2 below, middle of capitals y | 755 | 755.0 | +0.0 |
-| row 3 below, middle of capitals y | 835 | 835.0 | +0.0 |
-| row 1 above, middle of capitals y | 115 | 115.0 | +0.0 |
-| row 2 above, middle of capitals y | 35 | 35.0 | +0.0 |
+| selected title, left edge x | 681 | 683.0 | +2.0 |
+| selected title, baseline y | 510 | 511.0 | +1.0 |
+| second line, baseline y | 540 | 540.0 | +0.0 |
+| row 1 below, baseline y | 685 | 686.0 | +1.0 |
+| row 2 below, baseline y | 765 | 766.0 | +1.0 |
+| row 3 below, baseline y | 845 | 847.0 | +2.0 |
+| row 1 above, baseline y | 125 | 126.0 | +1.0 |
+| row 2 above, baseline y | 45 | 46.0 | +1.0 |
 | selected item icon, centre x | 565 | 565.6 | +0.6 |
 | selected item icon, centre y | 505 | 505.0 | +0.0 |
 | selected item icon, size | 128 | 129.4 | +1.4 |
@@ -128,11 +163,30 @@ Up to 1.4 px comes from pixel snapping and the outline threshold.
 | category icon after entering a level, size | 159 | 157.7 | -1.3 |
 | clock, right edge x | 1790 | 1789.0 | -1.0 |
 | clock, baseline y | 116 | 117.0 | +1.0 |
+| option panel, left edge of the text x | 1397 | 1395.0 | -2.2 |
+| option panel, first row, middle of capitals y | 563 | 562.5 | -0.8 |
+| option panel, row pitch | 47 | 46.5 | -0.1 |
+| list of values, left edge of the text x | 1327 | 1327.0 | -0.2 |
+| list of values, first row, middle of capitals y | 502 | 501.0 | -0.5 |
+| list of values, row pitch | 47 | 46.5 | -0.1 |
+| dialog, upper line, middle y | 200 | 200.0 | +0.0 |
+| dialog, lower line, middle y | 880 | 880.0 | +0.0 |
+| dialog, text, middle x | 960 | 960.0 | +0.0 |
+| dialog, room between Yes and No | 120 | 115.0 | -5.0 |
+| dialog, Yes and No, middle x | 960 | 962.5 | +2.5 |
+| start-up logo, left edge x | 1138 | 1138.0 | +0.4 |
+| start-up logo, right edge x | 1789 | 1790.0 | +0.7 |
+| start-up logo, top y | 488 | 487.0 | -0.7 |
+| start-up logo, bottom y | 635 | 635.0 | +0.2 |
+| game start logo, left edge x | 411 | 411.0 | +0.0 |
+| game start logo, right edge x | 1507 | 1507.0 | +0.0 |
+| game start logo, top y | 520 | 520.0 | +0.0 |
+| game start logo, bottom y | 559 | 559.0 | +0.0 |
 
-largest difference 1.4 px
+largest difference 5.0 px
 
 The item icon rows compare with our own estimate of the box (128), not with a
-measured value. Motion uses the measured "mode 5" curve and durations; it was
+measured value. The table was made with the current layout. Motion uses the measured "mode 5" curve and durations; it was
 checked in code, not in recorded video.
 
 ### Background, compared with the unmodified ps3-xmb preview
@@ -143,11 +197,21 @@ sparkles; the cause is not found yet. Frames 599 and 601 fit clearly worse, so t
 ribbon and the dither are in step.
 
 ### Not confirmed, or different from the original
-- Particles below 1080 lines: the firmware makes them larger and fainter; at 720 to
-  1079 lines, so also at 768, opacity 1 becomes 0.722 and the middle size grows by
-  20 % (dawn, night) or 24 % (day, dusk). This is
-  built in but off (`PARTICLE_HEIGHT_RULE`), because the approved reference
-  pictures were made without it.
+- Particles below 1080 lines are larger and fainter, as the firmware does it: at 720
+  to 1079 lines opacity 1 becomes 0.722 and the middle size grows by 20 % (dawn,
+  night) or 24 % (day, dusk). `PARTICLE_HEIGHT_RULE` turns it off.
+- Particles against the reference program, both in software: equal bit for bit at
+  frames 1, 2 and 30, different at frame 600; the cause is not found.
+- 2.50 differs from what we show: title 26 px instead of 32, selected category
+  smaller, all icons darker (about 0.7), icons of other rows 0.5 instead of 0.42.
+  Whether 4.92 icons are as bright as ours has not been measured.
+- Symbols of rows are 194 px wide (128 px textures fitted to the width of their box):
+  read from the 2.50 video (190 to 194) and, by the distance of wrench and cube in
+  System Settings, from the 4.92 film; the code was not read.
+- "Applications" in Settings has the firmware's general wrench symbol; the PS3 has no
+  such row.
+- Neighbours of an entered folder: 0.30 opaque, 0.10 in Video, Game and Network. Read
+  from a filmed screen, +- 0.1. System Settings: arrow and text start, same source.
 - Start-up: the ribbon's own fade-in (1 s) is left out; when it begins is not
   known. The presets already start from black.
 - A new month or colour shows at once; the original cross-fades in 1 to 2 s.
@@ -159,7 +223,7 @@ ribbon and the dither are in step.
   left out. The menu is hidden behind it.
 - "Reassign Controller Buttons" does not exist in 4.92; it is composed from
   other parts and cannot be 1:1.
-- Pulse of the selected item. Time before a held key repeats.
+- Levels of the glow (its period is seen in film). Time before a held key repeats.
 - Places of battery and network symbols (the PS3 has neither there).
 - On-screen message: how it appears and how long it stays.
 - Game start: the menu fades in the measured 240 ms but does not move towards

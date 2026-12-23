@@ -4,6 +4,7 @@
 // unchanged with Qt Core alone. The EGL context belongs to the shell; it is OpenGL 4.2 core,
 // which is all the generated shaders need, although their header asks for 4.3.
 #pragma once
+#include "wave_programs.h"
 #include <EGL/egl.h>
 #include <GL/glcorearb.h>
 #include <QByteArray>
@@ -186,27 +187,16 @@ public:
     QOpenGLShaderProgram& operator=(const QOpenGLShaderProgram&) = delete;
     ~QOpenGLShaderProgram() { if (program_) gl_.glDeleteProgram(program_); }
     bool addShaderFromSourceCode(QOpenGLShader::ShaderType type, QByteArray source) {
-        if (!program_) {
-            if (!gl_.initializeOpenGLFunctions()) { log_ = "OpenGL 4.2 is required"; return false; }
-            program_ = gl_.glCreateProgram();
-        }
         source.replace("#version 430 core", "#version 420 core");
-        const GLuint shader = gl_.glCreateShader(type == QOpenGLShader::Vertex ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER);
-        const char* text = source.constData();
-        gl_.glShaderSource(shader, 1, &text, nullptr);
-        gl_.glCompileShader(shader);
-        GLint ok = 0;
-        gl_.glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (ok) gl_.glAttachShader(program_, shader);
-        else { char text[2048] = ""; gl_.glGetShaderInfoLog(shader, sizeof text, nullptr, text); log_ = text; }
-        gl_.glDeleteShader(shader);
-        return ok;
+        source_[type == QOpenGLShader::Fragment] = source;
+        return true;
     }
-    bool link() {
-        GLint ok = 0;
-        gl_.glLinkProgram(program_);
-        gl_.glGetProgramiv(program_, GL_LINK_STATUS, &ok);
-        if (!ok) { char text[2048] = ""; gl_.glGetProgramInfoLog(program_, sizeof text, nullptr, text); log_ = text; }
+    bool link() {   // compiles as well, unless that was done before: see wave_programs.h
+        if (!gl_.initializeOpenGLFunctions()) { log_ = "OpenGL 4.2 is required"; return false; }
+        program_ = gl_.glCreateProgram();
+        std::string log;
+        const bool ok = programs::link(program_, source_[0], source_[1], log);
+        log_ = QString::fromStdString(log);
         return ok;
     }
     bool bind() { gl_.glUseProgram(program_); return program_ != 0; }
@@ -217,5 +207,6 @@ public:
 private:
     QOpenGLFunctions_4_3_Core gl_;
     GLuint program_ = 0;
+    QByteArray source_[2];
     QString log_;
 };

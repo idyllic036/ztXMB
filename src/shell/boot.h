@@ -3,8 +3,11 @@
 #define ZRN_XMB_BOOT_H
 #include <stdbool.h>
 void boot_init(bool play);     /* false: straight to a short fade-in */
+/* The background can be drawn. Until then all stays black and no time passes. */
+void boot_ready(void);
+void boot_drawn(void);         /* it was, once: the first time takes longer */
 void boot_step(void);
-bool boot_locked(void);        /* input only skips the sequence */
+bool boot_locked(void);        /* the menu is not shown yet: no input */
 void boot_skip(void);
 float boot_background(void);   /* 0 black .. 1 normal background */
 /* The ribbon's own way from black: how far from preset coldboot1 to

@@ -106,5 +106,9 @@ of the colour and factor fades (`xmb-spec.md` 5.2, 5.4, 6).
   claims: the parent and arrow positions were given for all categories but hold
   only for those with factor 22, and the parent's neighbours are dimmed. It also
   showed that System Settings follows the layout of sysconf_plugin.
+- The extractor lost numbers: an RCO value is grid + factor * plain number, but the
+  tool kept only the grid part. 88 objects had wrong values, among them the status
+  plate, the clock and the on-screen messages. Fixed; only `layout/*.json` changes.
+- The icon box of ordinary entries is 194x194 at 1080, not 194x128.
 - Message animation and the delay before key repeat were not read. Full list: `xmb-spec.md` section 8.
 - Only the menu layout was compared with films of a console.

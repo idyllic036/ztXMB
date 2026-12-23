@@ -455,6 +455,22 @@ static int raster_size(float size)
     return best ? best : MIN(1024, (int)ceilf(size));
 }
 
+/* The same picture in another size that is ready, so that an icon does not
+ * vanish for a moment when it needs a new size. */
+static Image *image_other_size(ImgKind kind, const char *name)
+{
+    for (int i = 0; i < n_rest; i++) {
+        char key[64 + 4096];
+        g_snprintf(key, sizeof key, "%d:%d:%s", kind, rest[i], name);
+        Image *im = g_hash_table_lookup(cache, key);
+        if (im && im->state == ST_READY && im->tex.id) {
+            im->used = app.now;
+            return im;
+        }
+    }
+    return NULL;
+}
+
 float image_draw(const IconRef *ref, float cx, float cy, float size, Color c, float glow)
 {
     return image_draw_in(ref, cx, cy, size, size, c, glow);
@@ -467,6 +483,10 @@ float image_draw_in(const IconRef *ref, float cx, float cy, float bw, float bh, 
         return 0;
     int px = raster_size(fmaxf(bw, bh));
     Image *im = image_get(ref->kind, ref->name, px);
+    if (im->state == ST_LOADING) {
+        Image *other = image_other_size(ref->kind, ref->name);
+        im = other ? other : im;
+    }
     if (im->state != ST_READY) {
         if (ref->fallback && !(ref->kind == IMG_BUILTIN && !strcmp(ref->name, ref->fallback))) {
             float a = im->state == ST_LOADING ? 0.35f : 1;
@@ -483,7 +503,7 @@ float image_draw_in(const IconRef *ref, float cx, float cy, float bw, float bh, 
     }
     float w = im->w * k, h = im->h * k;
     float x = cx - w / 2, y = cy - h / 2;
-    if (fabsf(k - 1) * px < 0.6f) { /* at rest: one texel per pixel */
+    if (fabsf(k - 1) * im->px < 0.6f) { /* at rest: one texel per pixel */
         w = im->w;
         h = im->h;
         x = roundf(cx - w / 2);

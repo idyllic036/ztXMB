@@ -18,7 +18,13 @@ EGLContext gfx_context(EGLDisplay d, EGLint surface, EGLConfig *conf);
 #define BLACK(alpha) ((Color){0, 0, 0, (alpha)})
 
 bool gfx_init(void);
-bool gfx_desktop(void);      /* OpenGL 4.2 core rather than OpenGL ES */
+bool gfx_desktop(void);
+bool gfx_software(void);              /* no graphics chip behind it */
+/* Another OpenGL 4.2 context, for work on another thread; nothing is shared.
+ * Made on the main thread, used and dropped on the other. */
+EGLContext gfx_second_context(void);
+bool gfx_use_context(EGLContext c);
+void gfx_drop_context(EGLContext c);      /* OpenGL 4.2 core rather than OpenGL ES */
 void gfx_restore(void);      /* after foreign drawing: our GL state, the window */
 void gfx_begin(int w, int h);
 void gfx_flush(void);

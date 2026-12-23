@@ -10,11 +10,11 @@ shell_deps = [
 
 # The original's background, from ps3-xmb (GPL-2.0-or-later, see wave-original/ORIGIN).
 add_languages('cpp', native: false)
-shell_scene = static_library('zrn-xmb-scene', 'wave_scene.cpp',
+shell_scene = static_library('zrn-xmb-scene', 'wave_scene.cpp', 'wave_programs.cpp',
   'wave-original/RopeSolver.cpp', 'wave-original/ParticleLoop.cpp', 'wave-original/SurfaceEvaluator.cpp',
   'wave-original/GlProgram.cpp', 'wave-original/Renderer.cpp', 'wave-original/OriginalScene.cpp',
   'wave-original/OriginalSimulation.cpp',
-  include_directories: include_directories('wave-original', 'wave-original/gui'),
+  include_directories: include_directories('.', 'wave-original', 'wave-original/gui'),
   override_options: ['cpp_std=c++20', 'optimization=2'],
   # The arithmetic has to come out as on the console.
   cpp_args: ['-ffp-contract=off', '-fno-fast-math', '-fwrapv', '-fno-strict-aliasing',

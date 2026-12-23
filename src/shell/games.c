@@ -11,7 +11,7 @@
 #define TOOL "zrn-games"
 #define TITLES "explore_plugin_full/msg_error_no_title"
 
-static Json *games, *systems; /* last good answers */
+static Json *games, *systems, *bios; /* last good answers */
 static bool busy;
 
 static const char *S(const Json *j, const char *k) { return json_str(j, k, ""); }
@@ -71,6 +71,16 @@ static void got_games(bool ok, const char *out, void *u)
     }
 }
 
+static void got_bios(bool ok, const char *out, void *u)
+{
+    (void)u;
+    if (ok) { /* an older zrn-games does not know the word */
+        json_free(bios);
+        bios = json_records(out);
+        ui_rebuild("set:game");
+    }
+}
+
 void games_refresh(void)
 {
     if (!have_program(TOOL) || busy)
@@ -78,6 +88,7 @@ void games_refresh(void)
     busy = true;
     proc_run(ARGV(TOOL, "list"), 20000, got_games, NULL);
     proc_run(ARGV(TOOL, "systems"), 20000, got_systems, NULL);
+    proc_run(ARGV(TOOL, "bios"), 20000, got_bios, NULL);
 }
 
 bool games_have_systems(void) { return systems && systems->kids->len; }
@@ -283,6 +294,30 @@ static void act_system(Item *it)
     panel_show();
 }
 
+/* ---- region of the BIOS ---- */
+
+static void set_bios(const char *arg, int n)
+{
+    const Json *b = find(bios, "system", arg), *c = b ? json_get(b, "choices") : NULL;
+    if (c && c->type == J_ARR && n < (int)c->kids->len)
+        proc_change(ARGV(TOOL, "bios", arg, S(c->kids->pdata[n], "id")), 20000, after_change, NULL);
+}
+
+static void act_bios(Item *it)
+{
+    const Json *b = find(bios, "system", it->arg), *c = b ? json_get(b, "choices") : NULL;
+    if (!c || c->type != J_ARR)
+        return;
+    panel_begin(it->title);
+    for (unsigned i = 0; i < c->kids->len; i++) {
+        const Json *k = c->kids->pdata[i];
+        bool now = !strcmp(S(k, "id"), S(b, "setting"));
+        if (now || json_true(k, "available"))
+            panel_add(S(k, "name"), now, set_bios, it->arg, i);
+    }
+    panel_show();
+}
+
 void games_systems_populate(Level *l)
 {
     for (unsigned i = 0; systems && i < systems->kids->len; i++) {
@@ -293,6 +328,20 @@ void games_systems_populate(Level *l)
         it->arg = g_strdup(S(s, "system"));
         it->activate = act_system;
         it->options = system_options;
+        item_icon(it, IMG_BUILTIN, "setting", NULL);
+    }
+    for (unsigned i = 0; bios && i < bios->kids->len; i++) {
+        const Json *b = bios->kids->pdata[i], *c = json_get(b, "choices"), *now;
+        now = c && c->type == J_ARR ? find(c, "id", S(b, "setting")) : NULL;
+        if (!now)
+            continue;
+        char *key = g_strconcat("bios:", S(b, "system"), NULL), *title = g_strconcat(S(b, "name"), " BIOS", NULL);
+        Item *it = ui_item(l, key, title, "Sets the region of the BIOS that games start with.");
+        g_free(key);
+        g_free(title);
+        it->value = g_strdup(S(now, "name"));
+        it->arg = g_strdup(S(b, "system"));
+        it->activate = act_bios;
         item_icon(it, IMG_BUILTIN, "setting", NULL);
     }
 }
