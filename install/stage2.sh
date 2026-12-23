@@ -38,7 +38,19 @@ if [ ! -f $R/opt/zrn-proton/$P/proton ]; then
   ls $R/opt/zrn-proton
   [ -f $R/opt/zrn-proton/$P/proton ] || mv $R/opt/zrn-proton/GE-Proton* $R/opt/zrn-proton/$P
 fi
-arch-chroot $R runuser -u zerone -- bash -c 'mkdir -p ~/Games; xdg-user-dirs-update; zrn-proton status'
+echo "ZRN-STEP emulators"
+if ! arch-chroot $R test -x /opt/zrn-emu/rpcs3/AppRun; then
+  E=$R/var/tmp/emu; mkdir -p $E
+  get emulators.lock $E/emulators.lock; get install-emulators.sh $E/install-emulators.sh
+  for f in $(curl -fsS $BASE/emu/ | grep -oE 'href="[^"]+\.AppImage"' | cut -d'"' -f2); do get "emu/$f" "$E/$f"; done
+  arch-chroot $R bash /var/tmp/emu/install-emulators.sh /var/tmp/emu
+  arch-chroot $R bash /var/tmp/emu/install-emulators.sh --check || echo "ZRN-NOTE emulator check failed"
+  rm -rf $E
+fi
+echo "ZRN-STEP home"
+arch-chroot $R usermod -aG input zerone
+arch-chroot $R runuser -u zerone -- bash -c 'mkdir -p ~/Games/{PS3,PS2,PS1,GameCube,Wii,Windows,BIOS}; xdg-user-dirs-update; zrn-proton status; zrn-games systems'
+if get PS3UPDAT.PUP $R/home/zerone/Games/BIOS/PS3UPDAT.PUP; then arch-chroot $R chown zerone: /home/zerone/Games/BIOS/PS3UPDAT.PUP; fi
 rm -rf $R/var/cache/pacman/pkg/*
 df -h $R; fstrim -v $R; sync; umount -R $R
 echo "ZRN-STAGE2-OK"; sleep 2; poweroff

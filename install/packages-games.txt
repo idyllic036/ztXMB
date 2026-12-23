@@ -3,3 +3,4 @@ umu-launcher icoutils gamemode lib32-gamemode mangohud lib32-mangohud
 lib32-libpulse lib32-pipewire lib32-gnutls lib32-mesa
 # GameCube and Wii (RPCS3, PCSX2 and DuckStation come from games/emulators.lock)
 dolphin-emu
+sdl3

@@ -6,7 +6,7 @@ pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and GLES2 shell
 arch=(x86_64)
 license=(custom)
 depends=(wlroots0.20 wayland libinput libxkbcommon libevdev freetype2 harfbuzz fontconfig
-  librsvg cairo libjpeg-turbo libpng pipewire systemd-libs python python-pillow
+  librsvg cairo libjpeg-turbo libpng sdl3 pipewire systemd-libs python python-pillow
   xdg-user-dirs brightnessctl wireplumber)
 makedepends=(meson ninja wayland-protocols)
 optdepends=('umu-launcher: Windows games' 'icoutils: icons of Windows games'
@@ -21,7 +21,7 @@ build() { arch-meson zrn-xmb build; meson compile -C build; }
 package() {
   meson install -C build --destdir "$pkgdir"
   cd zrn-xmb
-  install -Dm755 install/zrn-xmb-session install/zrn-proton tools/zrn-xmb-extract power/zrn-power -t "$pkgdir/usr/bin"
+  install -Dm755 install/zrn-xmb-session install/zrn-proton tools/zrn-xmb-extract power/zrn-power games/zrn-games -t "$pkgdir/usr/bin"
   install -Dm644 install/zrn-xmb.desktop -t "$pkgdir/usr/share/wayland-sessions"
   install -Dm644 install/comp.conf -t "$pkgdir/etc/zrn-xmb"
   install -Dm644 power/zrn-power.service -t "$pkgdir/usr/lib/systemd/system"
