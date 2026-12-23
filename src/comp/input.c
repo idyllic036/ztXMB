@@ -150,9 +150,7 @@ static bool binding(struct server *s, uint32_t mods, xkb_keysym_t sym,
 		vt = sym - XKB_KEY_F1 + 1;
 	}
 	if (vt) {
-		if (s->session) {
-			wlr_session_change_vt(s->session, vt);
-		}
+		lease_change_vt(s, vt);
 		return true;
 	}
 	if (mods == ctrl_alt && (sym == XKB_KEY_BackSpace ||

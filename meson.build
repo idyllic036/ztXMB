@@ -10,3 +10,6 @@ endif
 if fs.exists('src/padmap/meson.build')
   subdir('src/padmap')
 endif
+if fs.exists('src/logscreen/meson.build')
+  subdir('src/logscreen')
+endif

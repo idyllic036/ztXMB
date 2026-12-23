@@ -26,7 +26,7 @@ void raise_fd_limit(void) {
 	setrlimit(RLIMIT_NOFILE, &r);
 }
 
-static void child_exec(const char *cmd) {
+void child_prepare(void) {
 	/* The event loop blocks the signals it reads through signalfd. */
 	sigset_t none;
 	sigemptyset(&none);
@@ -36,6 +36,10 @@ static void child_exec(const char *cmd) {
 		setrlimit(RLIMIT_NOFILE, &old_nofile);
 	}
 	setsid();
+}
+
+static void child_exec(const char *cmd) {
+	child_prepare();
 	execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
 	_exit(127);
 }

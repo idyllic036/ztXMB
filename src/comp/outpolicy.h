@@ -48,6 +48,8 @@ struct out_ops {
 };
 
 enum out_rank out_rank(const char *connector);
+/* For tests: treat this connector as internal, too. NULL: none. */
+void out_set_internal(const char *connector);
 
 void out_rules_init(struct out_rules *r); /* built-in entries */
 bool out_rules_load(struct out_rules *r, const char *path);

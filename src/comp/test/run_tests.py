@@ -478,6 +478,107 @@ def test_outputs():
     s.finish()
 
 
+# Stands in for zrn-xmb-log. Writes what happens to it to $LOG_TRACE.
+FAKE_LOG = """#!/bin/sh
+say() { echo "$(date +%s%N) $*" >> "$LOG_TRACE"; }
+[ "$1" = --restore-backlight ] && { rm "$XDG_RUNTIME_DIR/zrn-xmb-log.backlight"; say restore; exit; }
+trap 'say term; [ -e "$LOG_TRACE.stubborn" ] || { rm -f "$XDG_RUNTIME_DIR/zrn-xmb-log.state"; sleep 0.3; say end; exit 0; }' TERM
+touch "$XDG_RUNTIME_DIR/zrn-xmb-log.state"
+say "start $1 $(readlink /proc/$$/fd/$2) $$"
+while :; do sleep 0.02; done
+"""
+
+
+def test_log_screen():
+    path = f"{work}/fakelog.sh"
+    trace = f"{work}/logscreen/trace"
+    with open(path, "w") as f:
+        f.write(FAKE_LOG)
+    os.chmod(path, 0o755)
+
+    def events():
+        return [l.split(" ", 1)[1] for l in open(trace)] if os.path.exists(trace) else []
+
+    def wait(n, timeout=6):
+        """Wait for event number n and return it without the pid."""
+        end = time.time() + timeout
+        while time.time() < end and len(events()) <= n:
+            time.sleep(0.01)
+        return events()[n].strip() if len(events()) > n else "nothing"
+
+    started = r"^start --lease-fd /dev/null \d+$"
+    s = Comp("logscreen", outputs=0, env=dict(ZRN_XMB_COMP_TEST_LOG=path, LOG_TRACE=trace))
+    state, note = (f"{s.dir}/run/zrn-xmb-log.{x}" for x in ("state", "backlight"))
+    s.hook("add eDP-1 1920 1080")
+    c = s.client()
+    c.do("win a ffff0000 0 0 0")
+    check(not events(), "panel alone: no log screen")
+    s.hook("add HDMI-A-1 1366 768")
+    check(re.match(started, wait(0)), "TV plugged in: the program gets the lease")
+    c.do()
+    check(has(c.out.lines, "^output_gone eDP-1"), "panel is no output any more")
+
+    mark, seen = len(s.log.lines), len(c.out.lines)
+    s.hook("remove HDMI-A-1")
+    lit = s.log.wait("eDP-1: .*in use", mark)
+    check(lit and events()[1:] == ["term\n", "end\n"], "TV gone: panel used after the program has ended")
+    c.do()
+    check(has(c.out.lines[seen:], "^configure a 1920 1080"), "app is back on the panel")
+    check(c.pixels("eDP-1", (5, 500)) == ["ff0000"], "panel shows it")
+
+    s.hook("add HDMI-A-1 1366 768")
+    check(re.match(started, wait(3)), "TV back: leased again")
+    mark = len(s.log.lines)
+    s.hook("add DP-1 1280 1024")
+    check(wait(5) == "end" and re.match(started, wait(6)), "second TV: lease ends, then a new one")
+    lines = "\n".join(s.log.lines[mark:])
+    check(re.search("program ended(.|\n)* DP-1: .*in use(.|\n)*pid", lines),
+          "second TV is lit in between")
+    s.hook("remove DP-1")
+    s.hook("sleep HDMI-A-1")
+    time.sleep(0.2)
+    check(len(events()) == 7, "TV unplugged next to another, or asleep: lease stays")
+    s.hook("wake HDMI-A-1")
+    check(wait(8) == "end" and re.match(started, wait(9)), "TV wakes up without a lease in the way")
+
+    # Crashes: growing pauses, and the state file does not stay.
+    open(note, "w").close()
+    mark = len(s.log.lines)
+    os.kill(int(events()[9].split()[-1]), signal.SIGKILL)
+    check(s.log.wait("failure 1, again in 1000 ms", mark), "crash is noticed")
+    check(not os.path.exists(state), "state file is removed for it")
+    check(re.match(started, wait(10)), "program is restarted")
+    os.kill(int(events()[10].split()[-1]), signal.SIGKILL)
+    check(s.log.wait("failure 2, again in 2000 ms", mark), "second crash, longer pause")
+    check(re.match(started, wait(11)), "and restarted again")
+    s.hook("remove HDMI-A-1")
+    check(wait(14) == "restore" and not os.path.exists(note), "panel in use: brightness is put back")
+
+    # A program that does not listen.
+    s.hook("add HDMI-A-1 1366 768")
+    check(re.match(started, wait(15)), "leased")
+    open(trace + ".stubborn", "w").close()
+    mark, t = len(s.log.lines), time.time()
+    s.hook("remove HDMI-A-1")
+    ok = s.log.wait("eDP-1: .*in use", mark)
+    t = time.time() - t
+    check(ok and 1.3 < t < 2.5, f"program that does not end is killed ({t:.1f} s)")
+    os.unlink(trace + ".stubborn")
+    s.hook("add HDMI-A-1 1366 768")
+    check(re.match(started, wait(17)), "and started anew")
+    s.finish()
+    check(events()[-1] == "end\n", "end of the session: the program may clean up")
+    check(not os.path.exists(state), "nothing is left behind")
+
+    s = Comp("logscreen2", outputs=0, env=dict(ZRN_XMB_COMP_TEST_LOG="/nonexistent", LOG_TRACE=trace))
+    s.hook("add eDP-1 1920 1080\nadd HDMI-A-1 1366 768")
+    check(s.log.wait("failure 2"), "program not installed: tried again")
+    c = s.client()
+    check(has(c.do("win a ffff0000 0 0 0"), "^configure a 1366 768"), "session works")
+    check(not has(s.log.lines, "eDP-1: .*in use"), "panel stays dark")
+    s.finish()
+
+
 def test_renderer_lost(renderer="pixman"):
     s = Comp("lost-" + renderer, env={"WLR_RENDERER": renderer})
     c = s.client()
@@ -632,7 +733,7 @@ with open(work + "/lsan.supp", "w") as f:
     f.write("leak:libfontconfig\nleak:libGLX\nleak:libEGL\nleak:libgallium\nleak:libnvidia\n")
 tests = [test_globals, test_apps, test_focus, test_keys, test_pointer, test_shell_supervision,
          test_outputs, test_renderer_lost, lambda: test_renderer_lost("gles2"), test_gamepad,
-         test_xwayland, test_stress, test_idle]
+         test_xwayland, test_stress, test_idle, test_log_screen]
 only = os.environ.get("ONLY")
 for i, t in enumerate(tests):
     if not only or str(i) in only.split(","):

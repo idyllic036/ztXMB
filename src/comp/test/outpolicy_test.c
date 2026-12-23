@@ -53,6 +53,15 @@ static void test_outputs(void) {
 	struct out_dev e1[] = {e[1], e[2]}; /* one of the two goes */
 	CHECK(!strcmp(plan(e1, 2, &ok), "") && ok && e1[1].enabled);
 
+	/* For the virtual machine, where no connector is called eDP. */
+	CHECK(out_rank("Virtual-2") == RANK_EXTERNAL);
+	out_set_internal("Virtual-2");
+	CHECK(out_rank("Virtual-2") == RANK_INTERNAL);
+	CHECK(out_rank("Virtual-1") == RANK_EXTERNAL);
+	CHECK(out_rank("eDP-1") == RANK_INTERNAL);
+	out_set_internal(NULL);
+	CHECK(out_rank("Virtual-2") == RANK_EXTERNAL);
+
 	broken = "HDMI-A-1";
 	struct out_dev f[] = {tv, in};
 	CHECK(!strcmp(plan(f, 2, &ok), "!HDMI-A-1 +eDP-1 ") && ok);

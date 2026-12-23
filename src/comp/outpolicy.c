@@ -15,8 +15,15 @@ static const char *const builtin[] = {
 		"mode=1366x768@59.79 scale=1 fallback=1280x720@60",
 };
 
+static char test_internal[64];
+
+void out_set_internal(const char *c) {
+	snprintf(test_internal, sizeof(test_internal), "%s", c ? c : "");
+}
+
 enum out_rank out_rank(const char *c) {
-	if (!strncasecmp(c, "eDP", 3) || !strncasecmp(c, "LVDS", 4) ||
+	if ((*test_internal && !strcmp(c, test_internal)) ||
+			!strncasecmp(c, "eDP", 3) || !strncasecmp(c, "LVDS", 4) ||
 			!strncasecmp(c, "DSI", 3)) {
 		return RANK_INTERNAL;
 	}

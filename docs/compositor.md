@@ -19,6 +19,7 @@ The compositor of the zrn-xmb session: wlroots 0.20, C11, `src/comp/`.
 | input.c, pointer.c | keyboards and bindings, idle; cursor, constraints, drags |
 | gamepad.c | Guide button |
 | shell.c | shell supervision and `protocol/zrn-xmb-v1.xml` |
+| lease.c | leases the internal panel to `zrn-xmb-log` (docs/logscreen.md) |
 | config.c, util.c, testhooks.c | config file, processes, hooks for the tests |
 
 ## Keys
@@ -72,6 +73,10 @@ Keyboard layout: `XKB_DEFAULT_LAYOUT`, `_VARIANT`, `_OPTIONS`, `_MODEL`,
 - Without a table entry: the EDID's preferred size at its highest refresh rate.
 - Tools such as `wlr-randr` cannot break these rules: they cannot switch on
   the panel next to a working external display, or switch off the last display.
+- While an external display is used, the panel is leased to `zrn-xmb-log`; clients
+  do not see it. The lease ends before any output is switched on, before a VT
+  switch by key and at the end of the session, and is renewed afterwards.
+  `wlr-randr` cannot switch on a second external display during a lease.
 - `Unknown-*` connectors (firmware framebuffer) are the last resort.
 
 ### outputs.conf

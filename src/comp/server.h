@@ -166,6 +166,7 @@ struct output {
 	bool in_layout; /* in use, though perhaps asleep */
 	bool failed;    /* no mode worked */
 	bool test_fail; /* test hook: refuse every mode */
+	bool wake;      /* switch on once the log screen's lease has ended */
 	struct wl_list layers[4]; /* layer.link, newest first */
 	struct wl_event_source *retry; /* repaint after a failed commit */
 	struct wl_listener frame, request_state, destroy;
@@ -241,6 +242,7 @@ int64_t now_ms(void);
 pid_t spawn_child(const char *cmd);
 void spawn_detached(const char *cmd);
 void raise_fd_limit(void);
+void child_prepare(void); /* after fork() */
 
 /* output.c */
 void output_init(struct server *s);
@@ -311,6 +313,16 @@ void shell_finish(struct server *s);
 void shell_menu_toggle(struct server *s);
 void shell_send_state(struct server *s);
 
+/* lease.c */
+void lease_init(struct server *s);
+void lease_finish(struct server *s);
+bool lease_before_plan(struct server *s);
+void lease_after_plan(struct server *s);
+bool lease_blocks(struct output *o);
+void lease_change_vt(struct server *s, unsigned vt);
+void lease_session(struct server *s);
+void lease_reap(struct server *s);
+
 /* xwayland.c */
 void xwayland_init(struct server *s);
 void xwayland_finish(struct server *s);
@@ -322,5 +334,7 @@ void xwin_configure(struct app *a, int x, int y, int w, int h);
 /* testhooks.c */
 void testhooks_init(struct server *s);
 void testhooks_finish(struct server *s);
+int testhooks_lease(struct output *o);
+void testhooks_unlease(void);
 
 #endif

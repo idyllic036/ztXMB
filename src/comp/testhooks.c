@@ -5,7 +5,11 @@
  *   remove NAME    unplug it
  *   fail NAME      make its mode changes fail from now on
  *   lost           pretend that the GPU was reset
+ *   sleep NAME, wake NAME   like an idle daemon
  *   gamepad PATH   read input events from the FIFO at PATH
+ * With ZRN_XMB_COMP_TEST_LOG set to a program, that program stands in for
+ * zrn-xmb-log and gets a "lease" on the internal panel: the output goes away,
+ * and comes back when the lease ends.
  */
 #include <fcntl.h>
 #include <stdio.h>
@@ -14,6 +18,7 @@
 #include <unistd.h>
 #include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
+#include <wlr/types/wlr_output_power_management_v1.h>
 
 #include "server.h"
 
@@ -56,6 +61,11 @@ static void run(struct server *s, char *line) {
 		wlr_output_destroy(found->wlr);
 	} else if (!strcmp(cmd, "fail") && found) {
 		found->test_fail = true;
+	} else if ((!strcmp(cmd, "sleep") || !strcmp(cmd, "wake")) && found) {
+		struct wlr_output_power_v1_set_mode_event e = {found->wlr,
+			*cmd == 'w' ? ZWLR_OUTPUT_POWER_V1_MODE_ON :
+			ZWLR_OUTPUT_POWER_V1_MODE_OFF};
+		s->output_power_mode.notify(&s->output_power_mode, &e);
 	} else if (!strcmp(cmd, "lost")) {
 		wl_signal_emit_mutable(&s->renderer->events.lost, NULL);
 	} else if (!strcmp(cmd, "gamepad")) {
@@ -80,6 +90,29 @@ static int on_input(int fd, uint32_t mask, void *data) {
 		}
 	}
 	return 0;
+}
+
+static struct { char name[64]; int width, height; } leased;
+
+/* Returns a descriptor to pass on, or -1 without a fake lease. */
+int testhooks_lease(struct output *o) {
+	if (!o->s->test_mode || !getenv("ZRN_XMB_COMP_TEST_LOG")) {
+		return -1;
+	}
+	snprintf(leased.name, sizeof(leased.name), "%s", o->wlr->name);
+	leased.width = o->wlr->width ? o->wlr->width : 1920;
+	leased.height = o->wlr->height ? o->wlr->height : 1080;
+	wlr_output_destroy(o->wlr);
+	return open("/dev/null", O_RDWR | O_CLOEXEC);
+}
+
+void testhooks_unlease(void) {
+	if (*leased.name && hook_fd >= 0) {
+		snprintf(next_name, sizeof(next_name), "%s", leased.name);
+		wlr_headless_add_output(headless, leased.width, leased.height);
+		*next_name = '\0';
+	}
+	*leased.name = '\0';
 }
 
 void testhooks_init(struct server *s) {
@@ -109,5 +142,6 @@ void testhooks_finish(struct server *s) {
 		wl_event_source_remove(source);
 		unlisten(&new_output);
 		close(hook_fd);
+		hook_fd = -1;
 	}
 }

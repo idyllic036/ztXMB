@@ -34,11 +34,11 @@ comp_args = ['-D_GNU_SOURCE', '-DWLR_USE_UNSTABLE',
 executable('zrn-xmb-comp',
   files('main.c', 'config.c', 'util.c', 'output.c', 'outpolicy.c', 'focus.c',
     'app.c', 'popup.c', 'layer.c', 'xwayland.c', 'input.c', 'pointer.c',
-    'gamepad.c', 'shell.c', 'testhooks.c') + comp_protos,
+    'gamepad.c', 'shell.c', 'lease.c', 'testhooks.c') + comp_protos,
   c_args: comp_args,
   dependencies: [comp_wlroots, comp_server, comp_xkb, comp_xcb, comp_icccm,
     dependency('libinput'), dependency('libudev'), dependency('pixman-1'),
-    dependency('libdrm').partial_dependency(compile_args: true, includes: true),
+    dependency('libdrm'),
     comp_cc.find_library('m', required: false)],
   install: true)
 

@@ -229,6 +229,17 @@ static void switch_off(struct output *o) {
 	wlr_log(WLR_INFO, "%s: off", o->wlr->name);
 }
 
+/* Sleep and wake; the output keeps its place and its windows. */
+static void set_power(struct output *o, bool on) {
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_enabled(&st, on);
+	if (!wlr_output_commit_state(o->wlr, &st)) {
+		wlr_log(WLR_ERROR, "%s: cannot %s", o->wlr->name, on ? "wake" : "sleep");
+	}
+	wlr_output_state_finish(&st);
+}
+
 /* --- policy ------------------------------------------------------------ */
 
 static bool plan_enable(void *ctx, int i) {
@@ -241,6 +252,9 @@ static void plan_disable(void *ctx, int i) {
 }
 
 static void plan(struct server *s) {
+	if (!lease_before_plan(s)) {
+		return;
+	}
 	int n = wl_list_length(&s->outputs), i = 0;
 	struct out_dev *devs = calloc(n + 1, sizeof(*devs));
 	struct output **outs = calloc(n + 1, sizeof(*outs)), *o;
@@ -262,6 +276,13 @@ static void plan(struct server *s) {
 	}
 	free(devs);
 	free(outs);
+	wl_list_for_each(o, &s->outputs, link) {
+		if (o->wake) {
+			o->wake = false;
+			set_power(o, true);
+		}
+	}
+	lease_after_plan(s);
 }
 
 static void on_plan_idle(void *data) {
@@ -378,6 +399,12 @@ static void configure(struct server *s, struct wlr_output_configuration_v1 *c,
 			if (!ok || !o || h->state.enabled != on) {
 				continue;
 			}
+			if (on && lease_blocks(o)) {
+				wlr_log(WLR_ERROR, "%s: not now, because of the log screen",
+					o->wlr->name);
+				ok = false;
+				continue;
+			}
 			struct wlr_output_state st;
 			wlr_output_state_init(&st);
 			wlr_output_head_v1_state_apply(&h->state, &st);
@@ -413,28 +440,30 @@ static void on_mgr_test(struct wl_listener *l, void *data) {
 	configure(s, data, true);
 }
 
-/* Sleep and wake; the output keeps its place and its windows. */
 static void on_power_mode(struct wl_listener *l, void *data) {
 	struct wlr_output_power_v1_set_mode_event *e = data;
 	struct output *o = e->output->data;
 	bool on = e->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON;
-	if (!o || !o->in_layout || e->output->enabled == on) {
+	if (!o) {
 		return;
 	}
-	struct wlr_output_state st;
-	wlr_output_state_init(&st);
-	wlr_output_state_set_enabled(&st, on);
-	if (!wlr_output_commit_state(e->output, &st)) {
-		wlr_log(WLR_ERROR, "%s: cannot %s", e->output->name,
-			on ? "wake" : "sleep");
+	o->wake = false;
+	if (!o->in_layout || e->output->enabled == on) {
+		return;
 	}
-	wlr_output_state_finish(&st);
+	if (on && lease_blocks(o)) {
+		o->wake = true;
+		output_plan_soon(o->s);
+		return;
+	}
+	set_power(o, on);
 }
 
 /* --- set-up --------------------------------------------------------------- */
 
 void output_init(struct server *s) {
 	wl_list_init(&s->outputs);
+	out_set_internal(getenv("ZRN_XMB_TEST_INTERNAL"));
 
 	out_rules_init(&s->out_rules);
 	out_rules_load(&s->out_rules, "/etc/zrn-xmb/outputs.conf");

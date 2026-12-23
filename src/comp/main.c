@@ -148,12 +148,14 @@ static void on_session_active(struct wl_listener *l, void *data) {
 		gamepad_scan(s);
 		output_plan_soon(s);
 	}
+	lease_session(s);
 }
 
 static int on_signal(int sig, void *data) {
 	struct server *s = data;
 	if (sig == SIGCHLD) {
 		shell_reap(s);
+		lease_reap(s);
 	} else {
 		wl_display_terminate(s->display);
 	}
@@ -187,6 +189,7 @@ static bool server_init(struct server *s) {
 
 	testhooks_init(s); /* before output_init: it renames new outputs */
 	output_init(s);
+	lease_init(s);
 	wlr_xdg_output_manager_v1_create(s->display, s->layout);
 	input_init(s);
 	pointer_init(s);
@@ -216,6 +219,7 @@ static void server_finish(struct server *s) {
 	pointer_finish(s);
 	input_finish(s);
 	output_finish(s);
+	lease_finish(s);
 	wlr_backend_destroy(s->backend); /* outputs and input devices go here */
 	wlr_scene_node_destroy(&s->scene->tree.node);
 	wlr_cursor_destroy(s->cursor);
