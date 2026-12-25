@@ -32,7 +32,7 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot
         return r
     f.readline(); do("qmp_capabilities"); t0 = time.time(); seen = set(); keys = list(keys)
     shot = lambda n: do("screendump", filename=f"{out}/{name}-{n}.png", format="png")
-    ok, late = not mode, 0
+    ok, late, menu = not mode, 0, 0
     while time.time() - t0 < limit and q.poll() is None:
         time.sleep(1); now = time.time() - t0
         log = open(f"{name}.log", errors="replace").read()
@@ -47,7 +47,8 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot
                 time.sleep(0.25 if len(k) == 1 else 2.5)
                 if len(k) > 1: shot(f"step{i:02d}-{k}")
             script = ()
-        while keys and now >= keys[0][0]:
+        if keys and "ZT MENU" in log and not menu: menu = now
+        while keys and menu and now >= menu + keys[0][0]:
             _, k = keys.pop(0); do("send-key", keys=[{"type": "qcode", "data": k}]); time.sleep(1.5); shot(f"key{len(keys):02d}-{k}")
         if "ZT END" in log: ok = True; break
     do("quit"); q.wait(); print(f"{name}: {'finished' if ok else 'TIMEOUT'} after {int(time.time() - t0)} s", flush=True)
@@ -71,7 +72,7 @@ both(bios=lambda: start("bios", cd, 80, mem="3G"),
      setup=lambda: start("setup", uefi("vars.fd") + target + cd, 1300, mode="setup", mem="4G", boot="2", script=[
          "ret", "down", "ret", "ret", *password, "ret", *password, "ret", "ret", "left", "ret"]))
 both(live=lambda: start("live", uefi("vars2.fd") + cd, 900, mode="live", mem="8G",
-                        keys=[(62, "left"), (64, "down"), (66, "down"), (70, "right")]),
+                        keys=[(1, "left"), (3, "down"), (5, "down"), (9, "right")]),
      installed=lambda: start("installed", uefi("vars.fd") + target, 240, mode="installed", mem="4G"))
 for n in ("setup", "installed", "live"):
     print(f"===== {n}\n" + open(n + ".log", errors="replace").read().replace("\r", ""))
