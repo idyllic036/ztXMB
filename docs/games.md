@@ -227,5 +227,14 @@ always holds its newest build, so keep the downloaded file.
 `padmap-devices` makes its own keyboard and holds it and the virtual pad
 exclusively, or skips. The VM script adds what needs keys nobody holds.
 
+## Settings of one game
+Options (triangle, or the space bar) > Settings. Kept in `~/.local/share/zrn-xmb/game-settings.json`
+by game id; what is on Default stays as the emulator has it. Used for that start only:
+- PS1, PS2: in the private copy of the emulator's settings (`PrivateSettings`).
+- PS3: `rpcs3 --config` with a copy of `config.yml` in `~/.cache/zrn-xmb/rpcs3`.
+- Windows: `DXVK_CONFIG`, `DXVK_FRAME_RATE`, `VKD3D_*`, `DXVK_HUD`, `PROTON_USE_WINED3D`, and the
+  launch options as arguments.
+The table `OPTIONS` in `games/zrn-games` has all of them. `games/test/test_settings.py` tests it.
+
 ## Store
 See store.md.

@@ -6,6 +6,7 @@
 #include "files.h"
 #include "media.h"
 #include "padmap.h"
+#include "pages.h"
 #include "running.h"
 #include "ui_state.h"
 #include "util.h"

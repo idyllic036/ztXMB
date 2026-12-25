@@ -65,6 +65,8 @@ static bool egl_start(void)
     return c != EGL_NO_CONTEXT && eglMakeCurrent(d, s, s, c);
 }
 
+static bool quick, wanted; /* quick: only pictures are drawn, for slow machines */
+
 static void pump(void)
 {
     gint64 until = g_get_monotonic_time() + 8 * G_USEC_PER_SEC;
@@ -81,6 +83,8 @@ static void frame(void)
 {
     t += 1 / 60.0;
     scene_step(t);
+    if (quick && !wanted)
+        return;
     if (scene_visible()) {
         scene_draw(O->w, O->h, !bare);
     } else {
@@ -115,6 +119,9 @@ static void fake_app(cairo_t *cr)
 
 static void shot(const char *name)
 {
+    wanted = true;
+    if (!sync_on)
+        frame();
     if (sync_on) { /* let pictures that were asked for a moment ago appear */
         for (int i = 0; i < 3; i++) {
             pump();
@@ -149,6 +156,7 @@ static void shot(const char *name)
     g_free(file);
     cairo_surface_destroy(rgb);
     cairo_surface_destroy(s);
+    wanted = false;
 }
 
 static void perf(int n)
@@ -224,6 +232,8 @@ static void word(const char *w)
         state();
     else if (!strcmp(w, "nosync"))
         sync_on = false;
+    else if (!strcmp(w, "quick"))
+        quick = true;
     else if (!strcmp(w, "bare"))
         bare = true;
     else if (g_str_has_prefix(w, "notify:"))
