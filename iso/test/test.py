@@ -17,7 +17,7 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot
     x, y = size.split("x"); b64 = lambda s: base64.b64encode(s.encode()).decode()
     cred = lambda n, s: ["-smbios", f"type=11,value=io.systemd.credential.binary:{n}={b64(s)}"]
     unit = f"[Unit]\nAfter=multi-user.target\n[Service]\nType=exec\nExecStart=/bin/bash -c 'mkdir -p /run/t; tar xf /dev/disk/by-id/virtio-zttest -C /run/t; exec bash /run/t/check.sh {mode}'\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n"
-    cmd = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "3" if mode else "1", "-m", mem,
+    cmd = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "2" if mode else "1", "-m", mem,
            "-vga", "none", "-device", f"virtio-gpu-pci,xres={x},yres={y}", "-display", "none", "-nic", "user,model=virtio-net-pci",
            "-device", "qemu-xhci", *([] if mode == "setup" else ["-device", "usb-kbd"]),  # that one sleeps after 2 s and loses a key; setup: PS/2
            "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
@@ -54,7 +54,10 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot
         while keys and menu and now >= menu + keys[0][0]:
             _, k = keys.pop(0); do("send-key", keys=[{"type": "qcode", "data": k}]); time.sleep(1.5); shot(f"key{len(keys):02d}-{k}")
         if "ZT END" in log: ok = "ZT FAILED" not in log and "NOT STARTED" not in log; break
-    do("quit"); q.wait(); print(f"{name}: {'finished' if ok else 'TIMEOUT'} after {int(time.time() - t0)} s", flush=True)
+    code = q.poll()
+    if code is None: do("quit"); q.wait()
+    else: ok = False; print(f"{name}: the virtual computer ended by itself, {code} (-9: out of memory)")
+    print(f"{name}: {'finished' if ok else 'TIMEOUT'} after {int(time.time() - t0)} s", flush=True)
     return ok
 
 
@@ -72,15 +75,15 @@ def both(**jobs):
 subprocess.run(["cp", "vars.fd", "vars2.fd"], check=True)
 password = list("zttest"); part = sys.argv[3]
 if part == "install":  # the setup on an empty drive, then that drive
-    both(setup=lambda: start("setup", uefi("vars.fd") + target + cd, 1300, mode="setup", mem="8G", boot="2", script=[
+    both(setup=lambda: start("setup", uefi("vars.fd") + target + cd, 1300, mode="setup", mem="4G", boot="2", script=[
         "ret", "down", "ret", *password, "home", "ret", *password, "ret", *password, "ret", "ret", "left", "ret"]))
-    if res["setup"]:
+    if res.get("setup"):
         both(installed=lambda: start("installed", uefi("vars.fd") + target, 240, mode="installed", mem="4G"))
 else:
     both(bios=lambda: start("bios", cd, 80, mem="3G"),
-         live=lambda: start("live", uefi("vars2.fd") + cd, 1100, mode="live", mem="8G",
+         live=lambda: start("live", uefi("vars2.fd") + cd, 1100, mode="live", mem="6G",
                             keys=[(1, "left"), (3, "down"), (5, "down"), (9, "right")]))
-for n in res:
-    print(f"===== {n}\n" + open(n + ".log", errors="replace").read().replace("\r", ""))
+for n in ("setup", "installed", "bios", "live"):
+    if os.path.exists(n + ".log"): print(f"===== {n}\n" + open(n + ".log", errors="replace").read().replace("\r", ""))
 subprocess.run("rm -f t.tar vars.fd vars2.fd disk.qcow2 *.sock", shell=True); print(res)
-sys.exit(not all(res.values()))
+sys.exit(not (res and all(res.values())))
