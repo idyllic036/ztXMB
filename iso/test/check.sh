@@ -20,6 +20,7 @@ if [ "$1" = installed ]; then
 elif [ "$1" = setup ]; then
     echo "ZT drives"; as ztxmb-install drives; echo "ZT KEYS"
     for _ in {1..90}; do pgrep -f 'ztxmb-install run' >/dev/null && break; sleep 1; done
+    pgrep -f 'ztxmb-install run' >/dev/null || echo "ZT FAILED: the installation did not begin"
     sleep 12; echo "ZT SHOT progress1"; t=$SECONDS; sleep 25; echo "ZT SHOT progress2"
     while pgrep -f 'ztxmb-install run' >/dev/null && [ $((SECONDS - t)) -lt 900 ]; do sleep 2; done; echo "installed in about $((SECONDS - t + 12)) s"
     sleep 4; echo "ZT SHOT finished"; sleep 5; grep -vE "^$" /run/ztxmb-install.log | cut -c1-160 | tail -45; lsblk; echo "ZT END"; exit
@@ -32,8 +33,8 @@ systemctl is-active bluetooth; as bluetoothctl --timeout 3 list 2>&1 | tail -1
 echo "ZT sound"; as wpctl status | sed -n 1,14p
 echo "ZT games"; as zrn-games systems | cut -c1-200; as zrn-proton status; 
 for e in rpcs3 pcsx2 duckstation; do  # each with its window, in the session
-    as env QT_QPA_PLATFORM=wayland timeout 25 /opt/zrn-emu/$e/AppRun > /tmp/$e.log 2>&1 & sleep 17; echo "ZT SHOT $e"; sleep 3; wait $!; r=$?
-    [ $r = 124 ] && echo "$e: ran until it was stopped" || { echo "$e: ENDED with $r"; tail -5 /tmp/$e.log | cut -c1-200; }
+    as env QT_QPA_PLATFORM=wayland timeout -k 4 25 /opt/zrn-emu/$e/AppRun > /tmp/$e.log 2>&1 & sleep 17; echo "ZT SHOT $e"; sleep 3; wait $!; r=$?
+    [ $r = 124 ] || [ $r = 137 ] && echo "$e: ran until it was stopped" || { echo "$e: ENDED with $r"; tail -5 /tmp/$e.log | cut -c1-200; }
 done
 as timeout 60 dolphin-emu --version 2>&1 | tail -1
 echo "ZT store"; as timeout 200 zrn-store install own:openttd 2>&1 | tail -2 | cut -c1-300; as zrn-games list | cut -c1-200

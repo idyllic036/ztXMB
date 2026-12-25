@@ -28,6 +28,7 @@ jobs:
   test:
     needs: build
     if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    strategy: {fail-fast: false, matrix: {part: [install, live]}}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -38,7 +39,7 @@ jobs:
           sha256sum -c SHA256SUMS; ls -l /dev/kvm
           docker run --rm --device /dev/kvm -v "$GITHUB_WORKSPACE:/src" -v /mnt/t:/t archlinux:latest bash -c '
             pacman -Syu --noconfirm --noprogressbar --needed python qemu-base qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-pci edk2-ovmf >/dev/null
-            python /src/iso/test/test.py /t/*.iso /t/shots'
+            python /src/iso/test/test.py /t/*.iso /t/shots ${{ matrix.part }}'
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: shots, path: /mnt/t/shots, retention-days: 3}
+        with: {name: "shots-${{ matrix.part }}", path: /mnt/t/shots, retention-days: 3}

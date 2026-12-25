@@ -12,7 +12,12 @@ jobs:
             pacman -Syu --noconfirm --noprogressbar --needed base-devel mesa "${depends[@]}" "${makedepends[@]}" >/dev/null
             meson setup /b >/dev/null; ninja -C /b 2>&1 | grep -E "warning|error|FAILED|ninja:" -A6 || true
             useradd -m t; mkdir /src/shots; chown t /src/shots; [ -x /b/src/shell/zrn-xmb-shell ]
-            time timeout 600 runuser -u t -- bash src/shell/test/setup/run.sh /b/src/shell/zrn-xmb-shell /src/shots'
+            time timeout 600 runuser -u t -- bash src/shell/test/setup/run.sh /b/src/shell/zrn-xmb-shell /src/shots
+            pacman -S --noconfirm --noprogressbar --needed wtype grim >/dev/null
+            cp -r /src/src /src/meson.build /src/assets-extracted /tmp/ 2>/dev/null; mkdir /old; mv /tmp/src /tmp/meson.build /tmp/assets-extracted /old/
+            sed -i "/G_PRIORITY_HIGH/d; s/bool late = .*/bool late = false;/" /old/src/shell/wl.c
+            meson setup /bo /old >/dev/null; ninja -C /bo >/dev/null
+            for v in b bo; do timeout 90 runuser -u t -- bash src/shell/test/keys.sh /$v /src/shots/keys-$v.png; done'
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: menu, path: shots, retention-days: 3}

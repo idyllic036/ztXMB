@@ -1,6 +1,6 @@
 #!/usr/bin/python3
-"""test.py ISO OUT: starts the ISO in QEMU (KVM, UEFI); goes through its setup on
-an empty drive and starts that; also starts the ISO once in BIOS mode."""
+"""test.py ISO OUT install|live: in QEMU (KVM, UEFI) either goes through the setup on
+an empty drive and starts that, or tries the live system and starts it once in BIOS mode."""
 import base64, json, os, re, socket, subprocess, sys, tarfile, threading, time
 iso, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 here = os.path.dirname(os.path.abspath(__file__)); os.makedirs(out, exist_ok=True); os.chdir(out)
@@ -52,7 +52,7 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot
         if keys and "ZT MENU" in log and not menu: menu = now
         while keys and menu and now >= menu + keys[0][0]:
             _, k = keys.pop(0); do("send-key", keys=[{"type": "qcode", "data": k}]); time.sleep(1.5); shot(f"key{len(keys):02d}-{k}")
-        if "ZT END" in log: ok = True; break
+        if "ZT END" in log: ok = "ZT FAILED" not in log and "NOT STARTED" not in log; break
     do("quit"); q.wait(); print(f"{name}: {'finished' if ok else 'TIMEOUT'} after {int(time.time() - t0)} s", flush=True)
     return ok
 
@@ -69,14 +69,17 @@ def both(**jobs):
 
 
 subprocess.run(["cp", "vars.fd", "vars2.fd"], check=True)
-password = list("zttest")
-both(bios=lambda: start("bios", cd, 80, mem="3G"),
-     setup=lambda: start("setup", uefi("vars.fd") + target + cd, 1300, mode="setup", mem="4G", boot="2", script=[
-         "ret", "down", "ret", "ret", *password, "ret", *password, "ret", "ret", "left", "ret"]))
-both(live=lambda: start("live", uefi("vars2.fd") + cd, 900, mode="live", mem="8G",
-                        keys=[(1, "left"), (3, "down"), (5, "down"), (9, "right")]),
-     installed=lambda: start("installed", uefi("vars.fd") + target, 240, mode="installed", mem="4G"))
-for n in ("setup", "installed", "live"):
+password = list("zttest"); part = sys.argv[3]
+if part == "install":  # the setup on an empty drive, then that drive
+    both(setup=lambda: start("setup", uefi("vars.fd") + target + cd, 1300, mode="setup", mem="8G", boot="2", script=[
+        "ret", "down", "ret", "ret", *password, "ret", *password, "ret", "ret", "left", "ret"]))
+    if res["setup"]:
+        both(installed=lambda: start("installed", uefi("vars.fd") + target, 240, mode="installed", mem="4G"))
+else:
+    both(bios=lambda: start("bios", cd, 80, mem="3G"),
+         live=lambda: start("live", uefi("vars2.fd") + cd, 1100, mode="live", mem="8G",
+                            keys=[(1, "left"), (3, "down"), (5, "down"), (9, "right")]))
+for n in res:
     print(f"===== {n}\n" + open(n + ".log", errors="replace").read().replace("\r", ""))
 subprocess.run("rm -f t.tar vars.fd vars2.fd disk.qcow2 *.sock", shell=True); print(res)
 sys.exit(not all(res.values()))
