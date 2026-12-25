@@ -1,0 +1,686 @@
+{
+ "source": "vsh/resource/explore_plugin_ft.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "expage_explore_bg",
+   "extra": {
+    "w0": 17891328
+   }
+  },
+  {
+   "type": "Page",
+   "id": "expage_explore_list",
+   "extra": {
+    "w0": 17891328
+   }
+  },
+  {
+   "type": "Page",
+   "id": "expage_explore_fg",
+   "extra": {
+    "w0": 17891328
+   }
+  },
+  {
+   "type": "Page",
+   "id": "expage_menu",
+   "extra": {
+    "w0": 17891328,
+    "w3": {
+     "event": "native:/Menu::cbCancel"
+    },
+    "w5": {
+     "event": "native:/Menu::cbContextMenu"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "plane_menu0",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 65536,
+     "onLoad": null,
+     "factor": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+     },
+     "literal": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_menu0_BG0",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 65536,
+       "onLoad": null,
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_menu0_BG1",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 65536,
+       "onLoad": null,
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "MList",
+       "id": "plane_menu0_LowerMenu",
+       "x": 15,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "extra": {
+        "w22": 7,
+        "w24": -1,
+        "w32": {
+         "event": "native:/Menu::cbPush"
+        },
+        "w42": {
+         "event": "native:/Menu::cbFocusRight"
+        },
+        "w44": {
+         "event": "native:/Menu::cbFocusUp"
+        },
+        "w48": {
+         "event": "native:/Menu::cbScrollIn"
+        },
+        "w50": {
+         "event": "native:/Menu::cbScrollOut"
+        }
+       },
+       "grid": {
+        "x": 502,
+        "y": 503,
+        "z": 504
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "MList",
+       "id": "plane_menu0_UpperMenu",
+       "x": 15,
+       "y": 60,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2162688,
+       "onLoad": null,
+       "extra": {
+        "w22": 6,
+        "w24": -1,
+        "w32": {
+         "event": "native:/Menu::cbPush"
+        },
+        "w42": {
+         "event": "native:/Menu::cbFocusRight"
+        },
+        "w46": {
+         "event": "native:/Menu::cbFocusDown"
+        },
+        "w48": {
+         "event": "native:/Menu::cbScrollIn"
+        },
+        "w50": {
+         "event": "native:/Menu::cbScrollOut"
+        }
+       },
+       "grid": {
+        "x": 505,
+        "y": 506,
+        "z": 507
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      }
+     ]
+    },
+    {
+     "type": "Plane",
+     "id": "plane_menu1",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 128.0,
+     "h": 272.0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 65536,
+     "onLoad": null,
+     "factor": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+     },
+     "literal": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_menu1_BG0",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 65536,
+       "onLoad": null,
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_menu1_BG1",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 65536,
+       "onLoad": null,
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "MList",
+       "id": "plane_menu1_LowerMenu",
+       "x": 15,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "extra": {
+        "w22": 6,
+        "w24": -1,
+        "w32": {
+         "event": "native:/Menu::cbPush"
+        },
+        "w40": {
+         "event": "native:/Menu::cbFocusLeft"
+        },
+        "w42": {
+         "event": "native:/Menu::cbFocusRight"
+        },
+        "w44": {
+         "event": "native:/Menu::cbFocusUp"
+        },
+        "w48": {
+         "event": "native:/Menu::cbScrollIn"
+        },
+        "w50": {
+         "event": "native:/Menu::cbScrollOut"
+        }
+       },
+       "grid": {
+        "x": 502,
+        "y": 503,
+        "z": 504
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "MList",
+       "id": "plane_menu1_UpperMenu",
+       "x": 15,
+       "y": 60,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2162688,
+       "onLoad": null,
+       "extra": {
+        "w22": 6,
+        "w24": -1,
+        "w28": 508,
+        "w32": {
+         "event": "native:/Menu::cbPush"
+        },
+        "w40": {
+         "event": "native:/Menu::cbFocusLeft"
+        },
+        "w42": {
+         "event": "native:/Menu::cbFocusRight"
+        },
+        "w46": {
+         "event": "native:/Menu::cbFocusDown"
+        },
+        "w48": {
+         "event": "native:/Menu::cbScrollIn"
+        },
+        "w50": {
+         "event": "native:/Menu::cbScrollOut"
+        }
+       },
+       "grid": {
+        "x": 505,
+        "y": 506,
+        "z": 507
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      }
+     ]
+    },
+    {
+     "type": "Plane",
+     "id": "plane_menu2",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 128.0,
+     "h": 272.0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 65536,
+     "onLoad": null,
+     "factor": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+     },
+     "literal": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_menu2_BG0",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 65536,
+       "onLoad": null,
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_menu2_BG1",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 65536,
+       "onLoad": null,
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "MList",
+       "id": "plane_menu2_LowerMenu",
+       "x": 15,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "extra": {
+        "w22": 6,
+        "w24": -1,
+        "w32": {
+         "event": "native:/Menu::cbPush"
+        },
+        "w40": {
+         "event": "native:/Menu::cbFocusLeft"
+        },
+        "w44": {
+         "event": "native:/Menu::cbFocusUp"
+        },
+        "w48": {
+         "event": "native:/Menu::cbScrollIn"
+        },
+        "w50": {
+         "event": "native:/Menu::cbScrollOut"
+        }
+       },
+       "grid": {
+        "x": 502,
+        "y": 503,
+        "z": 504
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "MList",
+       "id": "plane_menu2_UpperMenu",
+       "x": 15,
+       "y": 60,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2162688,
+       "onLoad": null,
+       "extra": {
+        "w22": 6,
+        "w24": -1,
+        "w32": {
+         "event": "native:/Menu::cbPush"
+        },
+        "w40": {
+         "event": "native:/Menu::cbFocusLeft"
+        },
+        "w46": {
+         "event": "native:/Menu::cbFocusDown"
+        },
+        "w48": {
+         "event": "native:/Menu::cbScrollIn"
+        },
+        "w50": {
+         "event": "native:/Menu::cbScrollOut"
+        }
+       },
+       "grid": {
+        "x": 505,
+        "y": 506,
+        "z": 507
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "info_list",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/Info::cbInit"
+    },
+    "w3": {
+     "event": "native:/Info::cbCancel"
+    },
+    "w7": {
+     "event": "native:/Info::cbActivate"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "info_base_plane",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "expage_filelist",
+   "extra": {
+    "w0": 17891328
+   }
+  },
+  {
+   "type": "Page",
+   "id": "expage_message_dialog",
+   "extra": {
+    "w0": 17891328
+   }
+  }
+ ],
+ "animations": []
+}

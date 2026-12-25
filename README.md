@@ -1,0 +1,29 @@
+# ztXMB
+
+The PS3's XMB as a Linux desktop session: the menu, wave, sounds and start-up,
+on its own Wayland compositor (wlroots, C). Runs on Arch Linux.
+
+- PS3, PS2, PS1, GameCube and Wii games (RPCS3, PCSX2, DuckStation, Dolphin)
+- Windows games through Proton, without Steam, and Linux games
+- Finds games on USB drives, settings for each game, a Store with your own sources
+- Wi-Fi, Bluetooth, sound, brightness and controllers from the Settings column
+- Keyboard as a controller, for racing games
+
+## Build
+    meson setup build && meson compile -C build
+
+or as an Arch package with `install/PKGBUILD`. The ISO is made by `iso/build.sh`.
+
+## Folders
+| | |
+|---|---|
+| `src/` | compositor, menu, log screen |
+| `games/`, `power/`, `install/` | game tools, charger guard, packaging |
+| `iso/` | the live and install image |
+| `assets-extracted/` | icons, sounds, fonts and wave of firmware 4.92 |
+| `docs/` | how it works |
+
+## Licence
+GPL-2.0-or-later. The wave is based on
+[ps3-xmb](https://github.com/Steinkoloss/ps3-xmb). The files in
+`assets-extracted/` belong to Sony Interactive Entertainment.

@@ -1,8 +1,8 @@
 # Firmware notes
 
 What is inside PS3UPDAT.PUP 4.92 and how `tools/zrn-xmb-extract` and the values
-in `xmb-spec.md` were obtained. No Sony data and no keys are in this repository;
-extracted files live in `firmware/` and `assets-extracted/`, both ignored.
+in `xmb-spec.md` were obtained. The extracted files are in `assets-extracted/`;
+the firmware itself stays in `firmware/`, which is ignored.
 
 ## Containers
 | Layer | What it is | Handling |

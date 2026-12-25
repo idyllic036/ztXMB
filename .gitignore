@@ -1,6 +1,5 @@
 build/
 firmware/
-assets-extracted/
 *.PUP
 *.iso
 *.img

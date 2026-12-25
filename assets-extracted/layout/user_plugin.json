@@ -1,0 +1,240 @@
+{
+ "source": "vsh/resource/user_plugin.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "page_create_dialog",
+   "extra": {
+    "w0": 17891328
+   }
+  },
+  {
+   "type": "Page",
+   "id": "page_create",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnCreatePageInit"
+    },
+    "w3": {
+     "event": "native:/OnCreatePageCancel"
+    },
+    "w7": {
+     "event": "native:/OnCreatePageActivate"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "page_create_seat",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 0,
+     "w": 1920,
+     "h": 1080,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "grid": {
+      "w": 7,
+      "h": 8
+     },
+     "literal": {
+      "w": 0,
+      "h": 0
+     },
+     "children": [
+      {
+       "type": "Text",
+       "id": "create_title_msg",
+       "x": 0,
+       "y": 240,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 800,
+       "h": 30,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1048576,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "text": "msg_username_create"
+        },
+        "w26": 1,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 65556,
+        "w56": 3
+       },
+       "grid": {
+        "y": 3286,
+        "w": 3287,
+        "h": 3288
+       },
+       "factor": {
+        "y": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "EditBox",
+       "id": "create_title_user_name",
+       "x": 0,
+       "y": 42,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 800,
+       "h": 30,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w26": 16777217,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 65556,
+        "w56": 3,
+        "w62": {
+         "event": "native:/OnCreatePageEditBtnClick"
+        },
+        "w64": {
+         "event": "native:/OnCreatePageEditBtnFocusIn"
+        },
+        "w74": {
+         "object": "create_btn_fix"
+        }
+       },
+       "grid": {
+        "y": 3289,
+        "w": 3290,
+        "h": 3291
+       },
+       "factor": {
+        "y": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Button",
+       "id": "create_btn_fix",
+       "x": 0,
+       "y": -36,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_button"
+        },
+        "w24": {
+         "image": "tex_button_shadow"
+        },
+        "w26": {
+         "image": "tex_button_focus"
+        },
+        "w28": {
+         "text": "msg_fix"
+        },
+        "w30": {
+         "event": "native:/OnCreatePageBtnClick"
+        },
+        "w32": {
+         "event": "native:/OnCreatePageBtnFocusIn"
+        },
+        "w34": {
+         "event": "native:/OnCreatePageBtnFocusOut"
+        },
+        "w40": {
+         "object": "create_title_user_name"
+        }
+       },
+       "grid": {
+        "y": 3292
+       },
+       "factor": {
+        "y": 1
+       },
+       "literal": {
+        "y": 0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "animations": []
+}

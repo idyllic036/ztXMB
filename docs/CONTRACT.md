@@ -208,7 +208,7 @@ charger cuts out repeatedly; automatic, manual and off. See its docstring.
 
 ## Building
 Source of truth is ~/zrn-xmb on the Mac. Build on the Linux laptop
-(192.168.8.102) in ~/zrn-xmb-build/<agent>/, synced with rsync. Leave
+in ~/zrn-xmb-build/<agent>/, synced with rsync. Leave
 everything else on that machine alone: no sudo, no package installs, no
 service changes. It is somebody's daily machine with ~7 GB RAM available: at
 most `ninja -j3`, and stop what you start.

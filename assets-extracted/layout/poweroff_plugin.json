@@ -1,0 +1,105 @@
+{
+ "source": "vsh/resource/poweroff_plugin.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "page_template",
+   "extra": {
+    "w0": 17891328
+   }
+  },
+  {
+   "type": "Page",
+   "id": "page_filelist_dialog",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnPageInit"
+    },
+    "w7": {
+     "event": "native:/OnPageActivate"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "plane_filelist_dialog",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 0.1,
+     "g": 0.1,
+     "b": 0.1,
+     "a": 0.4,
+     "w": 1920,
+     "h": 1080,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "grid": {
+      "w": 7,
+      "h": 8
+     },
+     "literal": {
+      "w": 0,
+      "h": 0
+     }
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "page_install_dialog",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnPageInit_Install"
+    },
+    "w7": {
+     "event": "native:/OnPageActivate_Install"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "plane_install_dialog",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 0.1,
+     "g": 0.1,
+     "b": 0.1,
+     "a": 0.4,
+     "w": 1920,
+     "h": 1080,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "grid": {
+      "w": 7,
+      "h": 8
+     },
+     "literal": {
+      "w": 0,
+      "h": 0
+     }
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "page_wait_dialog",
+   "extra": {
+    "w0": 17891328
+   }
+  }
+ ],
+ "animations": []
+}

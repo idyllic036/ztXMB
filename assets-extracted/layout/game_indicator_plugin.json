@@ -1,0 +1,105 @@
+{
+ "source": "vsh/resource/game_indicator_plugin.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "page_indicator",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnInitPageIndicator"
+    }
+   },
+   "children": [
+    {
+     "type": "Button",
+     "id": "button_indicator",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": {
+      "event": "native:/OnInitButtonIndicator"
+     }
+    },
+    {
+     "type": "Text",
+     "id": "text_indicator",
+     "x": -320,
+     "y": -188,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 600,
+     "h": 30,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 4390912,
+     "onLoad": {
+      "event": "native:/OnInitTextIndicator"
+     },
+     "extra": {
+      "w26": 16777217,
+      "w27": 16777216,
+      "w28": 10.0,
+      "w29": 1.0,
+      "w30": 1.0,
+      "w31": 1.0,
+      "w32": 1.0,
+      "w33": 1.0,
+      "w34": 1.0,
+      "w40": 4.0,
+      "w41": -5.0,
+      "w43": 0.25,
+      "w44": 0.25,
+      "w45": 0.25,
+      "w46": 1.0,
+      "w50": 1.0,
+      "w51": 1.0,
+      "w52": 1.0,
+      "w53": 1.0,
+      "w54": -1,
+      "w55": 19,
+      "w56": 3
+     },
+     "grid": {
+      "x": 3326,
+      "y": 3328,
+      "w": 3329,
+      "h": 3330
+     },
+     "factor": {
+      "x": 1,
+      "y": 65,
+      "w": 1,
+      "h": 1,
+      "d": 1
+     },
+     "literal": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0,
+      "d": 0
+     }
+    }
+   ]
+  }
+ ],
+ "animations": []
+}

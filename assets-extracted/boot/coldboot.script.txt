@@ -1,0 +1,87 @@
+   5  name logo_hd  name Actor  str 'logo'  new 1  =  ;
+  11  name blur_hd  name Actor  str 'blur'  new 1  =  ;
+  17  name footer_hd  name Actor  str 'footer'  new 1  =  ;
+  23  name logo_sd  name Actor  str 'logo_sd'  new 1  =  ;
+  29  name blur_sd  name Actor  str 'blur_sd'  new 1  =  ;
+  35  name footer_sd  name Actor  str 'footer_sd'  new 1  =  ;
+  41  name camera  name Camera  str 'camera'  new 1  =  ;
+  47  name light  name Light  str 'pointlight'  new 1  =  ;
+  51  name first_wait  float 1.5  =  ;
+  55  name appear_duration  float 1.3  =  ;
+  60  name appear_wait  float 0.25  neg  =  ;
+  64  name blur_duration  float 0.5  =  ;
+  68  name blur_wait  float 0.25  =  ;
+  72  name whole_duration  float 0.5  =  ;
+  76  name whole_wait  float 0.5  =  ;
+  80  name fade_duration  float 1.2  =  ;
+  84  name appear_start_time  name first_wait  =  ;
+  92  name blur_start_time  name appear_start_time  name appear_duration  +  name appear_wait  +  =  ;
+ 100  name whole_start_time  name blur_start_time  name blur_duration  +  name blur_wait  +  =  ;
+ 108  name fade_start_time  name whole_start_time  name whole_duration  +  name whole_wait  +  =  ;
+ 112  name logo  name logo_hd  =  ;
+ 116  name blur  name blur_hd  =  ;
+ 120  name footer  name footer_hd  =  ;
+ 124  name logo_hide  name logo_sd  =  ;
+ 128  name blur_hide  name blur_sd  =  ;
+ 132  name footer_hide  name footer_sd  =  ;
+ 136  name br  float 1.0  =  ;
+ 142  name System  prop resolution  op4a 0  int 720  ==  jump_false 249
+ 146  name br  float 0.8  =  ;
+ 150  name logo  name logo_sd  =  ;
+ 154  name blur  name blur_sd  =  ;
+ 158  name footer  name footer_sd  =  ;
+ 162  name logo_hide  name logo_hd  =  ;
+ 166  name blur_hide  name blur_hd  =  ;
+ 170  name footer_hide  name footer_hd  =  ;
+ 177  name camera  prop aspect  float 4.0  float 3.0  /  ==  jump_false 214
+ 181  name sd_offset_x  float 1.25  =  ;
+ 185  name logo  name sd_offset_x  op4d 2  ;
+ 189  name blur  name sd_offset_x  op4d 2  ;
+ 193  name footer  name sd_offset_x  op4d 2  ;
+ 200  name sd_scale  float 1.0  float 0.5  float 0.5  op49 3  =  ;
+ 204  name logo  name sd_scale  set scale  ;
+ 208  name blur  name sd_scale  set scale  ;
+ 212  name footer  name sd_scale  set scale  ;
+ 213  jump 249
+ 217  name sd_offset_x  float 2.0  =  ;
+ 221  name logo  name sd_offset_x  op4d 2  ;
+ 225  name blur  name sd_offset_x  op4d 2  ;
+ 229  name footer  name sd_offset_x  op4d 2  ;
+ 236  name sd_scale  float 1.0  float 0.5  float 0.5  op49 3  =  ;
+ 240  name logo  name sd_scale  set scale  ;
+ 244  name blur  name sd_scale  set scale  ;
+ 248  name footer  name sd_scale  set scale  ;
+ 256  name logo_hide  int 0  int 0  int 0  int 0  op49 4  set color  ;
+ 264  name blur_hide  int 0  int 0  int 0  int 0  op49 4  set color  ;
+ 272  name footer_hide  int 0  int 0  int 0  int 0  op49 4  set color  ;
+ 280  name logo  name br  name br  name br  int 0  op49 4  set color  ;
+ 290  name logo  method setColor  name br  name br  name br  int 1  op49 4  name appear_start_time  call_method 2  ;
+ 298  name blur  name br  name br  name br  int 0  op49 4  set color  ;
+ 306  name footer  name br  name br  name br  int 0  op49 4  set color  ;
+ 317  name light  name logo  prop position  int 3  neg  float 0.5  int 0  op49 3  +  set position  ;
+ 324  name light  int 0  int 0  int 0  op49 3  set color  ;
+ 331  name System  prop timer  int 0  name OneShotTimer  name appear_start_time  func 332  jump 364
+ 343  name light  method setPosition  name logo  prop position  float 0.0  float 0.5  int 0  op49 3  +  name appear_duration  call_method 2  ;
+ 352  name light  method setAttenuation  float 0.1  float 0.1  float 0.1  op49 3  name appear_duration  call_method 2  ;
+ 361  name light  method setColor  int 1  int 1  int 1  op49 3  name appear_duration  call_method 2  ;
+ 363  null  return 0
+ 366  new 2  idxset 0  ;
+ 373  name System  prop timer  int 1  name OneShotTimer  name blur_start_time  func 374  jump 392
+ 389  name blur  method setColor  name br  name br  name br  int 1  op49 4  name blur_duration  name INTERPOLATION_BEZIER  float 0.1  float 0.0  float 0.1  float 1.0  op49 4  call_method 4  ;
+ 391  null  return 0
+ 394  new 2  idxset 0  ;
+ 401  name System  prop timer  int 2  name OneShotTimer  name whole_start_time  func 402  jump 430
+ 417  name blur  method setColor  name br  name br  name br  int 0  op49 4  name whole_duration  name INTERPOLATION_BEZIER  float 0.1  float 0.0  float 0.1  float 1.0  op49 4  call_method 4  ;
+ 427  name footer  method setColor  name br  name br  name br  int 1  op49 4  name whole_duration  call_method 2  ;
+ 429  null  return 0
+ 432  new 2  idxset 0  ;
+ 439  name System  prop timer  int 3  name OneShotTimer  name fade_start_time  func 440  jump 514
+ 447  local 1  float 0.8  float 0.0  float 0.8  float 1.0  op49 4  =  ;
+ 459  name footer  method setColor  name br  name br  name br  int 0  op49 4  name fade_duration  name INTERPOLATION_BEZIER  local 1  call_method 4  ;
+ 471  name logo  method setColor  name br  name br  name br  int 0  op49 4  name fade_duration  name INTERPOLATION_BEZIER  local 1  call_method 4  ;
+ 489  name light  method setPosition  name light  prop position  float 1.5  float 1.5  *  int 1  float 1.5  *  int 0  op49 3  +  name fade_duration  name INTERPOLATION_BEZIER  local 1  call_method 4  ;
+ 500  name light  method setColor  int 0  int 0  int 0  op49 3  name fade_duration  name INTERPOLATION_BEZIER  local 1  call_method 4  ;
+ 511  name light  method setAttenuation  int 0  int 1  int 4  op49 3  name fade_duration  name INTERPOLATION_BEZIER  local 1  call_method 4  ;
+ 513  null  return 0
+ 516  new 2  idxset 0  ;
+op45 0

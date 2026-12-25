@@ -1,0 +1,377 @@
+[
+ {
+  "id": "wave-01",
+  "name": "January",
+  "kind": "wave",
+  "month": 1,
+  "day": {
+   "file": "wave/month_bg_rgb_01.png",
+   "top_left": "#e8e8e8",
+   "top_right": "#d1d1d1",
+   "centre": "#bababa",
+   "bottom_left": "#dddddd",
+   "bottom_right": "#b5b7b8"
+  },
+  "file_day": "wallpapers/wave-01-day.png",
+  "night": {
+   "file": "wave/month_bg_night_01.png",
+   "top_left": "#b7b7b7",
+   "top_right": "#b3b3b3",
+   "centre": "#525252",
+   "bottom_left": "#161616",
+   "bottom_right": "#161616"
+  },
+  "file_night": "wallpapers/wave-01-night.png"
+ },
+ {
+  "id": "wave-02",
+  "name": "February",
+  "kind": "wave",
+  "month": 2,
+  "day": {
+   "file": "wave/month_bg_rgb_02.png",
+   "top_left": "#d0c123",
+   "top_right": "#d5c62d",
+   "centre": "#cda30e",
+   "bottom_left": "#d5e12f",
+   "bottom_right": "#d6dd35"
+  },
+  "file_day": "wallpapers/wave-02-day.png",
+  "night": {
+   "file": "wave/month_bg_night_02.png",
+   "top_left": "#b7b072",
+   "top_right": "#cdc899",
+   "centre": "#555032",
+   "bottom_left": "#16160e",
+   "bottom_right": "#16160e"
+  },
+  "file_night": "wallpapers/wave-02-night.png"
+ },
+ {
+  "id": "wave-03",
+  "name": "March",
+  "kind": "wave",
+  "month": 3,
+  "day": {
+   "file": "wave/month_bg_rgb_03.png",
+   "top_left": "#81be29",
+   "top_right": "#a6b924",
+   "centre": "#6ca919",
+   "bottom_left": "#80aa1f",
+   "bottom_right": "#599f18"
+  },
+  "file_day": "wallpapers/wave-03-day.png",
+  "night": {
+   "file": "wave/month_bg_night_03.png",
+   "top_left": "#92a56b",
+   "top_right": "#91a56a",
+   "centre": "#464d33",
+   "bottom_left": "#11130d",
+   "bottom_right": "#12130c"
+  },
+  "file_night": "wallpapers/wave-03-night.png"
+ },
+ {
+  "id": "wave-04",
+  "name": "April",
+  "kind": "wave",
+  "month": 4,
+  "day": {
+   "file": "wave/month_bg_rgb_04.png",
+   "top_left": "#e07992",
+   "top_right": "#db9eab",
+   "centre": "#df7e98",
+   "bottom_left": "#e7497a",
+   "bottom_right": "#dc7585"
+  },
+  "file_day": "wallpapers/wave-04-day.png",
+  "night": {
+   "file": "wave/month_bg_night_04.png",
+   "top_left": "#caa5ac",
+   "top_right": "#c9a7ae",
+   "centre": "#6c575b",
+   "bottom_left": "#100f0f",
+   "bottom_right": "#100f0f"
+  },
+  "file_night": "wallpapers/wave-04-night.png"
+ },
+ {
+  "id": "wave-05",
+  "name": "May",
+  "kind": "wave",
+  "month": 5,
+  "day": {
+   "file": "wave/month_bg_rgb_05.png",
+   "top_left": "#136c13",
+   "top_right": "#189a18",
+   "centre": "#168516",
+   "bottom_left": "#137213",
+   "bottom_right": "#179617"
+  },
+  "file_day": "wallpapers/wave-05-day.png",
+  "night": {
+   "file": "wave/month_bg_night_05.png",
+   "top_left": "#234d23",
+   "top_right": "#338633",
+   "centre": "#1a2f1a",
+   "bottom_left": "#111c11",
+   "bottom_right": "#122212"
+  },
+  "file_night": "wallpapers/wave-05-night.png"
+ },
+ {
+  "id": "wave-06",
+  "name": "June",
+  "kind": "wave",
+  "month": 6,
+  "day": {
+   "file": "wave/month_bg_rgb_06.png",
+   "top_left": "#8d539c",
+   "top_right": "#c680da",
+   "centre": "#9b65d2",
+   "bottom_left": "#6955a2",
+   "bottom_right": "#845dd9"
+  },
+  "file_day": "wallpapers/wave-06-day.png",
+  "night": {
+   "file": "wave/month_bg_night_06.png",
+   "top_left": "#ca9bd6",
+   "top_right": "#d2a3de",
+   "centre": "#594966",
+   "bottom_left": "#09090a",
+   "bottom_right": "#09090a"
+  },
+  "file_night": "wallpapers/wave-06-night.png"
+ },
+ {
+  "id": "wave-07",
+  "name": "July",
+  "kind": "wave",
+  "month": 7,
+  "day": {
+   "file": "wave/month_bg_rgb_07.png",
+   "top_left": "#00aa8f",
+   "top_right": "#02ddce",
+   "centre": "#02cdc3",
+   "bottom_left": "#00babd",
+   "bottom_right": "#10e7e2"
+  },
+  "file_day": "wallpapers/wave-07-day.png",
+  "night": {
+   "file": "wave/month_bg_night_07.png",
+   "top_left": "#0c4c48",
+   "top_right": "#148d8a",
+   "centre": "#123635",
+   "bottom_left": "#111313",
+   "bottom_right": "#101212"
+  },
+  "file_night": "wallpapers/wave-07-night.png"
+ },
+ {
+  "id": "wave-08",
+  "name": "August",
+  "kind": "wave",
+  "month": 8,
+  "day": {
+   "file": "wave/month_bg_rgb_08.png",
+   "top_left": "#00054e",
+   "top_right": "#0450af",
+   "centre": "#0a68bb",
+   "bottom_left": "#3d9dd3",
+   "bottom_right": "#06b1de"
+  },
+  "file_day": "wallpapers/wave-08-day.png",
+  "night": {
+   "file": "wave/month_bg_night_08.png",
+   "top_left": "#008b9e",
+   "top_right": "#457c95",
+   "centre": "#003361",
+   "bottom_left": "#00255b",
+   "bottom_right": "#000021"
+  },
+  "file_night": "wallpapers/wave-08-night.png"
+ },
+ {
+  "id": "wave-09",
+  "name": "September",
+  "kind": "wave",
+  "month": 9,
+  "day": {
+   "file": "wave/month_bg_rgb_09.png",
+   "top_left": "#ca5cdd",
+   "top_right": "#91369c",
+   "centre": "#b242bd",
+   "bottom_left": "#cf5fe3",
+   "bottom_right": "#ae41c4"
+  },
+  "file_day": "wallpapers/wave-09-day.png",
+  "night": {
+   "file": "wave/month_bg_night_09.png",
+   "top_left": "#6b0090",
+   "top_right": "#3f005b",
+   "centre": "#3d004a",
+   "bottom_left": "#35004c",
+   "bottom_right": "#190020"
+  },
+  "file_night": "wallpapers/wave-09-night.png"
+ },
+ {
+  "id": "wave-10",
+  "name": "October",
+  "kind": "wave",
+  "month": 10,
+  "day": {
+   "file": "wave/month_bg_rgb_10.png",
+   "top_left": "#e2b10f",
+   "top_right": "#e59805",
+   "centre": "#e1a308",
+   "bottom_left": "#d8c500",
+   "bottom_right": "#e1b311"
+  },
+  "file_day": "wallpapers/wave-10-day.png",
+  "night": {
+   "file": "wave/month_bg_night_10.png",
+   "top_left": "#d89200",
+   "top_right": "#d98b00",
+   "centre": "#573500",
+   "bottom_left": "#050000",
+   "bottom_right": "#050000"
+  },
+  "file_night": "wallpapers/wave-10-night.png"
+ },
+ {
+  "id": "wave-11",
+  "name": "November",
+  "kind": "wave",
+  "month": 11,
+  "day": {
+   "file": "wave/month_bg_rgb_11.png",
+   "top_left": "#774a18",
+   "top_right": "#774a18",
+   "centre": "#865c20",
+   "bottom_left": "#98742e",
+   "bottom_right": "#98742e"
+  },
+  "file_day": "wallpapers/wave-11-day.png",
+  "night": {
+   "file": "wave/month_bg_night_11.png",
+   "top_left": "#7f5525",
+   "top_right": "#7f5525",
+   "centre": "#4b3618",
+   "bottom_left": "#111110",
+   "bottom_right": "#111110"
+  },
+  "file_night": "wallpapers/wave-11-night.png"
+ },
+ {
+  "id": "wave-12",
+  "name": "December",
+  "kind": "wave",
+  "month": 12,
+  "day": {
+   "file": "wave/month_bg_rgb_12.png",
+   "top_left": "#d7412d",
+   "top_right": "#e6432d",
+   "centre": "#e3412c",
+   "bottom_left": "#d13d2a",
+   "bottom_right": "#e5432d"
+  },
+  "file_day": "wallpapers/wave-12-day.png",
+  "night": {
+   "file": "wave/month_bg_night_12.png",
+   "top_left": "#40211c",
+   "top_right": "#bd3f2c",
+   "centre": "#2d1815",
+   "bottom_left": "#0e0d0d",
+   "bottom_right": "#121010"
+  },
+  "file_night": "wallpapers/wave-12-night.png"
+ },
+ {
+  "id": "theme-01",
+  "name": "Air Paint",
+  "kind": "image",
+  "colour_number": 8,
+  "files": [
+   "wallpapers/theme-01-1-hd.png",
+   "wallpapers/theme-01-2-hd.png"
+  ],
+  "icons": {
+   "icon_user": "icons/theme_01.icon_user.png",
+   "icon_setting": "icons/theme_01.icon_setting.png",
+   "icon_photo": "icons/theme_01.icon_photo.png",
+   "icon_music": "icons/theme_01.icon_music.png",
+   "icon_video": "icons/theme_01.icon_video.png",
+   "icon_game": "icons/theme_01.icon_game.png",
+   "icon_network": "icons/theme_01.icon_network.png",
+   "icon_friend": "icons/theme_01.icon_friend.png",
+   "icon_tv": "icons/theme_01.icon_tv.png",
+   "icon_poweroff": "icons/theme_01.icon_poweroff.png",
+   "icon_newuser": "icons/theme_01.icon_newuser.png",
+   "icon_update": "icons/theme_01.icon_update.png",
+   "icon_game_setting": "icons/theme_01.icon_game_setting.png",
+   "icon_bdvd_setting": "icons/theme_01.icon_bdvd_setting.png",
+   "icon_music_setting": "icons/theme_01.icon_music_setting.png",
+   "icon_chat_setting": "icons/theme_01.icon_chat_setting.png",
+   "icon_system_setting": "icons/theme_01.icon_system_setting.png",
+   "icon_theme_setting": "icons/theme_01.icon_theme_setting.png",
+   "icon_datetime_setting": "icons/theme_01.icon_datetime_setting.png",
+   "icon_powersave_setting": "icons/theme_01.icon_powersave_setting.png",
+   "icon_accessory": "icons/theme_01.icon_accessory.png",
+   "icon_printer_setting": "icons/theme_01.icon_printer_setting.png",
+   "icon_display_setting": "icons/theme_01.icon_display_setting.png",
+   "icon_sound_setting": "icons/theme_01.icon_sound_setting.png",
+   "icon_security_setting": "icons/theme_01.icon_security_setting.png",
+   "icon_remoteplay_setting": "icons/theme_01.icon_remoteplay_setting.png",
+   "icon_network_setting": "icons/theme_01.icon_network_setting.png",
+   "icon_setting_item": "icons/theme_01.icon_setting_item.png",
+   "icon_playing": "icons/theme_01.icon_playing.png",
+   "icon_mediaserver_search": "icons/theme_01.icon_mediaserver_search.png",
+   "icon_playlist": "icons/theme_01.icon_playlist.png",
+   "icon_playlist_add": "icons/theme_01.icon_playlist_add.png",
+   "icon_video_upload": "icons/theme_01.icon_video_upload.png",
+   "icon_ms": "icons/theme_01.icon_ms.png",
+   "icon_sd": "icons/theme_01.icon_sd.png",
+   "icon_cf": "icons/theme_01.icon_cf.png",
+   "icon_usb": "icons/theme_01.icon_usb.png",
+   "icon_psp": "icons/theme_01.icon_psp.png",
+   "icon_pspms": "icons/theme_01.icon_pspms.png",
+   "icon_usbcamera": "icons/theme_01.icon_usbcamera.png",
+   "icon_usbaad": "icons/theme_01.icon_usbaad.png",
+   "icon_gamedata": "icons/theme_01.icon_gamedata.png",
+   "icon_savedata": "icons/theme_01.icon_savedata.png",
+   "icon_savedata_minis": "icons/theme_01.icon_savedata_minis.png",
+   "icon_vmc": "icons/theme_01.icon_vmc.png",
+   "icon_newvmc": "icons/theme_01.icon_newvmc.png",
+   "icon_trophy": "icons/theme_01.icon_trophy.png",
+   "icon_onlinemanual": "icons/theme_01.icon_onlinemanual.png",
+   "icon_remoteplay": "icons/theme_01.icon_psp.png",
+   "icon_inet_search": "icons/theme_01.icon_inet_search.png",
+   "icon_browser": "icons/theme_01.icon_browser.png",
+   "icon_download": "icons/theme_01.icon_download.png",
+   "icon_accountmanage": "icons/theme_01.icon_accountmanage.png",
+   "icon_blocklist": "icons/theme_01.icon_blocklist.png",
+   "icon_addfriend": "icons/theme_01.icon_addfriend.png",
+   "icon_playermet": "icons/theme_01.icon_playermet.png",
+   "icon_chat": "icons/theme_01.icon_chat.png",
+   "icon_chatroom": "icons/theme_01.icon_chatroom.png",
+   "icon_chatroom_text": "icons/theme_01.icon_chatroom_text.png",
+   "icon_mbox": "icons/theme_01.icon_mbox.png",
+   "icon_mbox_received": "icons/theme_01.icon_mbox_received.png",
+   "icon_mbox_sent": "icons/theme_01.icon_mbox_sent.png",
+   "icon_mbox_create": "icons/theme_01.icon_mbox_create.png"
+  },
+  "colours": [
+   "#000000",
+   "#000000",
+   "#000000",
+   "#000000",
+   "#050702",
+   "#141514",
+   "#000000",
+   "#19181c",
+   "#252b32"
+  ],
+  "preview": "wallpapers/theme-01.preview.png"
+ }
+]

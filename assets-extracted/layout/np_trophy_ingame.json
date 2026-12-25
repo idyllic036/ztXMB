@@ -1,0 +1,391 @@
+{
+ "source": "vsh/resource/np_trophy_ingame.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "page_dialog_fg",
+   "extra": {
+    "w0": 17891328
+   }
+  },
+  {
+   "type": "Page",
+   "id": "page_wizard_background",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnInitWizardBackgroundPage"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "plane_wizard_background",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_wizard_separation_upper",
+       "x": 0,
+       "y": 340,
+       "z": 0,
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 0.5,
+       "w": 1920,
+       "h": 2,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "y": 4057,
+        "w": 7,
+        "h": 4059
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_wizard_separation_lower",
+       "x": 0,
+       "y": -340,
+       "z": 0,
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 0.5,
+       "w": 1920,
+       "h": 2,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "y": 4058,
+        "w": 7,
+        "h": 4059
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x": 0,
+        "z": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "page_title_info",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnInitTitleInfoPage"
+    },
+    "w3": {
+     "event": "native:/OnCancelTitleInfoPage"
+    },
+    "w7": {
+     "event": "native:/OnActivateTitleInfoPage"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "plane_title_info_background",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_title_info_separation_upper",
+       "x": 0,
+       "y": 340,
+       "z": 0,
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 0.8,
+       "w": 1920,
+       "h": 2,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "y": 4057,
+        "w": 7,
+        "h": 4059
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_title_info_separation_lower",
+       "x": 0,
+       "y": -340,
+       "z": 0,
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 0.8,
+       "w": 1920,
+       "h": 2,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "y": 4058,
+        "w": 7,
+        "h": 4059
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x": 0,
+        "z": 0
+       }
+      }
+     ]
+    },
+    {
+     "type": "Plane",
+     "id": "plane_title_info_info_list",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "page_flag_info",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnInitFlagInfoPage"
+    },
+    "w3": {
+     "event": "native:/OnCancelFlagInfoPage"
+    },
+    "w7": {
+     "event": "native:/OnActivateFlagInfoPage"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "plane_flag_info_background",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_flag_info_separation_upper",
+       "x": 0,
+       "y": 340,
+       "z": 0,
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 0.8,
+       "w": 1920,
+       "h": 2,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "y": 4057,
+        "w": 7,
+        "h": 4059
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x": 0,
+        "z": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_flag_info_separation_lower",
+       "x": 0,
+       "y": -340,
+       "z": 0,
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 0.8,
+       "w": 1920,
+       "h": 2,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "y": 4058,
+        "w": 7,
+        "h": 4059
+       },
+       "factor": {
+        "x": 1,
+        "y": 1,
+        "z": 1,
+        "w": 1,
+        "h": 1
+       },
+       "literal": {
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "x": 0,
+        "z": 0
+       }
+      }
+     ]
+    },
+    {
+     "type": "Plane",
+     "id": "plane_flag_info_info_list",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null
+    }
+   ]
+  }
+ ],
+ "animations": []
+}

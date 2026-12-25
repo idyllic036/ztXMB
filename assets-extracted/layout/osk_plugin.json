@@ -1,0 +1,1062 @@
+{
+ "source": "vsh/resource/osk_plugin.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "phonekey8",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "bg",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 0,
+     "g": 0,
+     "b": 0,
+     "a": 0.7,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null
+    },
+    {
+     "type": "Plane",
+     "id": "bg2",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 0,
+     "g": 0,
+     "b": 0,
+     "a": 0.7,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null
+    },
+    {
+     "type": "Plane",
+     "id": "osk_base_point",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 1114112,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Plane",
+       "id": "osk_base",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 660,
+       "h": 512,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "grid": {
+        "w": 2981,
+        "h": 2982
+       },
+       "literal": {
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_basex3",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 668,
+       "h": 550,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "grid": {
+        "w": 2983,
+        "h": 2984
+       },
+       "literal": {
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base0x0",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 10,
+       "h": 46,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase0x0"
+        }
+       },
+       "grid": {
+        "x": 2991,
+        "y": 3013,
+        "w": 3039,
+        "h": 3060
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base0x1",
+       "x": 10,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 628,
+       "h": 46,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase0x1"
+        }
+       },
+       "grid": {
+        "x": 2992,
+        "y": 3014,
+        "w": 3040,
+        "h": 3061
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base0x2",
+       "x": 638,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 20,
+       "h": 46,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase0x2"
+        },
+        "w24": 1
+       },
+       "grid": {
+        "x": 2993,
+        "y": 3015,
+        "w": 3041,
+        "h": 3062
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base1x0",
+       "x": 0,
+       "y": -46,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 10,
+       "h": 59,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase1x0"
+        },
+        "w24": 1
+       },
+       "grid": {
+        "x": 2994,
+        "y": 3016,
+        "w": 3042,
+        "h": 3063
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base1x1",
+       "x": 10,
+       "y": -46,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 628,
+       "h": 59,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase1x1"
+        }
+       },
+       "grid": {
+        "x": 2995,
+        "y": 3017,
+        "w": 3043,
+        "h": 3064
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base1x2",
+       "x": 638,
+       "y": -46,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 20,
+       "h": 59,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase1x2"
+        }
+       },
+       "grid": {
+        "x": 2996,
+        "y": 3018,
+        "w": 3044,
+        "h": 3065
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base1x0_3L",
+       "x": 0,
+       "y": -46,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 10,
+       "h": 98,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase1x0_3L"
+        },
+        "w24": 1
+       },
+       "grid": {
+        "x": 2994,
+        "y": 3016,
+        "w": 3042,
+        "h": 3066
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base1x1_3L",
+       "x": 10,
+       "y": -46,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 628,
+       "h": 98,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase1x1_3L"
+        }
+       },
+       "grid": {
+        "x": 2995,
+        "y": 3017,
+        "w": 3043,
+        "h": 3067
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base1x2_3L",
+       "x": 638,
+       "y": -46,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 20,
+       "h": 98,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase1x2_3L"
+        }
+       },
+       "grid": {
+        "x": 2996,
+        "y": 3018,
+        "w": 3044,
+        "h": 3068
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base2x0",
+       "x": 0,
+       "y": -105,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 10,
+       "h": 340,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase2x0"
+        },
+        "w24": 1
+       },
+       "grid": {
+        "x": 2997,
+        "y": 3019,
+        "w": 3045,
+        "h": 3069
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base2x1",
+       "x": 10,
+       "y": -105,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 428,
+       "h": 340,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase2x1"
+        }
+       },
+       "grid": {
+        "x": 2998,
+        "y": 3020,
+        "w": 3046,
+        "h": 3070
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base2x2",
+       "x": 438,
+       "y": -105,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 200,
+       "h": 340,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase2x2"
+        },
+        "w24": 1
+       },
+       "grid": {
+        "x": 2999,
+        "y": 3021,
+        "w": 3047,
+        "h": 3071
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base2x3",
+       "x": 638,
+       "y": -105,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 20,
+       "h": 340,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase2x3"
+        }
+       },
+       "grid": {
+        "x": 3000,
+        "y": 3022,
+        "w": 3048,
+        "h": 3072
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base3x0",
+       "x": 0,
+       "y": -445,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 10,
+       "h": 42,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase3x0"
+        },
+        "w24": 1
+       },
+       "grid": {
+        "x": 3001,
+        "y": 3023,
+        "w": 3049,
+        "h": 3073
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base3x1",
+       "x": 10,
+       "y": -445,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 628,
+       "h": 42,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase3x1"
+        }
+       },
+       "grid": {
+        "x": 3002,
+        "y": 3024,
+        "w": 3050,
+        "h": 3074
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base3x2",
+       "x": 638,
+       "y": -445,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 20,
+       "h": 42,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase3x2"
+        }
+       },
+       "grid": {
+        "x": 3003,
+        "y": 3025,
+        "w": 3051,
+        "h": 3075
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base4x0",
+       "x": 0,
+       "y": -487,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 10,
+       "h": 24,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase4x0"
+        }
+       },
+       "grid": {
+        "x": 3004,
+        "y": 3026,
+        "w": 3052,
+        "h": 3076
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base4x1",
+       "x": 10,
+       "y": -487,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 628,
+       "h": 24,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase4x1"
+        }
+       },
+       "grid": {
+        "x": 3005,
+        "y": 3027,
+        "w": 3053,
+        "h": 3077
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "osk_base4x2",
+       "x": 638,
+       "y": -487,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 20,
+       "h": 24,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnBase0Init"
+       },
+       "extra": {
+        "w22": {
+         "image": "tbase4x2"
+        }
+       },
+       "grid": {
+        "x": 3006,
+        "y": 3028,
+        "w": 3054,
+        "h": 3078
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Text",
+       "id": "text11",
+       "x": 40,
+       "y": -7,
+       "z": 0,
+       "r": 0.78,
+       "g": 0.78,
+       "b": 0.78,
+       "a": 1.0,
+       "w": 600,
+       "h": 40,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnTextInit"
+       },
+       "extra": {
+        "w26": 16777473,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 2967,
+        "w56": 3
+       },
+       "grid": {
+        "x": 2963,
+        "y": 2964,
+        "w": 2965,
+        "h": 2966
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Text",
+       "id": "text0",
+       "x": 20,
+       "y": -60,
+       "z": 0,
+       "r": 0.78,
+       "g": 0.78,
+       "b": 0.78,
+       "a": 1.0,
+       "w": 610,
+       "h": 20,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": {
+        "event": "native:/OnTextInit"
+       },
+       "extra": {
+        "w26": 16842753,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 2956,
+        "w56": 2962
+       },
+       "grid": {
+        "x": 2952,
+        "y": 2953,
+        "w": 2954,
+        "h": 2955
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "icon",
+       "x": 9,
+       "y": -6,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 28,
+       "h": 32,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "osk_icon"
+        }
+       },
+       "grid": {
+        "x": 2969,
+        "y": 2970,
+        "w": 2972,
+        "h": 2971
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "panel_marker",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 0,
+       "g": 0,
+       "b": 0,
+       "a": 0,
+       "w": -2,
+       "h": 101,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "grid": {
+        "w": 2973,
+        "h": 2974
+       },
+       "literal": {
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "panel_markerx3",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 0,
+       "g": 0,
+       "b": 0,
+       "a": 0,
+       "w": -1,
+       "h": 142,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 1114112,
+       "onLoad": null,
+       "grid": {
+        "w": 2975,
+        "h": 2976
+       },
+       "literal": {
+        "w": 0,
+        "h": 0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "animations": []
+}

@@ -1,0 +1,372 @@
+{
+ "source": "vsh/resource/coldboot.raf",
+ "camera": [
+  {
+   "direction": [
+    0.0,
+    0.0,
+    -2.0
+   ],
+   "yfov": 0.92729,
+   "up": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "zfar": 1000.0,
+   "znear": 0.01,
+   "position": [
+    0.0,
+    0.0,
+    4.0
+   ],
+   "ymag": 0.0,
+   "type": 0,
+   "id": "camera"
+  }
+ ],
+ "light": [
+  {
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "position": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "attenuation": [
+    0.0,
+    1.0,
+    4.0
+   ],
+   "type": 0,
+   "id": "pointlight"
+  },
+  {
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "type": 2,
+   "id": "ambientlight"
+  }
+ ],
+ "actor": [
+  {
+   "anim_speed": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "scale": [
+    1.28,
+    0.64,
+    0.64
+   ],
+   "uv_offset": [
+    0.0,
+    0.0
+   ],
+   "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "anim_weight": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "material": "mtrl_logo",
+   "uv_scale": [
+    1.0,
+    -1.0
+   ],
+   "id": "logo",
+   "anim_time": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "position": [
+    1.85,
+    0.0,
+    0.0
+   ],
+   "model": "plane",
+   "rotation": [
+    1.5708,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "anim_speed": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "scale": [
+    1.28,
+    0.64,
+    0.64
+   ],
+   "uv_offset": [
+    0.0,
+    0.0
+   ],
+   "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "anim_weight": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "material": "mtrl_footer",
+   "uv_scale": [
+    1.0,
+    -1.0
+   ],
+   "id": "footer",
+   "anim_time": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "position": [
+    1.85,
+    0.0,
+    0.0001
+   ],
+   "model": "plane",
+   "rotation": [
+    1.5708,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "anim_speed": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "scale": [
+    1.28,
+    0.64,
+    0.64
+   ],
+   "uv_offset": [
+    0.0,
+    0.0
+   ],
+   "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "anim_weight": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "material": "mtrl_blur",
+   "uv_scale": [
+    1.0,
+    -1.0
+   ],
+   "id": "blur",
+   "anim_time": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "position": [
+    1.85,
+    0.0,
+    0.001
+   ],
+   "model": "plane",
+   "rotation": [
+    1.5708,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "anim_speed": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "scale": [
+    1.28,
+    0.64,
+    0.64
+   ],
+   "uv_offset": [
+    0.0,
+    0.0
+   ],
+   "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "anim_weight": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "material": "mtrl_logo_sd",
+   "uv_scale": [
+    1.0,
+    -1.0
+   ],
+   "id": "logo_sd",
+   "anim_time": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "position": [
+    1.85,
+    0.0,
+    0.0
+   ],
+   "model": "plane",
+   "rotation": [
+    1.5708,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "anim_speed": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "scale": [
+    1.28,
+    0.64,
+    0.64
+   ],
+   "uv_offset": [
+    0.0,
+    0.0
+   ],
+   "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "anim_weight": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "material": "mtrl_footer_sd",
+   "uv_scale": [
+    1.0,
+    -1.0
+   ],
+   "id": "footer_sd",
+   "anim_time": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "position": [
+    1.85,
+    0.0,
+    0.0001
+   ],
+   "model": "plane",
+   "rotation": [
+    1.5708,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "anim_speed": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "scale": [
+    1.28,
+    0.64,
+    0.64
+   ],
+   "uv_offset": [
+    0.0,
+    0.0
+   ],
+   "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "anim_weight": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "material": "mtrl_blur_sd",
+   "uv_scale": [
+    1.0,
+    -1.0
+   ],
+   "id": "blur_sd",
+   "anim_time": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "position": [
+    1.85,
+    0.0,
+    0.001
+   ],
+   "model": "plane",
+   "rotation": [
+    1.5708,
+    0.0,
+    0.0
+   ]
+  }
+ ]
+}

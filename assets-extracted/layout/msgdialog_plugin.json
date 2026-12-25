@@ -1,0 +1,20 @@
+{
+ "source": "vsh/resource/msgdialog_plugin.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "page_msgdialog",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/OnInitMsgDialogDialog"
+    },
+    "w7": {
+     "event": "native:/OnActivateMsgDialogDialog"
+    }
+   }
+  }
+ ],
+ "animations": []
+}

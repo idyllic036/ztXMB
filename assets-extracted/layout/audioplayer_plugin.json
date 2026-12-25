@@ -1,0 +1,3034 @@
+{
+ "source": "vsh/resource/audioplayer_plugin.rco",
+ "units": "pixels at 1920x1080, origin at the parent's centre, y up",
+ "pages": [
+  {
+   "type": "Page",
+   "id": "full_screen_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnFullScreenPageInit"
+    }
+   }
+  },
+  {
+   "type": "Page",
+   "id": "back_screen_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnBackScreenPageInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Plane",
+     "id": "back_screen_plane",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 0,
+     "w": 1920,
+     "h": 1080,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "extra": {
+      "w22": {
+       "image": "tex_back_screen"
+      }
+     },
+     "grid": {
+      "w": 1615,
+      "h": 1616
+     },
+     "literal": {
+      "w": 0,
+      "h": 0
+     }
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "control_panel_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnControlPanelPageInit"
+    },
+    "w3": {
+     "event": "native:/AudioPlayerPlugin::OnControlPanelPageCancel"
+    },
+    "w5": {
+     "event": "native:/AudioPlayerPlugin::OnControlPanelPageCancel"
+    },
+    "w7": {
+     "event": "native:/AudioPlayerPlugin::OnControlPanelPageActivate"
+    }
+   },
+   "children": [
+    {
+     "type": "Group",
+     "id": "audioplayer_cp_group",
+     "x": -430,
+     "y": 30,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "grid": {
+      "x": 1527,
+      "y": 1528
+     },
+     "literal": {
+      "x": 0,
+      "y": 0
+     },
+     "children": [
+      {
+       "type": "Group",
+       "id": "audioplayer_cp_button_group",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "children": [
+        {
+         "type": "Button",
+         "id": "msg_volume_control_button",
+         "x": -128,
+         "y": 96,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_volume"
+          },
+          "w24": {
+           "image": "tex_cp_volume_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_volume_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnVolumeButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": -2.0,
+          "y": 1.0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_visualizer_with_icon_button",
+         "x": -64,
+         "y": 96,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_vislizer"
+          },
+          "w24": {
+           "image": "tex_cp_vislizer_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_vislizer_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnVisualizerButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": -1.0,
+          "y": 1.0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_add_to_playlist_button",
+         "x": 0,
+         "y": 96,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_playlist"
+          },
+          "w24": {
+           "image": "tex_cp_playlist_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_playlist_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnPlayListButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": 0,
+          "y": 1.0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_del_button",
+         "x": 64,
+         "y": 96,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_delete"
+          },
+          "w24": {
+           "image": "tex_cp_delete_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_delete_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnDeleteButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": 1.0,
+          "y": 1.0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_display_display_with_icon_button",
+         "x": 128,
+         "y": 96,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_showinfo"
+          },
+          "w24": {
+           "image": "tex_cp_showinfo_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_showinfo_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnShowInfoButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": 2.0,
+          "y": 1.0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_prev_with_icon_button",
+         "x": -192,
+         "y": 32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_prev"
+          },
+          "w24": {
+           "image": "tex_cp_prev_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_prev_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnPrevButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": -3.0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_next_with_icon_button",
+         "x": -128,
+         "y": 32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_next"
+          },
+          "w24": {
+           "image": "tex_cp_next_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_next_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnNextButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": -2.0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_fast_r_with_icon_button",
+         "x": -64,
+         "y": 32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_searchb"
+          },
+          "w24": {
+           "image": "tex_cp_searchb_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_searchb_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnSearchBButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": -1.0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_fast_f_with_icon_button",
+         "x": 0,
+         "y": 32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_searchf"
+          },
+          "w24": {
+           "image": "tex_cp_searchf_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_searchf_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnSearchFButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_play_with_icon_button",
+         "x": 64,
+         "y": 32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_play"
+          },
+          "w24": {
+           "image": "tex_cp_play_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_play_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnPlayButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": 1.0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_pause_with_icon_button",
+         "x": 128,
+         "y": 32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_pause"
+          },
+          "w24": {
+           "image": "tex_cp_pause_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_pause_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnPauseButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": 2.0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_stop_button",
+         "x": 192,
+         "y": 32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 70,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_stop"
+          },
+          "w24": {
+           "image": "tex_cp_stop_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_stop_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnStopButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1529,
+          "y": 1534,
+          "w": 1309,
+          "h": 1311
+         },
+         "factor": {
+          "x": 40,
+          "y": 40
+         },
+         "literal": {
+          "x": 3.0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_repeat_button",
+         "x": -48,
+         "y": -32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 98,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_repeat"
+          },
+          "w24": {
+           "image": "tex_cp_repeat_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_repeat_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnRepeatButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1532,
+          "y": 1534,
+          "w": 1310,
+          "h": 1312
+         },
+         "factor": {
+          "x": 41,
+          "y": 40
+         },
+         "literal": {
+          "x": -1.0,
+          "y": -1.0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Button",
+         "id": "msg_shuffle_button",
+         "x": 48,
+         "y": -32,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0.8,
+         "w": 98,
+         "h": 70,
+         "d": 0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 0,
+         "onLoad": {
+          "event": "native:/AudioPlayerPlugin::OnBlendSubShadowButtonInit"
+         },
+         "extra": {
+          "w22": {
+           "image": "tex_cp_shuffle"
+          },
+          "w24": {
+           "image": "tex_cp_shuffle_shadow"
+          },
+          "w26": {
+           "image": "tex_cp_shuffle_focus"
+          },
+          "w30": {
+           "event": "native:/AudioPlayerPlugin::OnShuffleButtonPush"
+          },
+          "w32": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusIn"
+          },
+          "w34": {
+           "event": "native:/AudioPlayerPlugin::OnViewControlPanelButtonFocusOut"
+          },
+          "w36": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviLeft"
+          },
+          "w38": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviRight"
+          },
+          "w40": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviUp"
+          },
+          "w42": {
+           "event": "native:/AudioPlayerPlugin::OnControlPanelButtonFocusNaviDown"
+          }
+         },
+         "grid": {
+          "x": 1532,
+          "y": 1534,
+          "w": 1310,
+          "h": 1312
+         },
+         "factor": {
+          "x": 41,
+          "y": 40
+         },
+         "literal": {
+          "x": 0,
+          "y": -1.0,
+          "w": 0,
+          "h": 0
+         }
+        }
+       ]
+      },
+      {
+       "type": "Text",
+       "id": "button_description_label",
+       "x": 0,
+       "y": -98,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 300.0,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w26": 1,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w54": -1,
+        "w55": 20,
+        "w56": 3
+       },
+       "grid": {
+        "x": 1529,
+        "y": 1535,
+        "h": 1312
+       },
+       "factor": {
+        "x": 40
+       },
+       "literal": {
+        "x": 0,
+        "y": -2.0,
+        "h": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "title_information_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnTitleInformationPageInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Group",
+     "id": "title_information_group",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_jacket_music_cover",
+       "x": -792,
+       "y": -403,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 100,
+       "h": 100,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "x": 1574,
+        "y": 1575,
+        "w": 1576,
+        "h": 1577
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_track_number2",
+       "x": -792,
+       "y": -403,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 29,
+       "h": 43,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "x": 1574,
+        "y": 1575,
+        "w": 1580,
+        "h": 1581
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_track_number1",
+       "x": -792,
+       "y": -403,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 29,
+       "h": 43,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "x": 1574,
+        "y": 1575,
+        "w": 1580,
+        "h": 1581
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Text",
+       "id": "text_contents_title_name",
+       "x": -718,
+       "y": -400,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 1565,
+       "h": 40,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2162688,
+       "onLoad": null,
+       "extra": {
+        "w26": 16777217,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 1522,
+        "w56": 3
+       },
+       "grid": {
+        "x": 1582,
+        "y": 1583,
+        "w": 1585,
+        "h": 1586
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Text",
+       "id": "text_artist_name",
+       "x": -718,
+       "y": -449,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 1565,
+       "h": 40,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2162688,
+       "onLoad": null,
+       "extra": {
+        "w26": 16777217,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 21,
+        "w56": 3
+       },
+       "grid": {
+        "x": 1587,
+        "y": 1588,
+        "w": 1590,
+        "h": 1591
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "play_progress_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnPlayProgressPageInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Group",
+     "id": "play_progress_group",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Text",
+       "id": "text_track_number",
+       "x": 844,
+       "y": -320,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 400,
+       "h": 30,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2228224,
+       "onLoad": null,
+       "extra": {
+        "w26": 33554433,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 21,
+        "w56": 3
+       },
+       "grid": {
+        "x": 1595,
+        "y": 1596,
+        "w": 1597,
+        "h": 1598
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Text",
+       "id": "text_current_time",
+       "x": 456,
+       "y": -399,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 284,
+       "h": 30,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2162688,
+       "onLoad": null,
+       "extra": {
+        "w26": 16777217,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 1525,
+        "w56": 3
+       },
+       "grid": {
+        "x": 1599,
+        "y": 1600,
+        "w": 1601,
+        "h": 1602
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Group",
+       "id": "play_progress_group_play_bar",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "children": [
+        {
+         "type": "Text",
+         "id": "text_h1_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_h2_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_c1_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_m1_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_m2_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_c2_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_s1_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_s2_time",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        }
+       ]
+      },
+      {
+       "type": "Group",
+       "id": "play_progress_group_str_kind",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "children": [
+        {
+         "type": "Text",
+         "id": "text_ap_num",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_ap_co",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_ap_sp",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_ap_sl",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        },
+        {
+         "type": "Text",
+         "id": "text_ap_hy",
+         "x": 456,
+         "y": -399,
+         "z": 0,
+         "r": 1.0,
+         "g": 1.0,
+         "b": 1.0,
+         "a": 0,
+         "w": 284,
+         "h": 30,
+         "d": 1.0,
+         "scaleX": 1.0,
+         "scaleY": 1.0,
+         "scaleZ": 1.0,
+         "anchor": 2162688,
+         "onLoad": null,
+         "extra": {
+          "w26": 16777217,
+          "w27": 16777216,
+          "w28": 10.0,
+          "w29": 1.0,
+          "w30": 1.0,
+          "w31": 1.0,
+          "w32": 1.0,
+          "w33": 1.0,
+          "w34": 1.0,
+          "w40": 4.0,
+          "w41": -5.0,
+          "w43": 0.25,
+          "w44": 0.25,
+          "w45": 0.25,
+          "w46": 1.0,
+          "w50": 1.0,
+          "w51": 1.0,
+          "w52": 1.0,
+          "w53": 1.0,
+          "w55": 1525,
+          "w56": 3
+         },
+         "grid": {
+          "x": 1599,
+          "y": 1600,
+          "w": 1601,
+          "h": 1602
+         },
+         "literal": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+         }
+        }
+       ]
+      },
+      {
+       "type": "Plane",
+       "id": "plane_codec",
+       "x": 849,
+       "y": -385,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 110,
+       "h": 28,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 131072,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_codec_mp3"
+        }
+       },
+       "grid": {
+        "x": 1603,
+        "y": 1604,
+        "w": 1605,
+        "h": 1606
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Progress",
+       "id": "audioplayer_display_time_bar",
+       "x": 455,
+       "y": -450,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 392,
+       "h": 40,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 2162688,
+       "onLoad": null,
+       "extra": {
+        "w22": 100.0
+       },
+       "grid": {
+        "x": 1607,
+        "y": 1608,
+        "w": 1609,
+        "h": 1610
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 20.0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "play_status_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnPlayStatusPageInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Group",
+     "id": "play_status_group",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_play_status",
+       "x": -797,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 70,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_play_status"
+        }
+       },
+       "grid": {
+        "x": 1553,
+        "y": 1554,
+        "w": 1556,
+        "h": 1557
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_prev_status",
+       "x": -797,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 70,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_prev_status"
+        }
+       },
+       "grid": {
+        "x": 1553,
+        "y": 1554,
+        "w": 1556,
+        "h": 1557
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_next_status",
+       "x": -797,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 70,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_next_status"
+        }
+       },
+       "grid": {
+        "x": 1553,
+        "y": 1554,
+        "w": 1556,
+        "h": 1557
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_pause_status",
+       "x": -797,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 70,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_pause_status"
+        }
+       },
+       "grid": {
+        "x": 1553,
+        "y": 1554,
+        "w": 1556,
+        "h": 1557
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_stop_status",
+       "x": -797,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 70,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_stop_status"
+        }
+       },
+       "grid": {
+        "x": 1553,
+        "y": 1554,
+        "w": 1556,
+        "h": 1557
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_searchb_status",
+       "x": -797,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 70,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_searchb_status"
+        }
+       },
+       "grid": {
+        "x": 1553,
+        "y": 1554,
+        "w": 1556,
+        "h": 1557
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_searchf_status",
+       "x": -797,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 70,
+       "h": 70,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_searchf_status"
+        }
+       },
+       "grid": {
+        "x": 1553,
+        "y": 1554,
+        "w": 1556,
+        "h": 1557
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_repeat_status",
+       "x": -682,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 96,
+       "h": 64,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_repeat_status"
+        }
+       },
+       "grid": {
+        "x": 1562,
+        "y": 1563,
+        "w": 1564,
+        "h": 1565
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_1repeat_status",
+       "x": -604,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 72,
+       "h": 36,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_1repeat_status"
+        }
+       },
+       "grid": {
+        "x": 1566,
+        "y": 1567,
+        "w": 1568,
+        "h": 1569
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_shuffle_status",
+       "x": -562,
+       "y": -306,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 0,
+       "w": 96,
+       "h": 64,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_shuffle_status"
+        }
+       },
+       "grid": {
+        "x": 1570,
+        "y": 1571,
+        "w": 1572,
+        "h": 1573
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "audioplayer_volume_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnVolumePageInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Meter",
+     "id": "audioplayer_volume_level_meter",
+     "x": -430,
+     "y": -146,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 1048576,
+     "onLoad": null,
+     "extra": {
+      "w22": -4,
+      "w23": 4,
+      "w25": {
+       "event": "native:/AudioPlayerPlugin::OnVolumeChange"
+      }
+     },
+     "grid": {
+      "x": 1539,
+      "y": 1540
+     },
+     "literal": {
+      "x": 0,
+      "y": 0
+     }
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "del_dialog_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnDeleteDialogPageInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Group",
+     "id": "delete_information_group",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Plane",
+       "id": "plane_delete_back_ground",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 0,
+       "g": 0,
+       "b": 0.02,
+       "a": 0.72,
+       "w": 1920,
+       "h": 1080,
+       "d": 0.5,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "grid": {
+        "w": 1541,
+        "h": 1542
+       },
+       "literal": {
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_default_delete_cover",
+       "x": -320,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 194,
+       "h": 194,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w22": {
+         "image": "tex_default_music_cover"
+        }
+       },
+       "grid": {
+        "x": 499,
+        "w": 271,
+        "h": 277
+       },
+       "literal": {
+        "x": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "Plane",
+       "id": "plane_jacket_delete_cover",
+       "x": -320,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 194,
+       "h": 194,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null,
+       "extra": {
+        "w24": -65536
+       },
+       "grid": {
+        "x": 499,
+        "w": 271,
+        "h": 277
+       },
+       "literal": {
+        "x": 0,
+        "w": 0,
+        "h": 0
+       }
+      },
+      {
+       "type": "IList",
+       "id": "delete_content_info",
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 0,
+       "h": 0,
+       "d": 0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 0,
+       "onLoad": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "Page",
+   "id": "err_dialog_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnErrorDialogPageInit"
+    }
+   }
+  },
+  {
+   "type": "Page",
+   "id": "quit_confirm_dialog_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnQuitConfirmDialogPageInit"
+    }
+   }
+  },
+  {
+   "type": "Page",
+   "id": "full_screen_message_page",
+   "extra": {
+    "w0": 17891328,
+    "w1": {
+     "event": "native:/AudioPlayerPlugin::OnFullScreenMessagePageInit"
+    }
+   },
+   "children": [
+    {
+     "type": "Group",
+     "id": "full_screen_message_group",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "r": 1.0,
+     "g": 1.0,
+     "b": 1.0,
+     "a": 1.0,
+     "w": 0,
+     "h": 0,
+     "d": 0,
+     "scaleX": 1.0,
+     "scaleY": 1.0,
+     "scaleZ": 1.0,
+     "anchor": 0,
+     "onLoad": null,
+     "children": [
+      {
+       "type": "Text",
+       "id": "full_screen_message_text",
+       "x": 0,
+       "y": -260,
+       "z": 0,
+       "r": 1.0,
+       "g": 1.0,
+       "b": 1.0,
+       "a": 1.0,
+       "w": 1224,
+       "h": 40,
+       "d": 1.0,
+       "scaleX": 1.0,
+       "scaleY": 1.0,
+       "scaleZ": 1.0,
+       "anchor": 196608,
+       "onLoad": null,
+       "extra": {
+        "w26": 16842753,
+        "w27": 16777216,
+        "w28": 10.0,
+        "w29": 1.0,
+        "w30": 1.0,
+        "w31": 1.0,
+        "w32": 1.0,
+        "w33": 1.0,
+        "w34": 1.0,
+        "w40": 4.0,
+        "w41": -5.0,
+        "w43": 0.25,
+        "w44": 0.25,
+        "w45": 0.25,
+        "w46": 1.0,
+        "w50": 1.0,
+        "w51": 1.0,
+        "w52": 1.0,
+        "w53": 1.0,
+        "w55": 20,
+        "w56": 3
+       },
+       "grid": {
+        "x": 4,
+        "y": 191,
+        "w": 1613,
+        "h": 1614
+       },
+       "literal": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "animations": []
+}

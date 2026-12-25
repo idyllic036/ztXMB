@@ -1,0 +1,198 @@
+{
+ "day": [
+  {
+   "file": "wave/month_bg_rgb_01.png",
+   "top_left": "#e8e8e8",
+   "top_right": "#d1d1d1",
+   "centre": "#bababa",
+   "bottom_left": "#dddddd",
+   "bottom_right": "#b5b7b8"
+  },
+  {
+   "file": "wave/month_bg_rgb_02.png",
+   "top_left": "#d0c123",
+   "top_right": "#d5c62d",
+   "centre": "#cda30e",
+   "bottom_left": "#d5e12f",
+   "bottom_right": "#d6dd35"
+  },
+  {
+   "file": "wave/month_bg_rgb_03.png",
+   "top_left": "#81be29",
+   "top_right": "#a6b924",
+   "centre": "#6ca919",
+   "bottom_left": "#80aa1f",
+   "bottom_right": "#599f18"
+  },
+  {
+   "file": "wave/month_bg_rgb_04.png",
+   "top_left": "#e07992",
+   "top_right": "#db9eab",
+   "centre": "#df7e98",
+   "bottom_left": "#e7497a",
+   "bottom_right": "#dc7585"
+  },
+  {
+   "file": "wave/month_bg_rgb_05.png",
+   "top_left": "#136c13",
+   "top_right": "#189a18",
+   "centre": "#168516",
+   "bottom_left": "#137213",
+   "bottom_right": "#179617"
+  },
+  {
+   "file": "wave/month_bg_rgb_06.png",
+   "top_left": "#8d539c",
+   "top_right": "#c680da",
+   "centre": "#9b65d2",
+   "bottom_left": "#6955a2",
+   "bottom_right": "#845dd9"
+  },
+  {
+   "file": "wave/month_bg_rgb_07.png",
+   "top_left": "#00aa8f",
+   "top_right": "#02ddce",
+   "centre": "#02cdc3",
+   "bottom_left": "#00babd",
+   "bottom_right": "#10e7e2"
+  },
+  {
+   "file": "wave/month_bg_rgb_08.png",
+   "top_left": "#00054e",
+   "top_right": "#0450af",
+   "centre": "#0a68bb",
+   "bottom_left": "#3d9dd3",
+   "bottom_right": "#06b1de"
+  },
+  {
+   "file": "wave/month_bg_rgb_09.png",
+   "top_left": "#ca5cdd",
+   "top_right": "#91369c",
+   "centre": "#b242bd",
+   "bottom_left": "#cf5fe3",
+   "bottom_right": "#ae41c4"
+  },
+  {
+   "file": "wave/month_bg_rgb_10.png",
+   "top_left": "#e2b10f",
+   "top_right": "#e59805",
+   "centre": "#e1a308",
+   "bottom_left": "#d8c500",
+   "bottom_right": "#e1b311"
+  },
+  {
+   "file": "wave/month_bg_rgb_11.png",
+   "top_left": "#774a18",
+   "top_right": "#774a18",
+   "centre": "#865c20",
+   "bottom_left": "#98742e",
+   "bottom_right": "#98742e"
+  },
+  {
+   "file": "wave/month_bg_rgb_12.png",
+   "top_left": "#d7412d",
+   "top_right": "#e6432d",
+   "centre": "#e3412c",
+   "bottom_left": "#d13d2a",
+   "bottom_right": "#e5432d"
+  }
+ ],
+ "night": [
+  {
+   "file": "wave/month_bg_night_01.png",
+   "top_left": "#b7b7b7",
+   "top_right": "#b3b3b3",
+   "centre": "#525252",
+   "bottom_left": "#161616",
+   "bottom_right": "#161616"
+  },
+  {
+   "file": "wave/month_bg_night_02.png",
+   "top_left": "#b7b072",
+   "top_right": "#cdc899",
+   "centre": "#555032",
+   "bottom_left": "#16160e",
+   "bottom_right": "#16160e"
+  },
+  {
+   "file": "wave/month_bg_night_03.png",
+   "top_left": "#92a56b",
+   "top_right": "#91a56a",
+   "centre": "#464d33",
+   "bottom_left": "#11130d",
+   "bottom_right": "#12130c"
+  },
+  {
+   "file": "wave/month_bg_night_04.png",
+   "top_left": "#caa5ac",
+   "top_right": "#c9a7ae",
+   "centre": "#6c575b",
+   "bottom_left": "#100f0f",
+   "bottom_right": "#100f0f"
+  },
+  {
+   "file": "wave/month_bg_night_05.png",
+   "top_left": "#234d23",
+   "top_right": "#338633",
+   "centre": "#1a2f1a",
+   "bottom_left": "#111c11",
+   "bottom_right": "#122212"
+  },
+  {
+   "file": "wave/month_bg_night_06.png",
+   "top_left": "#ca9bd6",
+   "top_right": "#d2a3de",
+   "centre": "#594966",
+   "bottom_left": "#09090a",
+   "bottom_right": "#09090a"
+  },
+  {
+   "file": "wave/month_bg_night_07.png",
+   "top_left": "#0c4c48",
+   "top_right": "#148d8a",
+   "centre": "#123635",
+   "bottom_left": "#111313",
+   "bottom_right": "#101212"
+  },
+  {
+   "file": "wave/month_bg_night_08.png",
+   "top_left": "#008b9e",
+   "top_right": "#457c95",
+   "centre": "#003361",
+   "bottom_left": "#00255b",
+   "bottom_right": "#000021"
+  },
+  {
+   "file": "wave/month_bg_night_09.png",
+   "top_left": "#6b0090",
+   "top_right": "#3f005b",
+   "centre": "#3d004a",
+   "bottom_left": "#35004c",
+   "bottom_right": "#190020"
+  },
+  {
+   "file": "wave/month_bg_night_10.png",
+   "top_left": "#d89200",
+   "top_right": "#d98b00",
+   "centre": "#573500",
+   "bottom_left": "#050000",
+   "bottom_right": "#050000"
+  },
+  {
+   "file": "wave/month_bg_night_11.png",
+   "top_left": "#7f5525",
+   "top_right": "#7f5525",
+   "centre": "#4b3618",
+   "bottom_left": "#111110",
+   "bottom_right": "#111110"
+  },
+  {
+   "file": "wave/month_bg_night_12.png",
+   "top_left": "#40211c",
+   "top_right": "#bd3f2c",
+   "centre": "#2d1815",
+   "bottom_left": "#0e0d0d",
+   "bottom_right": "#121010"
+  }
+ ]
+}
