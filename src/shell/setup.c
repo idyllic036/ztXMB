@@ -336,7 +336,7 @@ static void work_done(bool ok, void *user)
     if (ok && su.ok) {
         set(&su.password, NULL);
         char *button = with_button("Press the %e button to restart the system."), *text;
-        text = g_strdup_printf("%s\nRemove the medium you started from.\n\n%s", T("msg_installed", "Install completed."), button);
+        text = g_strdup_printf("%s\n\n%s\nWhen the screen goes dark, remove the medium you started from.", T("msg_installed", "Install completed."), button);
         choice_begin(TITLE, text, restart, NULL);
         g_free(text);
         g_free(button);
