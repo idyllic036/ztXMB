@@ -1,0 +1,72 @@
+# system
+base
+linux
+mkinitcpio
+mkinitcpio-archiso
+sudo
+syslinux
+arch-install-scripts
+dosfstools
+e2fsprogs
+exfatprogs
+ntfs-3g
+amd-ucode
+intel-ucode
+linux-firmware-amdgpu
+linux-firmware-radeon
+linux-firmware-intel
+linux-firmware-realtek
+linux-firmware-mediatek
+linux-firmware-atheros
+linux-firmware-broadcom
+linux-firmware-marvell
+linux-firmware-other
+# graphics
+nvidia-open
+nvidia-utils
+lib32-nvidia-utils
+mesa
+lib32-mesa
+vulkan-radeon
+lib32-vulkan-radeon
+vulkan-intel
+lib32-vulkan-intel
+vulkan-icd-loader
+lib32-vulkan-icd-loader
+# sound
+sof-firmware
+alsa-ucm-conf
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+rtkit
+# network and bluetooth
+networkmanager
+wireless-regdb
+bluez
+bluez-utils
+# session
+greetd
+xorg-xwayland
+polkit
+mpv
+imv
+foot
+# games
+umu-launcher
+icoutils
+gamemode
+lib32-gamemode
+lib32-libpulse
+lib32-pipewire
+lib32-gnutls
+sdl2-compat
+fuse2
+dolphin-emu
+transmission-cli
+# made by build.sh
+zrn-xmb
+ztxmb-assets
+zrn-emulators
+zrn-proton-ge

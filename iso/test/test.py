@@ -1,0 +1,62 @@
+#!/usr/bin/python3
+"""test.py ISO OUT: starts the ISO in QEMU (KVM, UEFI), checks it, installs it
+on an empty drive, starts that; also starts the ISO once in BIOS mode."""
+import base64, json, os, re, socket, subprocess, sys, tarfile, threading, time
+iso, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+here = os.path.dirname(os.path.abspath(__file__)); os.makedirs(out, exist_ok=True); os.chdir(out)
+with tarfile.open("t.tar", "w") as t:
+    t.add(here + "/check.sh", "check.sh")
+    for f in ("install-emulators.sh", "emulators.lock"):
+        t.add(f"{here}/../../games/{f}", f)
+OVMF = "/usr/share/edk2/x64/OVMF_"
+subprocess.run(["cp", OVMF + "VARS.4m.fd", "vars.fd"], check=True)
+subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "disk.qcow2", "40G"], check=True)
+
+
+def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768"):
+    x, y = size.split("x"); b64 = lambda s: base64.b64encode(s.encode()).decode()
+    cred = lambda n, s: ["-smbios", f"type=11,value=io.systemd.credential.binary:{n}={b64(s)}"]
+    unit = f"[Unit]\nAfter=multi-user.target\n[Service]\nType=exec\nExecStart=/bin/bash -c 'mkdir -p /run/t; tar xf /dev/disk/by-id/virtio-zttest -C /run/t; exec bash /run/t/check.sh {mode}'\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n"
+    cmd = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "3" if mode else "1", "-m", mem,
+           "-vga", "none", "-device", f"virtio-gpu-pci,xres={x},yres={y}", "-display", "none", "-nic", "user,model=virtio-net-pci",
+           "-device", "qemu-xhci", "-device", "usb-kbd", "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
+           "-serial", f"file:{name}.log", "-qmp", f"unix:{name}.sock,server,nowait", *args]
+    if mode:
+        cmd += cred("systemd.extra-unit.zttest.service", unit) + cred("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=zttest.service\n")
+        cmd += ["-drive", "file=t.tar,if=none,id=t,format=raw,readonly=on", "-device", "virtio-blk-pci,drive=t,serial=zttest"]
+    q = subprocess.Popen(cmd); time.sleep(2)
+    s = socket.socket(socket.AF_UNIX); s.connect(f"{name}.sock"); f = s.makefile("rw")
+    def do(c, **a):
+        f.write(json.dumps({"execute": c, "arguments": a}) + "\n"); f.flush()
+        while "event" in (r := json.loads(f.readline())): pass
+        return r
+    f.readline(); do("qmp_capabilities"); t0 = time.time(); seen = set(); keys = list(keys)
+    shot = lambda n: do("screendump", filename=f"{out}/{name}-{n}.png", format="png")
+    ok, late = not mode, 0
+    while time.time() - t0 < limit and q.poll() is None:
+        time.sleep(2); now = time.time() - t0
+        log = open(f"{name}.log", errors="replace").read()
+        if now - late >= 15 and now < 100: shot(f"{int(now):03d}"); late = now
+        for n in re.findall(r"ZT SHOT (\S+)", log):
+            if n not in seen: seen.add(n); shot(n)
+        while keys and now >= keys[0][0]:
+            _, k = keys.pop(0); do("send-key", keys=[{"type": "qcode", "data": k}]); time.sleep(1.5); shot(f"key{len(keys):02d}-{k}")
+        if "ZT END" in log: ok = True; break
+    do("quit"); q.wait(); print(f"{name}: {'finished' if ok else 'TIMEOUT'} after {int(time.time() - t0)} s", flush=True)
+    return ok
+
+
+def uefi(v): return ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}CODE.4m.fd", "-drive", f"if=pflash,format=raw,file={v}"]
+target = ["-drive", "file=disk.qcow2,if=none,id=d,discard=unmap", "-device", "virtio-blk-pci,drive=d,bootindex=2"]
+cd = ["-drive", f"file={iso},media=cdrom,readonly=on,if=none,id=c", "-device", "ide-cd,drive=c,bootindex=1"]
+res = {}
+b = threading.Thread(target=lambda: res.update(bios=start("bios", cd, 80, mem="3G")))
+b.start()
+res["live"] = start("live", uefi("vars.fd") + target + cd, 1500, mode="live",
+                    keys=[(62, "left"), (64, "down"), (66, "down"), (70, "right")])
+b.join()
+res["installed"] = start("installed", uefi("vars.fd") + target, 200, mode="installed", mem="4G")
+for n in ("live", "installed"):
+    print(f"===== {n}\n" + open(n + ".log", errors="replace").read().replace("\r", ""))
+subprocess.run("rm -f t.tar vars.fd disk.qcow2 *.sock", shell=True); print(res)
+sys.exit(not all(res.values()))

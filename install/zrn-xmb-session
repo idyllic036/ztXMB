@@ -2,7 +2,14 @@
 # Starts the XMB session. Run by greetd, or by hand from a text console.
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=zrn-xmb XDG_SESSION_DESKTOP=zrn-xmb
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM="wayland;xcb" SDL_VIDEODRIVER="wayland,x11"
-if [ -d /sys/module/nvidia_drm ] && [ -e /dev/nvidiactl ]; then
+# Another graphics chip next to the NVIDIA one shows the menu itself.
+other=
+for d in /sys/class/drm/card*/device/driver; do
+    case $(readlink "$d") in */amdgpu|*/radeon|*/i915|*/xe) other=1;; esac
+done
+# No graphics chip that can draw, as in a virtual machine: the processor does it.
+ls /dev/dri/renderD* >/dev/null 2>&1 || export WLR_RENDERER_ALLOW_SOFTWARE=1
+if [ -z "$other" ] && [ -d /sys/module/nvidia_drm ] && [ -e /dev/nvidiactl ]; then
     export GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia LIBVA_DRIVER_NAME=nvidia NVD_BACKEND=direct
 fi
 exec systemd-cat -t zrn-xmb zrn-xmb-comp "$@"

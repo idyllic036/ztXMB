@@ -1,0 +1,85 @@
+#!/bin/bash
+# Puts ztXMB on a whole drive: UEFI, one boot and one ext4 partition.
+set -euo pipefail
+SRC=/run/archiso/airootfs T=/run/ztxmb-target
+say() { printf '\n%s\n' "$*"; }
+end() { say "$1"; umount -R "$T" 2>/dev/null || true; read -rp "Press Enter to restart. " _ || true; [ -n "${ZTXMB_NO_REBOOT:-}" ] || systemctl reboot; exit "${2:-0}"; }
+trap 'end "The installation could not be completed (line $LINENO)." 1' ERR
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+[ -t 1 ] && clear
+echo "Install ztXMB"
+[ -d "$SRC/usr" ] || end "This works only when started from the ztXMB medium." 1
+[ -d /sys/firmware/efi ] || end "Start this medium in UEFI mode to install." 1
+
+medium=$(findmnt -no SOURCE /run/archiso/bootmnt || true)
+medium=$(lsblk -srno NAME,TYPE "$medium" 2>/dev/null | awk '$2=="disk"||$2=="rom"{print $1}' || true)
+say "Drives:"
+names=()
+while read -r name type ro size; do
+    [ "$type" = disk ] && [ "$ro" = 0 ] && [ "$size" -ge 16000000000 ] || continue
+    [[ $name != zram* && $name != loop* ]] || continue
+    grep -qx "$name" <<< "$medium" && continue
+    names+=("$name")
+    echo "  ${#names[@]}) $(lsblk -dno NAME,SIZE,MODEL "/dev/$name")"
+    lsblk -nro NAME,TYPE,SIZE,FSTYPE,LABEL "/dev/$name" | awk '$2=="part"{print "       " $1 "  " $3 "  " $4 "  " $5}'
+done < <(lsblk -dbnro NAME,TYPE,RO,SIZE)
+[ ${#names[@]} -gt 0 ] || end "No drive of 16 GB or more was found." 1
+read -rp "Number of the drive (Enter to cancel): " n
+[[ $n =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#names[@]} ] || end "Nothing was changed."
+name=${names[n-1]}; D=/dev/$name
+if lsblk -nro MOUNTPOINT "$D" | grep -q .; then end "This drive is in use. Nothing was changed." 1; fi
+say "Everything on $name will be deleted, on all of its partitions."
+read -rp "Type ERASE $name to continue: " sure
+[ "$sure" = "ERASE $name" ] || end "Nothing was changed."
+while :; do
+    read -rsp "New password for the user xmb: " p1; echo
+    read -rsp "Again: " p2; echo
+    [ -n "$p1" ] && [ "$p1" = "$p2" ] && break
+    echo "The passwords are empty or different."
+done
+
+say "Installing... Do not turn off the system."
+wipefs -qa "$D"
+sfdisk -q "$D" <<< 'label: gpt
+size=1GiB, type=uefi, name=ZTXMB-BOOT
+type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name=ZTXMB'
+udevadm settle
+p=; [[ $name =~ [0-9]$ ]] && p=p
+mkfs.fat -F32 -n ZTXMBBOOT "$D${p}1" >/dev/null
+mkfs.ext4 -qFL ztxmb "$D${p}2"
+mkdir -p "$T"; mount "$D${p}2" "$T"; mount --mkdir -o umask=0077 "$D${p}1" "$T/boot"
+all=$(du -sxB1M "$SRC" | cut -f1)
+cp -ax "$SRC/." "$T/" & c=$!
+while kill -0 $c 2>/dev/null; do
+    have=$(df -B1M --output=used "$T" | tail -1); q=$((have * 100 / all)); [ $q -lt 99 ] || q=99
+    printf '\r[%-50s] %3d%%' "$(printf '%*s' $((q / 2)) '' | tr ' ' '#')" $q; sleep 1
+done
+wait $c
+printf '\r[%s] 100%%\n' "##################################################"
+
+echo "UUID=$(blkid -s UUID -o value "$D${p}2") / ext4 rw,relatime 0 1
+UUID=$(blkid -s UUID -o value "$D${p}1") /boot vfat rw,umask=0077 0 2" > "$T/etc/fstab"
+rm -f "$T/etc/mkinitcpio.conf.d/archiso.conf" "$T/etc/sudoers.d/10-live" "$T"/etc/systemd/system/*/ztxmb-install.service \
+    "$T/etc/systemd/system/ztxmb-install.service" "$T/usr/local/bin/ztxmb-install"
+echo '%wheel ALL=(ALL:ALL) ALL' > "$T/etc/sudoers.d/10-wheel"; chmod 440 "$T/etc/sudoers.d/10-wheel"
+sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$T/etc/pacman.conf"
+mods=
+for d in /sys/bus/pci/devices/*; do
+    if [[ $(< "$d/class") == 0x03* && $(< "$d/vendor") == 0x10de ]]; then mods="nvidia nvidia_modeset nvidia_uvm nvidia_drm"; fi
+done
+echo "MODULES=($mods)
+HOOKS=(base systemd microcode modconf keyboard sd-vconsole block filesystems fsck)" > "$T/etc/mkinitcpio.conf.d/ztxmb.conf"
+install -m644 "$T"/usr/lib/modules/*/vmlinuz "$T/boot/vmlinuz-linux"
+install -m644 "$T"/usr/share/ztxmb/*-ucode.img "$T/boot/"
+arch-chroot "$T" pacman -R --noconfirm mkinitcpio-archiso syslinux >/dev/null
+[ -s "$T/etc/mkinitcpio.d/linux.preset" ] || sed "s|%PKGBASE%|linux|g" "$T/usr/share/mkinitcpio/hook.preset" > "$T/etc/mkinitcpio.d/linux.preset"
+arch-chroot "$T" mkinitcpio -P >/run/ztxmb-mkinitcpio.log 2>&1 || true   # judged by its result
+[ -s "$T/boot/initramfs-linux.img" ]
+printf 'xmb:%s\n' "$p1" | arch-chroot "$T" chpasswd
+arch-chroot "$T" bash -c 'pacman-key --init && pacman-key --populate archlinux' >/dev/null 2>&1 || true
+arch-chroot "$T" bootctl install >/dev/null 2>&1 || arch-chroot "$T" bootctl --no-variables install >/dev/null
+printf 'default ztxmb.conf\ntimeout 1\neditor no\n' > "$T/boot/loader/loader.conf"
+printf 'title ztXMB\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions root=UUID=%s rw quiet loglevel=3 vt.global_cursor_default=0\n' \
+    "$(blkid -s UUID -o value "$D${p}2")" > "$T/boot/loader/entries/ztxmb.conf"
+sync; umount -R "$T"
+end "The installation is complete. Remove the ztXMB medium."

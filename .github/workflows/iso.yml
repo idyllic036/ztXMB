@@ -1,0 +1,44 @@
+name: ISO
+on:
+  workflow_dispatch:
+    inputs:
+      build: {description: "Build it (off: only test the ISO of the release)", type: boolean, default: true}
+permissions: {contents: write}
+env: {GH_TOKEN: "${{ github.token }}", TAG: v0.6.0}
+jobs:
+  build:
+    if: inputs.build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; sudo mkdir -p /mnt/w; df -h / /mnt
+          docker run --rm --privileged -v "$PWD:/src" -v /mnt/w:/work archlinux:latest bash -c '
+            printf "\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n" >> /etc/pacman.conf
+            pacman -Syu --noconfirm --noprogressbar --needed archiso base-devel git >/dev/null && bash /src/iso/build.sh /work'
+      - run: |
+          cd /mnt/w/out; sudo chown -R "$USER" .; ls -l
+          sha256sum *.iso > SHA256SUMS
+          for f in *.iso; do [ "$(stat -c %s "$f")" -lt 2147483648 ] || { split -b 1900M -d "$f" "$f.part"; rm "$f"; }; done
+          cd "$GITHUB_WORKSPACE"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "ztXMB ${TAG#v}" --notes "Live and install image. Start it from a USB drive." --target "$GITHUB_SHA"
+          for a in $(gh release view "$TAG" --json assets -q '.assets[].name'); do gh release delete-asset "$TAG" "$a" -y; done
+          gh release upload "$TAG" /mnt/w/out/*
+  test:
+    needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo mkdir -p /mnt/t; sudo chown "$USER" /mnt/t; cd /mnt/t; gh release download "$TAG" -R "$GITHUB_REPOSITORY"
+          if ls *.part* >/dev/null 2>&1; then f=$(ls *.part00); cat "${f%00}"* > "${f%.part00}"; rm *.part*; fi
+          sha256sum -c SHA256SUMS; ls -l /dev/kvm
+          docker run --rm --device /dev/kvm -v "$GITHUB_WORKSPACE:/src" -v /mnt/t:/t archlinux:latest bash -c '
+            pacman -Syu --noconfirm --noprogressbar --needed python qemu-base qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-pci edk2-ovmf >/dev/null
+            python /src/iso/test/test.py /t/*.iso /t/shots'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: shots, path: /mnt/t/shots, retention-days: 3}

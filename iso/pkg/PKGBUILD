@@ -1,0 +1,11 @@
+# The parts of the ISO that are not Arch packages; build.sh fills stage/.
+pkgbase=ztxmb-parts
+pkgname=(ztxmb-assets zrn-emulators zrn-proton-ge)
+pkgver=1
+pkgrel=1
+arch=(x86_64)
+options=(!strip !debug !zipman !purge emptydirs libtool staticlibs)
+_put() { install -d "$pkgdir$2"; cp -a "$startdir/stage/$1/." "$pkgdir$2/"; }
+package_ztxmb-assets() { pkgdesc="Icons, sounds, fonts and wave"; _put assets /usr/share/zrn-xmb/assets; }
+package_zrn-emulators() { pkgdesc="RPCS3, PCSX2 and DuckStation"; _put emu /opt/zrn-emu; }
+package_zrn-proton-ge() { pkgdesc="GE-Proton"; _put proton /opt/zrn-proton; }

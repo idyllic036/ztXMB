@@ -1,0 +1,12 @@
+[terminal]
+vt = 1
+
+# Boots straight into the XMB, like the console. Delete this block to get a
+# login prompt at every start.
+[initial_session]
+command = "zrn-xmb-session"
+user = "xmb"
+
+[default_session]
+command = "agreety --cmd zrn-xmb-session"
+user = "greeter"
