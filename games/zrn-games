@@ -24,6 +24,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 _here = os.path.dirname(os.path.realpath(__file__))
+if "/usr/games" not in os.environ.get("PATH", "").split(":"):  # Debian's and Ubuntu's place for Dolphin and gamemoderun
+    os.environ["PATH"] = os.environ.get("PATH", "/usr/bin") + ":/usr/games"
 for _d in (_here, _here + "/../games", "/usr/share/zrn-xmb"):
     if os.path.isfile(_d + "/zrn_media.py"):
         sys.path.insert(0, _d)

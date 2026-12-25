@@ -20,6 +20,9 @@ cat /usr/share/wayland-sessions/zrn-xmb.desktop
 cd /home/t
 as timeout 120 zrn-xmb-shell --no-boot --size 1366x768 --render-frames 0 --out /out --script "quick,wait1500,state,shot:menu,left,left,left,left,wait700,state,shot:settings"
 as zrn-games systems | cut -c1-160
+if [ -e /usr/games/dolphin-emu ] || [ -e /usr/bin/dolphin-emu ]; then
+    as zrn-games systems | grep -q '"gc".*"installed": true' || { echo "Dolphin is there, but the menu does not find it"; exit 1; }; echo "Dolphin: found"
+else echo "Dolphin: not in this distribution"; fi
 echo "== session"
 as env WLR_BACKENDS=headless WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_LIBINPUT_NO_DEVICES=1 timeout 25 zrn-xmb-comp > /out/session.log 2>&1 || true
 tail -15 /out/session.log; grep -qE "\([1-9][0-9]+ straight from an app\)" /out/session.log || { echo "session: the menu did not come up"; exit 1; }; echo "session: the menu came up"
