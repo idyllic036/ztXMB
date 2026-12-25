@@ -15,6 +15,7 @@ intel-ucode
 linux-firmware-amdgpu
 linux-firmware-radeon
 linux-firmware-intel
+linux-firmware-nvidia
 linux-firmware-realtek
 linux-firmware-mediatek
 linux-firmware-atheros
@@ -31,6 +32,8 @@ vulkan-radeon
 lib32-vulkan-radeon
 vulkan-intel
 lib32-vulkan-intel
+vulkan-nouveau
+lib32-vulkan-nouveau
 vulkan-icd-loader
 lib32-vulkan-icd-loader
 # sound

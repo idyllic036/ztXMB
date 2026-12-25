@@ -1,0 +1,15 @@
+#!/bin/bash
+# NVIDIA's own driver takes GTX 16, RTX 20 and newer. An older card is left
+# without a driver; it gets nouveau, which nvidia-utils keeps from loading.
+SYS=${ZTXMB_SYS:-/sys}
+card() { [[ $(< "$1/class") == 0x03* && $(< "$1/vendor") == 0x10de ]]; }
+left=
+for d in "$SYS"/bus/pci/devices/*; do
+    card "$d" || continue
+    if [ -L "$d/driver" ]; then echo "${d##*/}: $(basename "$(readlink "$d/driver")")"; else left="$left ${d##*/}"; fi
+done
+[ -n "$left" ] || exit 0
+echo "no driver yet for$left: nouveau"
+# Only when it drives no other card; a loaded one is in the way of nothing.
+modprobe -qr nvidia_drm nvidia_uvm nvidia_modeset nvidia
+modprobe nouveau && udevadm settle --timeout=10

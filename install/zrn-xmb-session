@@ -5,7 +5,7 @@ export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM="wayland;xcb" SDL_VIDEODRIVER="wayla
 # Another graphics chip next to the NVIDIA one shows the menu itself.
 other=
 for d in /sys/class/drm/card*/device/driver; do
-    case $(readlink "$d") in */amdgpu|*/radeon|*/i915|*/xe) other=1;; esac
+    case $(readlink "$d") in */amdgpu|*/radeon|*/i915|*/xe|*/nouveau) other=1;; esac
 done
 # No graphics chip that can draw, as in a virtual machine: the processor does it.
 ls /dev/dri/renderD* >/dev/null 2>&1 || export WLR_RENDERER_ALLOW_SOFTWARE=1

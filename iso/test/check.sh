@@ -10,6 +10,7 @@ W=$(basename "$(ls -d /run/user/1000/wayland-? 2>/dev/null | head -1)"); X=:0
 echo "ZT state: $st, $(systemd-detect-virt), $(findmnt -no FSTYPE /) root, $(uname -r)"; systemctl --failed --no-legend --plain
 systemd-analyze | head -1; free -m | sed -n 2p
 echo "ZT processes"; pgrep -a 'zrn|greetd|pipewire|wireplumber|NetworkManager|bluetoothd'
+echo "ZT graphics"; journalctl -b -u ztxmb-gpu --no-pager -o cat | tail -3; modinfo -F filename nouveau; ls /usr/share/vulkan/icd.d; ls /usr/lib/firmware/nvidia | head -40 | tr "\n" " "; echo
 echo "ZT menu log"; journalctl -b -t zrn-xmb --no-pager -o cat | tail -12
 echo "ZT versions"; pacman -Q linux nvidia-open mesa zrn-xmb umu-launcher dolphin-emu ztxmb-assets zrn-emulators zrn-proton-ge
 echo "ZT modules"; modinfo -F vermagic nvidia_drm amdgpu i915 iwlwifi rtw89_core mt7921e ath11k_pci btusb | sort | uniq -c

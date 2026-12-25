@@ -1,0 +1,13 @@
+[Unit]
+Description=nouveau for older NVIDIA cards
+After=systemd-udev-trigger.service systemd-modules-load.service
+Before=greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/udevadm settle --timeout=20
+ExecStart=/usr/local/bin/ztxmb-gpu
+
+[Install]
+WantedBy=graphical.target

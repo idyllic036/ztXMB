@@ -144,7 +144,9 @@ def install(want):
     def pci(d, f):
         with open(f"{d}/{f}") as h:
             return h.read().strip()
-    nvidia = any(pci(d, "class").startswith("0x03") and pci(d, "vendor") == "0x10de" for d in glob.glob("/sys/bus/pci/devices/*"))
+    # An older card runs with nouveau (ztxmb-gpu); NVIDIA's driver must not start early for it.
+    nvidia = any(pci(d, "class").startswith("0x03") and os.path.basename(os.path.realpath(d + "/driver")) == "nvidia"
+                 for d in glob.glob("/sys/bus/pci/devices/*"))
     write("/etc/mkinitcpio.conf.d/ztxmb.conf", f"MODULES=({'nvidia nvidia_modeset nvidia_uvm nvidia_drm' if nvidia else ''})\n"
           "HOOKS=(base systemd microcode modconf keyboard sd-vconsole block filesystems fsck)\n")
     kernel, = glob.glob(T + "/usr/lib/modules/*/vmlinuz")
