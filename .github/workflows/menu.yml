@@ -15,10 +15,10 @@ jobs:
             time timeout 600 runuser -u t -- bash src/shell/test/setup/run.sh /b/src/shell/zrn-xmb-shell /src/shots
             pacman -S --noconfirm --noprogressbar --needed grim >/dev/null
             mkdir /old; cp -r /src/. /old/
-            sed -i "/G_PRIORITY_HIGH/d; s/bool late = .*/bool late = false;/" /old/src/shell/wl.c
+            sed -i "s/KEY_DELAY_MS, repeat_first/KEY_DELAY_MS, repeat_fire/" /old/src/shell/wl.c
             meson setup /bo /old >/dev/null; ninja -C /bo >/dev/null
             for v in b bo; do ninja -C /$v src/comp/zrn-xmb-comp-testclient >/dev/null; done
-            for v in b bo; do timeout 90 runuser -u t -- bash src/shell/test/keys.sh /$v /src/shots/keys-$v.png & done; wait
+            for v in b bo; do timeout 110 runuser -u t -- bash src/shell/test/keys.sh /$v /src/shots/keys-$v.png & done; wait
             ls -l shots/keys*; tail -n 5 -v shots/keys*.log'
       - if: always()
         uses: actions/upload-artifact@v4

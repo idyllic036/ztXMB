@@ -15,7 +15,7 @@ echo "ZT menu log"; journalctl -b -t zrn-xmb --no-pager -o cat | tail -12
 echo "ZT versions"; pacman -Q linux nvidia-open mesa zrn-xmb umu-launcher dolphin-emu ztxmb-assets zrn-emulators zrn-proton-ge
 echo "ZT modules"; modinfo -F vermagic nvidia_drm amdgpu i915 iwlwifi rtw89_core mt7921e ath11k_pci btusb | sort | uniq -c
 if [ "$1" = installed ]; then
-    echo "ZT disk"; findmnt -no SOURCE,FSTYPE / /boot; getent passwd 1000; passwd -S user1; ls /etc/sudoers.d /home; pacman -Qkq 2>/dev/null | head -3
+    echo "ZT disk"; findmnt -no SOURCE,FSTYPE / /boot; getent passwd 1000; passwd -S "$U"; ls /etc/sudoers.d /home; pacman -Qkq 2>/dev/null | head -3
     readlink /etc/localtime; bootctl list 2>/dev/null | grep -iE "title|default" | head; echo "ZT SHOT end"; sleep 5; echo "ZT END"; exit
 elif [ "$1" = setup ]; then
     echo "ZT drives"; as ztxmb-install drives; echo "ZT KEYS"

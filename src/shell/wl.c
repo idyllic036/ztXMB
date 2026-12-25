@@ -65,7 +65,7 @@ static struct {
     int rate;
     unsigned repeat;
     uint32_t repeat_key;
-    gint64 repeat_due; /* of the first repeat, in us; 0 = it was checked */
+    struct wl_callback *repeat_ask; /* the compositor has nothing older for us */
 
     struct wl_cursor_theme *cursors;
     struct wl_surface *cursor;
@@ -437,6 +437,9 @@ static void repeat_stop(void)
     if (C.repeat)
         g_source_remove(C.repeat);
     C.repeat = 0;
+    if (C.repeat_ask)
+        wl_callback_destroy(C.repeat_ask);
+    C.repeat_ask = NULL;
 }
 
 /* The pace is the XMB's; the compositor's setting only switches it off. */
@@ -446,15 +449,28 @@ static gboolean repeat_fire(void *unused)
     C.repeat = 0;
     if (!C.state)
         return G_SOURCE_REMOVE;
-    /* A slow picture held everything up: the release may still be on its way. */
-    bool late = C.repeat_due && g_get_monotonic_time() - C.repeat_due > 60000;
-    C.repeat_due = 0;
-    if (late) {
-        C.repeat = g_timeout_add(100, repeat_fire, NULL);
-        return G_SOURCE_REMOVE;
-    }
     C.repeat = g_timeout_add(ui_repeat_ms(), repeat_fire, NULL);
     key_send(C.repeat_key, true);
+    return G_SOURCE_REMOVE;
+}
+
+/* A compositor that draws slowly passes the release on late. Its answer comes
+ * after that release, which then has stopped this. */
+static void repeat_answer(void *d, struct wl_callback *cb, uint32_t data)
+{
+    (void)d, (void)data;
+    wl_callback_destroy(cb);
+    C.repeat_ask = NULL;
+    C.repeat = g_timeout_add(0, repeat_fire, NULL); /* after what came with it */
+}
+
+static gboolean repeat_first(void *unused)
+{
+    (void)unused;
+    static const struct wl_callback_listener listener = {repeat_answer};
+    C.repeat = 0;
+    C.repeat_ask = wl_display_sync(C.display);
+    wl_callback_add_listener(C.repeat_ask, &listener, NULL);
     return G_SOURCE_REMOVE;
 }
 
@@ -517,8 +533,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
         return;
     if (C.rate > 0 && xkb_keymap_key_repeats(C.keymap, key + 8)) {
         C.repeat_key = key;
-        C.repeat_due = g_get_monotonic_time() + (gint64)M.KEY_DELAY_MS * 1000;
-        C.repeat = g_timeout_add((unsigned)M.KEY_DELAY_MS, repeat_fire, NULL);
+        C.repeat = g_timeout_add((unsigned)M.KEY_DELAY_MS, repeat_first, NULL);
     }
 }
 
@@ -898,8 +913,6 @@ int wl_run(bool boot)
         out_surface(C.outs->pdata[i]);
     Source *src = (Source *)g_source_new(&src_funcs, sizeof *src);
     src->tag = g_source_add_unix_fd(&src->base, wl_display_get_fd(C.display), G_IO_IN | G_IO_HUP | G_IO_ERR);
-    /* Before the timers: a key that was let go does not repeat. */
-    g_source_set_priority(&src->base, G_PRIORITY_HIGH);
     g_source_attach(&src->base, NULL);
     g_unix_signal_add(SIGTERM, on_signal, NULL);
     g_unix_signal_add(SIGINT, on_signal, NULL);

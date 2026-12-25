@@ -72,7 +72,7 @@ subprocess.run(["cp", "vars.fd", "vars2.fd"], check=True)
 password = list("zttest"); part = sys.argv[3]
 if part == "install":  # the setup on an empty drive, then that drive
     both(setup=lambda: start("setup", uefi("vars.fd") + target + cd, 1300, mode="setup", mem="8G", boot="2", script=[
-        "ret", "down", "ret", "ret", *password, "ret", *password, "ret", "ret", "left", "ret"]))
+        "ret", "down", "ret", *password, "home", "ret", *password, "ret", *password, "ret", "ret", "left", "ret"]))
     if res["setup"]:
         both(installed=lambda: start("installed", uefi("vars.fd") + target, 240, mode="installed", mem="4G"))
 else:
