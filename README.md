@@ -9,6 +9,19 @@ on its own Wayland compositor (wlroots, C). Runs on Arch Linux.
 - Wi-Fi, Bluetooth, sound, brightness and controllers from the Settings column
 - Keyboard as a controller, for racing games
 
+## Install
+On Arch, Ubuntu 24.04, Debian 13, Fedora 43 and newer:
+
+    curl -fsSL https://raw.githubusercontent.com/z3r0n3br4instorm/ztXMB/main/install.sh | bash
+
+It builds ztXMB and adds "XMB" to the login screen, next to the desktop you have.
+`--no-games` leaves out Proton and the emulators, `--uninstall` removes it:
+
+    curl -fsSL https://raw.githubusercontent.com/z3r0n3br4instorm/ztXMB/main/install.sh | bash -s -- --uninstall
+
+Or start the ISO from the releases on a USB drive, to try it or to install it as
+the whole system.
+
 ## Build
     meson setup build && meson compile -C build
 
