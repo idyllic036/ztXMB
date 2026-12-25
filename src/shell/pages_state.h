@@ -35,6 +35,7 @@ typedef struct {
     size_t at;              /* cursor, in bytes */
     int row, col, set;      /* set: letters, signs, accents */
     int shift;              /* 1: for one letter, 2: until it is pressed again */
+    bool address;           /* a web address: its signs are among the letters */
     TextDone text_done;
 } Page;
 

@@ -1,22 +1,34 @@
 #!/usr/bin/python3 -I
-"""zrn-store: games that may be shared freely, from a catalogue.
+"""zrn-store: games from a checked list and from people's own servers.
 
-  zrn-store list          the catalogue, one JSON object per line
-  zrn-store install ID    download, check, unpack, add to the list of games;
-                          JSON lines with the progress; SIGTERM cancels
+  zrn-store find [--system S] [TEXT]   what the sources have, one JSON object per line
+  zrn-store random                     some of it
+  zrn-store install ID                 download, check, unpack, add to the list of games;
+                                       JSON lines with the progress; SIGTERM cancels
+  zrn-store sources | source-add ADDRESS | source-remove ADDRESS
 
-The catalogue is store.json, or what ~/.config/zrn-xmb/store.conf says:
-  catalogue = /a/file.json   or   catalogue = https://...
-Its format is that of store.json. Every file needs its size and SHA-1.
+Only Windows, PS1, PS2 and PS3 games are shown. A source is a list (an address
+that ends in .json, format of store.json) or a server that answers
+  ADDRESS/advancedsearch.php?q=TEXT&fl[]=identifier&...&rows=N&page=N&output=json
+  ADDRESS/metadata/IDENTIFIER
+  ADDRESS/download/IDENTIFIER/FILE
+See docs/store.md. ~/.config/zrn-xmb/store.conf keeps them: "source = ADDRESS".
 """
-import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile
+import hashlib, ipaddress, json, os, random, re, shutil, signal, socket, subprocess, sys, tempfile, time
+import urllib.parse, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "zrn-xmb/store.conf"
 GAMES = Path(os.environ.get("ZRN_GAMES_DIR") or HOME / "Games")
 OWN = Path(os.environ.get("ZRN_STORE") or "/usr/share/zrn-xmb/store.json")
-FOLDERS = {"windows": "Windows", "ps1": "PS1", "ps2": "PS2", "ps3": "PS3", "gc": "GameCube", "wii": "Wii"}
+FOLDERS = {"windows": "Windows", "ps1": "PS1", "ps2": "PS2", "ps3": "PS3"}  # nothing else is shown
+ARCHIVES, TORRENT = (".zip", ".7z", ".rar"), (".torrent",)
+IMAGES = (".iso", ".chd", ".pbp", ".cso", ".zso", ".img", ".mdf")
+PATIENCE = 600      # seconds without any progress of a torrent
+SPARE = 200 << 20   # bytes that stay free
+ITEMS = 100         # of one server at a time
 MARK = ".zrn-store.json"  # in the folder of a game that came from here
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; game downloader)"}
 
@@ -29,22 +41,44 @@ class Cancelled(BaseException):
     pass
 
 
-class HttpsOnly(urllib.request.HTTPRedirectHandler):
+def allowed(url):
+    """https anywhere, http only inside the own network"""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme == "https" and u.hostname:
+        return True
+    if u.scheme != "http" or not u.hostname:
+        return False
+    try:
+        found = {a[4][0].partition("%")[0] for a in socket.getaddrinfo(u.hostname, u.port or 80, type=socket.SOCK_STREAM)}
+    except (OSError, ValueError):
+        return False
+    return bool(found) and all(ipaddress.ip_address(a).is_private for a in found)
+
+
+class Careful(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, url):
-        if not url.startswith("https://"):
+        if not allowed(url) or req.full_url.startswith("https:") and not url.startswith("https:"):
             raise Problem("The server wants an unprotected connection.")
         return super().redirect_request(req, fp, code, msg, headers, url)
 
 
-def fetch(url):
-    if not url.startswith("https://"):
-        raise Problem("Only https addresses are used.")
+def fetch(url, timeout=30):
+    if not allowed(url):
+        raise Problem("Only https addresses are used, and http inside your own network.")
     try:
-        return urllib.request.build_opener(HttpsOnly).open(urllib.request.Request(url, headers=AGENT), timeout=30)
-    except OSError as e:
+        return urllib.request.build_opener(Careful).open(urllib.request.Request(url, headers=AGENT), timeout=timeout)
+    except (OSError, ValueError) as e:
         code = getattr(e, "code", None)
-        raise Problem(f"The server does not have this file ({code})." if code else
-                      "The server cannot be reached. Check the network connection.") from None
+        raise Problem(f"The server does not have this ({code})." if code else
+                      "The server cannot be reached. Check the address and the network connection.") from None
+
+
+def fetch_json(url):
+    try:
+        with fetch(url, 15) as r:
+            return json.loads(r.read(32 << 20))
+    except (OSError, ValueError, EOFError):
+        raise Problem("The answer of the server could not be read.") from None
 
 
 def inside(name):
@@ -55,30 +89,278 @@ def inside(name):
     return p
 
 
-def catalogue():
-    source = None
+# ---- sources ----
+
+def address(text):
+    """As it is kept: without the parts that are added for each question"""
+    a = "".join(text.split())
+    if "://" not in a:
+        a = "https://" + a
+    if not is_list(a):
+        a = re.sub(r"/(advancedsearch(\.php)?|metadata|download|search|details)?/*([?#].*)?$", "", a)
+    u = urllib.parse.urlsplit(a)
+    if u.scheme not in ("https", "http") or not u.hostname or u.username:
+        raise Problem("This is not an address of a server.")
+    return a
+
+
+def is_list(a): return urllib.parse.urlsplit(a).path.lower().endswith(".json")
+
+
+def is_archive(a):
+    host = (urllib.parse.urlsplit(a).hostname or "").rstrip(".")
+    return host == "archive.org" or host.endswith(".archive.org")
+
+
+def settings():
+    """(own list shown?, addresses)"""
+    own, urls = True, []
     try:
-        m = re.search(r"(?m)^\s*catalogue\s*=\s*(\S.*?)\s*$", CONFIG.read_text())
-        source = m and m[1]
+        text = CONFIG.read_text()
     except (OSError, ValueError):
-        pass
-    try:
-        if source and "://" in source:
-            with fetch(source) as r:
-                text = r.read(8 << 20)
+        return own, urls
+    for k, v in re.findall(r"(?m)^\s*(own|source|catalogue)\s*=\s*(\S.*?)\s*$", text):
+        if k == "own":
+            own = v.lower() not in ("no", "off", "0")
+        elif v not in urls:
+            urls.append(v)
+    return own, urls
+
+
+def save(own, urls):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    new = CONFIG.with_name(CONFIG.name + ".new")
+    new.write_text("".join(["# Sources of the Store, see /usr/share/doc/zrn-xmb/store.md\n", "" if own else "own = no\n"]
+                           + [f"source = {u}\n" for u in urls]))
+    os.replace(new, CONFIG)
+
+
+class Source:
+    def __init__(self, url=None):
+        self.url, self.own = url, url is None
+        self.key = "own" if self.own else hashlib.sha1(url.encode()).hexdigest()[:8]
+        self.list = self.own or "://" not in url or is_list(url)
+        self.name = "Internet Archive" if self.own else (urllib.parse.urlsplit(url).netloc or url)
+
+    # -- a list --
+    def games(self):
+        if self.own or "://" not in self.url:
+            try:
+                d = json.loads(Path(self.url or OWN).expanduser().read_bytes())
+            except (OSError, ValueError):
+                raise Problem("The list of the Store could not be read.") from None
         else:
-            text = Path(source or OWN).expanduser().read_bytes()
-        d = json.loads(text)
-        base = d.get("base") or source or ""
-        games = {}
-        for g in d["games"]:
-            files = [{"url": urllib.parse.urljoin(base, f["url"]), "size": int(f["size"]), "sha1": f["sha1"].lower(),
-                      "into": str(inside(f["into"])) if f.get("into") else ".", "as": f.get("as")} for f in g["files"]]
-            if re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", g["id"]) and g["system"] in FOLDERS and files:
-                games[g["id"]] = dict(g, files=files, start=str(inside(g["start"])), name=clean(g["name"]))
-        return clean(d.get("name") or "Store"), games
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        raise Problem("The list of the Store could not be read.") from None
+            d = fetch_json(self.url)
+        try:
+            base, out = d.get("base") or self.url or "", []
+            self.name = clean(d.get("name") or self.name)
+            for g in d["games"]:
+                files = [file_of(f, base, strict=self.own) for f in g["files"]]
+                if g["system"] in FOLDERS and files:
+                    out.append(dict(g, id=f"{self.key}:{g['id']}", files=files, name=clean(g["name"]), source=self.name,
+                                    start=str(inside(g["start"])) if g.get("start") else None))
+            return out
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise Problem("The list of the Store could not be read.") from None
+
+    # -- a server --
+    def query(self, text, rows, page=1):
+        q = [("q", text or "*:*")] + [("fl[]", f) for f in ("identifier", "title", "system")]
+        d = fetch_json(self.url + "/advancedsearch.php?" + urllib.parse.urlencode(
+            q + [("rows", rows), ("page", page), ("output", "json")]))
+        try:
+            r = d["response"]
+            return int(r.get("numFound") or len(r["docs"])), [x for x in r["docs"] if isinstance(x.get("identifier"), str)]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise Problem("This server does not answer a search as expected.") from None
+
+    def item(self, ident):
+        m = fetch_json(self.url + "/metadata/" + urllib.parse.quote(ident, safe=""))
+        try:
+            return self.offers(ident, m)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return []
+
+    def offers(self, ident, m):
+        """One for each game among the files of an item"""
+        md, files = m.get("metadata") or {}, {}
+        for f in m.get("files") or []:
+            if f.get("source") not in ("derivative", "metadata") and not re.search(r"_archive\.torrent$", f["name"]):
+                files[str(inside(f["name"]))] = f
+        ext = {n: PurePosixPath(n).suffix.lower() for n in files}
+        cues = [n for n in files if ext[n] == ".cue"]
+        bins = [n for n in files if ext[n] == ".bin"]
+        groups = {n: [n] for n in files if ext[n] in ARCHIVES + IMAGES + (".exe",)}
+        for c in cues:
+            stem = PurePosixPath(c).stem.lower()
+            groups[c] = [c] + (bins if len(cues) == 1 else [b for b in bins if PurePosixPath(b).name.lower().startswith(stem)])
+        groups.update({b: [b] for b in bins if not cues})
+        if md.get("start") in files:  # a game that lies there unpacked
+            groups = {md["start"]: list(files)}
+        links = {n: [n] for n in files if ext[n] in TORRENT} if not groups else {}
+        groups = groups or links
+        magnet = md.get("magnet")
+        if not groups and isinstance(magnet, str):
+            groups = {"magnet": []}
+        out, title = [], clean(one(md.get("title")) or ident)
+        for n, names in groups.items():
+            system = system_of(md, title, ident, n)
+            got = [{"url": f"{self.url}/download/{urllib.parse.quote(ident, safe='')}/{urllib.parse.quote(x)}",
+                    "size": files[x].get("size"), "sha1": files[x].get("sha1"),
+                    "as": None if ext[x] in ARCHIVES + TORRENT and x != md.get("start") else x} for x in names]
+            got = got or [{"url": magnet}]
+            many = len(groups) > 1
+            out.append({"id": f"{self.key}:{ident}" + ("/" + n if many else ""), "system": system, "source": self.name,
+                        "name": clean(PurePosixPath(n).stem) if many else title, "files": [file_of(f, "") for f in got],
+                        "start": n if n == md.get("start") else None,
+                        "version": one(md.get("version")), "author": one(md.get("creator")),
+                        "about": re.sub(r"<[^>]*>|\s+", " ", one(md.get("description")) or ""), "licence": one(md.get("licenseurl"))})
+        return out
+
+    def find(self, text="", by_chance=False, system=None):
+        """(offers, items that were left out because their system is not known or not ours)"""
+        if self.list:
+            words = text.casefold().split()
+            return [g for g in self.games() if all(w in " ".join(str(g.get(k) or "") for k in ("name", "author", "about")).casefold()
+                                                   for w in words)], 0
+        page = 1
+        if by_chance:
+            total, _ = self.query("", 1)
+            page = random.randint(1, max(1, min(total, 10000) // ITEMS))
+        docs = self.query(text or system, ITEMS, page)[1]
+        if system and not text:  # not every server has the system in its words
+            docs = list({d["identifier"]: d for d in docs + self.query("", ITEMS)[1]}.values())
+        with ThreadPoolExecutor(8) as pool:
+            found = list(pool.map(self.try_item, [d["identifier"] for d in docs
+                                                  if not d.get("system") or normal(one(d["system"])) in FOLDERS]))
+        out = [g for games in found for g in games]
+        good = [g for g in out if g["system"] in FOLDERS]
+        return good, len(out) - len(good)
+
+    def try_item(self, ident):
+        try:
+            return self.item(ident)
+        except Problem:
+            return []
+
+    def get(self, rest):
+        for g in self.games() if self.list else self.item(rest.partition("/")[0]):
+            if g["id"] == f"{self.key}:{rest}":
+                return g
+        return None
+
+
+def one(v): return str(v[0]) if isinstance(v, list) and v else str(v) if v and not isinstance(v, (list, dict)) else None
+
+
+def normal(s):
+    s = re.sub(r"[^a-z0-9]", "", (s or "").lower())
+    return {"psx": "ps1", "psone": "ps1", "playstation": "ps1", "playstation1": "ps1", "playstation2": "ps2",
+            "playstation3": "ps3", "pc": "windows", "win": "windows", "win32": "windows", "win64": "windows"}.get(s, s)
+
+
+def system_of(md, title, ident, name):
+    """What the server says; else what the names say; else the kind of file"""
+    if md.get("system"):
+        s = normal(one(md["system"]))
+        return s if s in FOLDERS else None
+    subject = md.get("subject")
+    words = " ".join([name, title, ident, " ".join(map(str, subject)) if isinstance(subject, list) else str(subject or "")])
+    words = re.sub(r"[_\-./;,()\[\]]+", " ", words.lower())
+    for s, r in (("ps3", r"ps ?3|playstation ?3"), ("ps2", r"ps ?2|playstation ?2"),
+                 ("ps1", r"ps ?1|psx|psone|playstation(?: ?1)?(?! ?(?:[2-9]|vita|portable))"),
+                 ("windows", r"windows|win ?32|win ?64|pc")):
+        if re.search(rf"\b(?:{r})\b", words):
+            return s
+    return {".exe": "windows", ".pbp": "ps1", ".cso": "ps2", ".zso": "ps2"}.get(PurePosixPath(name).suffix.lower())
+
+
+def file_of(f, base, strict=False):
+    url = f["url"] if f["url"].startswith("magnet:") else urllib.parse.urljoin(base, f["url"])
+    path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+    sha1 = str(f.get("sha1") or "").lower()
+    if strict and not (f.get("size") and sha1) or sha1 and not re.fullmatch("[0-9a-f]{40}", sha1):
+        raise ValueError
+    kind = ("torrent" if url.startswith("magnet:") or path.lower().endswith(TORRENT) else
+            "file" if f.get("as") or not path.lower().endswith(ARCHIVES) else "archive")
+    return {"url": url, "size": int(f.get("size") or 0), "sha1": sha1, "kind": kind,
+            "into": str(inside(f["into"])) if f.get("into") else ".",
+            "as": str(inside(f.get("as") or PurePosixPath(path).name)) if kind == "file" else None}
+
+
+def sources():
+    own, urls = settings()
+    return ([Source()] if own else []) + [Source(u) for u in urls if not is_archive(u) or is_list(u)]
+
+
+def show_sources():
+    for s in sources():
+        print(json.dumps({"url": s.url or "https://archive.org", "name": s.name, "own": s.own, "list": s.list}))
+
+
+def source_add(text):
+    a, (own, urls) = address(text), settings()
+    if is_archive(a):  # its uploads are not checked by anybody: only our own list of it
+        save(True, urls)
+        print(json.dumps({"ok": True, "note": "The Internet Archive is shown with the checked list of the Store."}))
+        return
+    if a in urls:
+        raise Problem("This source is already in the list.")
+    if not allowed(a):
+        raise Problem("The server cannot be reached with http. Use https; http is only for your own network.")
+    s = Source(a)
+    n = len(s.games()) if s.list else s.query("", 1)[0]
+    save(own, urls + [a])
+    print(json.dumps({"ok": True, "note": f"{n} items found." if n != 1 else "1 item found."}))
+
+
+def source_remove(a):
+    own, urls = settings()
+    if a == "https://archive.org":
+        own = False
+    elif a in urls:
+        urls.remove(a)
+    else:
+        raise Problem("This source is not in the list.")
+    save(own, urls)
+    print(json.dumps({"ok": True}))
+
+
+def find(*a, by_chance=False):
+    a = list(a)
+    system = a[1] if a[:1] == ["--system"] and len(a) > 1 else None
+    text = " ".join(a[2:] if system else a).strip()
+    if system and system not in FOLDERS:
+        raise Problem("No such system.")
+
+    def ask(s):
+        try:
+            return (*s.find(text, by_chance, system), None)
+        except Problem as e:
+            return [], 0, f"{s.name}: {e}"
+        except (ValueError, TypeError, KeyError, AttributeError, OSError):
+            return [], 0, f"{s.name}: The answer of the server could not be read."
+    all_of_them = sources()
+    if not all_of_them:
+        raise Problem("There is no source. Add one under Sources.")
+    with ThreadPoolExecutor(6) as pool:
+        got = list(pool.map(ask, all_of_them))
+    offers = [g for games, _, _ in got for g in games if not system or g["system"] == system]
+    if by_chance:
+        random.shuffle(offers)
+        offers = offers[:30]
+    else:
+        offers.sort(key=lambda g: g["name"].casefold())
+    for g in offers:
+        print(json.dumps({"id": g["id"], "name": g["name"], "system": g["system"], "source": g["source"],
+                          **{k: clean(g.get(k) or "") for k in ("version", "author", "about", "licence")},
+                          "torrent": any(f["kind"] == "torrent" for f in g["files"]),
+                          "size": sum(f["size"] for f in g["files"]), "game": installed(g)}))
+    left = sum(n for _, n, _ in got)
+    trouble = [t for _, _, t in got if t] + ([f"{left} {'title is' if left == 1 else 'titles are'} not shown: the system is not known or not supported."]
+                                             if left and not offers else [])
+    if trouble:
+        print(json.dumps({"trouble": "\n".join(trouble)}))
 
 
 def clean(s):
@@ -86,41 +368,45 @@ def clean(s):
 
 
 def home_of(g):
-    name = re.sub(r'[<>:"/\\|?*]', "", g["name"]).strip(" .") or g["id"]
+    name = re.sub(r'[<>:"/\\|?*]', "", g["name"]).strip(" .")[:120].strip() or re.sub(r"\W+", "-", g["id"])
     return GAMES / FOLDERS[g["system"]] / name
+
+
+def mark_of(d):
+    try:
+        m = json.loads((d / MARK).read_text())
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def installed(g):
     """The id in the list of games when it is there"""
     d = home_of(g)
-    try:
-        m = json.loads((d / MARK).read_text())
-        return m["game"] if m["id"] == g["id"] and (d / g["start"]).is_file() else None
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
-def show():
-    name, games = catalogue()
-    for g in games.values():
-        print(json.dumps({"id": g["id"], "name": g["name"], "system": g["system"], "source": name,
-                          **{k: clean(g.get(k) or "") for k in ("version", "author", "about", "licence")},
-                          "size": sum(f["size"] for f in g["files"]), "game": installed(g)}))
+    m = mark_of(d)
+    return m.get("game") if m.get("id") == g["id"] and m.get("start") and (d / m["start"]).exists() else None
 
 
 last = 0.0
 
 
-def progress(done, total, name, now=False):
+def progress(done, total, name, now=False, text=None):
     global last
     if now or time.monotonic() - last > 0.25:
         last = time.monotonic()
-        print(json.dumps({"event": "progress", "done": done, "total": total, "name": name}), flush=True)
+        print(json.dumps({"event": "progress", "done": done, "total": total, "name": name,
+                          **({"text": text} if text else {})}), flush=True)
+
+
+def room_left(where):
+    if shutil.disk_usage(where).free < SPARE:
+        raise Problem("There is not enough free space.")
 
 
 def download(f, to, before, total, name):
     sha, done = hashlib.sha1(), 0
     with fetch(f["url"]) as r, open(to, "wb") as out:
+        size = f["size"] or int(getattr(r, "headers", {}).get("Content-Length") or 0)
         while True:
             try:
                 data = r.read(1 << 18)
@@ -129,21 +415,98 @@ def download(f, to, before, total, name):
             if not data:
                 break
             done += len(data)
-            if done > f["size"]:
+            if f["size"] and done > f["size"]:
                 break
             sha.update(data)
             out.write(data)
-            progress(before + done, total, name)
-    if done != f["size"] or sha.hexdigest() != f["sha1"]:
+            if done >> 18 & 63 == 0:
+                room_left(to.parent)
+            progress(before + done, max(total, before + size), name)
+    if size and done != size or f["sha1"] and sha.hexdigest() != f["sha1"]:
         raise Problem("The downloaded file is damaged or not the expected one. It was deleted.")
 
 
+def torrent(f, to, work, name):
+    """Everything in it, with transmission-cli, which checks each piece. It stops when all is there."""
+    if not shutil.which("transmission-cli"):
+        raise Problem("Torrents need the program transmission-cli.")
+    link = f["url"]
+    if link.startswith("magnet:"):
+        if not re.search(r"[?&]xt=urn:bt(ih|mh):[0-9a-zA-Z]+", link):
+            raise Problem("This magnet link is not valid.")
+    else:
+        link = str(work / "it.torrent")
+        download(dict(f), Path(link), 0, f["size"], name)
+    ready, script = work / "ready", work / "ready.sh"
+    script.write_text('#!/bin/sh\n: > "$(dirname "$0")/ready"\n')
+    script.chmod(0o700)
+    to.mkdir(exist_ok=True)
+    p = subprocess.Popen(["transmission-cli", "-g", str(work / "transmission"), "-w", str(to), "-f", str(script), "-M", "-u", "50",
+                          link], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    os.set_blocking(p.stdout.fileno(), False)
+    text, part, moved = "", 0.0, time.monotonic()
+    try:
+        while not ready.exists():
+            data = p.stdout.read()
+            if data:
+                text = (text + data.decode("utf-8", "replace"))[-4000:]
+                line = re.split(r"[\r\n]+", text.rstrip("\r\n"))[-1]
+                m = re.search(r"Progress: *([\d.]+)%(?:.*?from (\d+) of \d+ peers? \(([^)]*)\))?", line)
+                if m:
+                    if float(m[1]) > part:
+                        part, moved = float(m[1]), time.monotonic()
+                    progress(int(part * 10), 1000, name, text=f"{name}   {part:g}%" +
+                             (f"   {m[2]} {'peer' if m[2] == '1' else 'peers'}   {m[3]}" if m[2] else ""))
+                elif line.startswith("Seeding"):
+                    break
+            if p.poll() is not None:
+                if ready.exists():
+                    break
+                raise Problem("The torrent could not be downloaded.")
+            if time.monotonic() - moved > PATIENCE:
+                raise Problem("Nobody offers this torrent at the moment.")
+            room_left(to)
+            time.sleep(0.25)
+    finally:
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+        p.stdout.close()
+
+
 def unpack(archive, to, limit, name):
+    """limit: bytes, or None for as much as there is room"""
+    if limit is None:
+        limit = shutil.disk_usage(to).free - SPARE
+    if not zipfile.is_zipfile(archive):
+        with open(archive, "rb") as f:
+            head = f.read(6)
+        if head[:4] not in (b"7z\xbc\xaf", b"Rar!"):
+            raise Problem("The archive cannot be unpacked.")
+        # bsdtar refuses absolute names, ".." and writing through links by itself
+        p = subprocess.Popen(["bsdtar", "-xf", str(archive), "-C", str(to), "--no-same-owner", "--no-same-permissions"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            while p.poll() is None:
+                progress(0, 0, f"Installing {name}")
+                room_left(to)
+                time.sleep(0.2)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        if p.returncode:
+            raise Problem("The archive cannot be unpacked.")
+        return
     with zipfile.ZipFile(archive) as z:
         entries = [i for i in z.infolist() if not i.is_dir()]
         total, done = sum(i.file_size for i in entries), 0
         if total > limit:
-            raise Problem("The archive is larger than the catalogue says.")
+            raise Problem("The archive is larger than expected, or there is not enough free space.")
         for i in entries:
             p = to / inside(i.filename)
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -151,60 +514,105 @@ def unpack(archive, to, limit, name):
                 while data := src.read(1 << 20):
                     done += len(data)
                     if done > limit:
-                        raise Problem("The archive is larger than the catalogue says.")
+                        raise Problem("The archive is larger than expected, or there is not enough free space.")
                     out.write(data)
                     progress(done, total, f"Installing {name}")
 
 
+def program_in(new, g):
+    """(system, file or folder to start) in what was downloaded"""
+    if g.get("start"):
+        if not (new / g["start"]).is_file():
+            raise Problem("The download does not have the program of the game.")
+        return g["system"], g["start"]
+    r = subprocess.run(["zrn-games", "scan", str(new.parent)], capture_output=True, timeout=600)
+    found = []
+    for line in r.stdout.decode("utf-8", "replace").splitlines():
+        try:
+            j = json.loads(line)
+            if j.get("event") == "game" and j["system"] in FOLDERS:
+                found.append((j["system"] == g["system"], j["sure"], j["size"], j["system"], os.path.relpath(j["path"], new)))
+        except (ValueError, KeyError, TypeError):
+            continue
+    found = [x for x in found if not x[4].startswith("..") and x[4] != "."]
+    if found:
+        return max(found)[3:]
+    # Not known by its contents: the largest file of the right kind
+    kinds = (".exe",) if g["system"] == "windows" else (".cue", ".m3u") + IMAGES + (".bin",)
+    files = [p for p in new.rglob("*") if p.suffix.lower() in kinds and p.is_file() and not p.is_symlink()]
+    side = re.compile(r"unins|setup|install|redist|crash|update|config", re.I)
+    files.sort(key=lambda p: (p.suffix.lower() in (".cue", ".m3u"), not side.search(p.stem), p.stat().st_size))
+    if not files:
+        raise Problem("No game was found in the download. It was deleted.")
+    return g["system"], str(files[-1].relative_to(new))
+
+
 def install(wanted):
-    _, games = catalogue()
-    g = games.get(wanted)
-    if not g:
+    key, _, rest = wanted.partition(":")
+    source = next((s for s in sources() if s.key == key), None)
+    g = source.get(rest) if source else None
+    if not g or g["system"] not in FOLDERS:
         raise Problem("The Store does not have this game any more.")
     if installed(g):
         raise Problem("This game is already installed.")
-    final, name = home_of(g), g["name"]
-    if final.exists() and not (final / MARK).is_file():
-        raise Problem(f"There is already a folder {final.name}. Rename it first.")
-    final.parent.mkdir(parents=True, exist_ok=True)
+    name = g["name"]
+
+    def free(final):
+        m = mark_of(final)
+        if final.exists() and (m.get("id") != g["id"]):
+            raise Problem(f"There is already a folder {final.name}. Rename it first.")
+    free(home_of(g))
+    GAMES.mkdir(parents=True, exist_ok=True)
     total, room = sum(f["size"] for f in g["files"]), int(g.get("unpacked") or 0)
-    limit = max(room * 2, 64 << 20)
-    if shutil.disk_usage(final.parent).free < total + room + (200 << 20):
+    limit = max(room * 2, 64 << 20) if room else None
+    if shutil.disk_usage(GAMES).free < total + room + SPARE:
         raise Problem("There is not enough free space.")
 
     def stop(*_):
         raise Cancelled
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    work = Path(tempfile.mkdtemp(dir=final.parent, prefix=".zrn-store-"))  # hidden: not searched for games
+    work = Path(tempfile.mkdtemp(dir=GAMES, prefix=".zrn-store-"))  # hidden: not searched for games
     try:
-        new, before = work / "new", 0
-        new.mkdir()
+        new, before = work / "all/new", 0
+        new.mkdir(parents=True)
         progress(0, total, name, True)
         for n, f in enumerate(g["files"]):
-            part = work / str(n)
+            part, into = work / str(n), new / f["into"]
+            into.mkdir(parents=True, exist_ok=True)
+            if f["kind"] == "torrent":
+                torrent(f, into, work, name)
+                inner = [p for p in into.rglob("*") if p.is_file()]
+                packed = [p for p in inner if p.suffix.lower() in ARCHIVES]
+                if len(packed) == 1 and packed[0].stat().st_size * 2 > sum(p.stat().st_size for p in inner):
+                    unpack(packed[0], packed[0].parent, limit, name)
+                    packed[0].unlink()
+                continue
             download(f, part, before, total, name)
             before += f["size"]
-            into = new / f["into"]
-            into.mkdir(parents=True, exist_ok=True)
-            if f["as"]:
-                os.replace(part, into / inside(f["as"]).name)
+            if f["kind"] == "file":
+                to = into / f["as"]
+                to.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(part, to)
             else:
                 unpack(part, into, limit, name)
                 part.unlink()
-        if not (new / g["start"]).is_file():
-            raise Problem("The archive does not have the program of the game.")
+        progress(0, 0, f"Installing {name}", True)
+        g["system"], start = program_in(new, g)
+        final = home_of(g)
+        free(final)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # the rest takes a moment and is not left half done
+        final.parent.mkdir(parents=True, exist_ok=True)
         if final.exists():  # ours, but incomplete
             shutil.rmtree(final)
         os.rename(new, final)
-        r = subprocess.run(["zrn-games", "add", str(final / g["start"]), name], capture_output=True, text=True, timeout=120)
+        r = subprocess.run(["zrn-games", "add", str(final / start), name], capture_output=True, text=True, timeout=120)
         try:
             game = json.loads(r.stdout.splitlines()[-1])["id"]
         except (ValueError, KeyError, IndexError, TypeError):
             shutil.rmtree(final, ignore_errors=True)
             raise Problem("The game could not be added to the list.") from None
-        (final / MARK).write_text(json.dumps({"id": g["id"], "game": game, "version": g.get("version")}))
+        (final / MARK).write_text(json.dumps({"id": g["id"], "game": game, "start": start, "version": g.get("version")}))
         print(json.dumps({"ok": True, "game": game}))
     except (zipfile.BadZipFile, NotImplementedError, EOFError, RuntimeError):
         raise Problem("The archive cannot be unpacked.") from None
@@ -213,10 +621,15 @@ def install(wanted):
 
 
 def main(a):
-    if a == ["list"]:
-        show()
-    elif len(a) == 2 and a[0] == "install":
-        install(a[1])
+    one_more = {"install": install, "source-add": source_add, "source-remove": source_remove}
+    if a[:1] == ["find"]:
+        find(*a[1:])
+    elif a == ["random"]:
+        find(by_chance=True)
+    elif a == ["sources"]:
+        show_sources()
+    elif len(a) == 2 and a[0] in one_more:
+        one_more[a[0]](a[1])
     else:
         print(__doc__.strip(), file=sys.stderr)
         return 2

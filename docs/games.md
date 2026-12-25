@@ -228,15 +228,4 @@ always holds its newest build, so keep the downloaded file.
 exclusively, or skips. The VM script adds what needs keys nobody holds.
 
 ## Store
-
-Game > Store lists games that may be shared freely, downloads them to `~/Games/<system>/<name>`
-and adds them to the list. `games/zrn-store` does the work, `src/shell/store.c` shows it.
-The catalogue is `/usr/share/zrn-xmb/store.json` (from `games/store.json`): items of the Internet
-Archive that were checked one by one, since the licence an uploader ticks there says little.
-Another one, a file or an https address in the same format, goes into
-`~/.config/zrn-xmb/store.conf`:
-
-    catalogue = https://example.org/store.json
-
-Only https; every file must have the size and SHA-1 of the catalogue; `.zip` files are unpacked,
-with `"as"` a file is taken as it is. Only add what its makers allow to be shared.
+See store.md.

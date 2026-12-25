@@ -221,9 +221,14 @@ static const char *const keys[SETS][KEY_ROWS] = {
     {"!@#$%^&()_", "+=[]{};~`'", "€£§°²³µ«»·", "¡¿®©™–…×÷¢"},
     {"äöüßàáâãåæ", "çèéêëìíîïñ", "òóôõøœùúûý", "ăąćčęłńşśž"}};
 
+/* The last two rows of letters in an address. */
+static const char *const address_keys[2] = {"asdfghjkl-", "zxcvbnm./:"};
+
 void key_label(int row, int col, char out[8])
 {
-    gunichar c = g_utf8_get_char(g_utf8_offset_to_pointer(keys[page.set][row], col));
+    const char *signs = page.address && page.set == 0 && row >= KEY_ROWS - 2 ? address_keys[row - (KEY_ROWS - 2)]
+                                                                             : keys[page.set][row];
+    gunichar c = g_utf8_get_char(g_utf8_offset_to_pointer(signs, col));
     if (page.shift && page.set != 1 && c != 0xdf) /* there is no single capital sharp s in common use */
         c = g_unichar_toupper(c);
     out[g_unichar_to_utf8(c, out)] = 0;
@@ -245,8 +250,15 @@ void text_show(const char *title, const char *initial, TextDone done, const char
     page.at = page.text->len;
     page.row = 1;
     page.col = page.set = page.shift = 0;
+    page.address = false;
     page.text_done = done;
     show();
+}
+
+void address_show(const char *title, const char *initial, TextDone done, const char *arg)
+{
+    text_show(title, initial, done, arg);
+    page.address = true;
 }
 
 bool page_wants_text(void) { return page.open && page.kind == PAGE_TEXT; }
@@ -258,7 +270,7 @@ static void insert(const char *s)
         if (c == (gunichar)-1 || c == (gunichar)-2)
             return;
         int n = g_utf8_skip[(unsigned char)*s];
-        if (!g_unichar_isprint(c) || c == '/' || page.text->len + n > NAME_BYTES)
+        if (!g_unichar_isprint(c) || (c == '/' && !page.address) || page.text->len + n > NAME_BYTES)
             continue;
         g_string_insert_len(page.text, page.at, s, n);
         page.at += n;

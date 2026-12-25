@@ -36,6 +36,7 @@ void progress_update(float part, const char *status);
 /* ---- text entry ---- */
 typedef void (*TextDone)(const char *text, const char *arg);
 void text_show(const char *title, const char *initial, TextDone done, const char *arg);
+void address_show(const char *title, const char *initial, TextDone done, const char *arg); /* of a server */
 typedef enum {
     EDIT_TEXT, EDIT_OK, EDIT_CANCEL, EDIT_BACKSPACE, EDIT_DELETE, EDIT_LEFT, EDIT_RIGHT, EDIT_HOME, EDIT_END
 } EditKey;
