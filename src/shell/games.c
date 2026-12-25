@@ -253,6 +253,8 @@ static void choose_program(const char *id, int n)
     proc_run(ARGV(TOOL, "programs", id), 60000, got_programs, NULL);
 }
 
+static void act_program(Item *it) { choose_program(it->arg, 0); }
+
 static void game_options(Item *it)
 {
     panel_add(tr("explore_category_game/msg_game_start", "Start"), false, start, it->arg, 0);
@@ -423,6 +425,8 @@ static void populate_system(Level *l)
         it->arg = g_strdup(S(g, "id"));
         it->activate = act_start;
         it->options = game_options;
+        if (!strcmp(l->arg, "windows"))
+            it->square = act_program;
         const char *icon = S(g, "icon");
         bool picture = g_path_is_absolute(icon);
         item_icon(it, picture ? IMG_PHOTO : *icon ? IMG_THEME : IMG_BUILTIN, *icon ? icon : "windows-game",

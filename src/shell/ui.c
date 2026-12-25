@@ -527,6 +527,10 @@ void ui_button(Button b, bool repeat)
 {
     if (app.mode == MODE_HIDDEN || app.now < deaf_until)
         return;
+    if (b == B_SPACE) {
+        const Item *on = ui.dlg.open || ui.panel.open || page_open() ? NULL : ui_selected();
+        b = on && on->square ? B_SQUARE : B_CROSS;
+    }
     if (ui.launching) {
         if (b == B_CIRCLE && !repeat && !gameboot_locked()) /* stop waiting; the app is not killed */
             ui_launch_done();
@@ -599,7 +603,13 @@ void ui_button(Button b, bool repeat)
         }
         break;
     case B_SQUARE:
+        if (it && it->square && !repeat) {
+            audio_play(SND_OPTION);
+            it->square(it);
+        }
+        break;
     case B_START:
+    case B_SPACE:
     case B_NONE:
         break;
     }

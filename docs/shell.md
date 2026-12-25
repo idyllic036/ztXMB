@@ -18,9 +18,10 @@ menu-over-app and "Quit Game".
 | | Keyboard | Gamepad | Mouse |
 |---|---|---|---|
 | move | arrows, Page Up/Down | d-pad, left stick | wheel, click |
-| confirm | Enter, Space | A / cross | left click |
+| confirm | Enter, Space (not on a Windows game) | A / cross | left click |
 | back | Esc, Backspace | B / circle | side button |
 | options | Menu, Tab | Y / triangle | right click |
+| choose the program of a Windows game | Space | X / square | |
 | menu over an app | Super (compositor) | Guide | |
 
 In the text entry a keyboard types; on a gamepad square deletes, triangle is a

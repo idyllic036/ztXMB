@@ -395,7 +395,8 @@ static Button button_of(xkb_keysym_t k)
     case XKB_KEY_Down: case XKB_KEY_KP_Down: return B_DOWN;
     case XKB_KEY_Left: case XKB_KEY_KP_Left: return B_LEFT;
     case XKB_KEY_Right: case XKB_KEY_KP_Right: return B_RIGHT;
-    case XKB_KEY_Return: case XKB_KEY_KP_Enter: case XKB_KEY_space: return B_CROSS;
+    case XKB_KEY_Return: case XKB_KEY_KP_Enter: return B_CROSS;
+    case XKB_KEY_space: return B_SPACE;
     case XKB_KEY_Escape: case XKB_KEY_BackSpace: case XKB_KEY_XF86Back: return B_CIRCLE;
     case XKB_KEY_Menu: case XKB_KEY_Tab: return B_TRIANGLE;
     case XKB_KEY_Prior: return B_PAGE_UP;

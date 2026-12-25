@@ -14,6 +14,7 @@ struct Item {
     IconRef icon;
     void (*activate)(Item *it);   /* cross */
     void (*options)(Item *it);    /* triangle: fills and shows the panel */
+    void (*square)(Item *it);     /* square and the space bar; may be NULL */
     char *arg;              /* owned payload */
     int num;
     bool submenu;           /* opens another column: small arrow */

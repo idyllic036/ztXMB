@@ -11,7 +11,8 @@
 typedef enum {
     B_NONE, B_UP, B_DOWN, B_LEFT, B_RIGHT,
     B_CROSS, B_CIRCLE, B_TRIANGLE, B_PAGE_UP, B_PAGE_DOWN,
-    B_SQUARE, B_START  /* text entry only */
+    B_SQUARE, B_START, /* text entry; square also does Item.square */
+    B_SPACE            /* the space bar: Item.square, else like cross */
 } Button;
 
 typedef enum {
