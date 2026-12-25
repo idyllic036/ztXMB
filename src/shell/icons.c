@@ -80,7 +80,7 @@ static const struct { const char *name, *svg; } icons[] = {
 static const char *const alias[][2] = {
     {"power-save", "power"}, {"set-network", "network"}, {"set-game", "game"}, {"set-system", "info"},
     {"folder-photo", "folder"}, {"folder-music", "folder"}, {"folder-video", "folder"},
-    {"game-folder", "folder"}, {"file-manager", "folder"},
+    {"game-folder", "folder"}, {"file-manager", "folder"}, {"store", "folder"},
 };
 
 bool icon_is_mark(const char *name)
@@ -125,6 +125,7 @@ static const char *const roles[][2] = {
     {"folder-video", "item.video_album"},
     {"game-folder", "item.game_folder"},
     {"file-manager", "item.folder"},
+    {"store", "item.store"},
     {"file-photo", "item.photo"},
     {"file-music", "item.music"},
     {"file-video", "item.video"},

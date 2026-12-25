@@ -79,7 +79,7 @@ def mounted(o):
 
 def describe(all_, path, o):
     d, where = all_[prop(o, BLOCK, "Drive")], mounted(o)
-    name = prop(o, BLOCK, "IdLabel") or prop(o, PART, "Name") or \
+    name = prop(o, BLOCK, "IdLabel") or \
         " ".join((prop(d, DRIVE, "Vendor", "") + " " + prop(d, DRIVE, "Model", "")).split()) or "USB"
     size, free, ro = prop(o, BLOCK, "Size", 0), 0, bool(prop(o, BLOCK, "ReadOnly", False))
     if where:

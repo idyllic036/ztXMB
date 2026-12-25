@@ -155,6 +155,82 @@ class Find(Base):
         for bad in (b"nonsense\n", b'{"path": 1, "add": true}\n', b'{"path": "../x", "add": true}\n'):
             self.tool("zrn-games", "choose", stdin=bad, code=1)
 
+    def mounted(self, *drives):
+        """What lsblk says: (folder, id, label)"""
+        rows = [{"mountpoints": [None], "vendor": "ACME ", "model": "Disk", "children": [
+            {"mountpoints": [str(self.media / f)], "partuuid": u, "uuid": "x", "label": label}]} for f, u, label in drives]
+        (self.home / "lsblk.json").write_text(json.dumps({"blockdevices": rows}))
+        stub = self.home / "bin/lsblk"
+        stub.write_text(f"#!/bin/sh\ncat '{self.home}/lsblk.json'\n")
+        stub.chmod(0o755)
+
+    def test_drive_is_known_by_its_id(self):
+        def games():
+            return {g["name"]: g for g in self.tool("zrn-games", "list")}
+
+        def add(sure=True):
+            lines = "".join(json.dumps({"path": g["path"], "name": g["name"], "add": True}) + "\n"
+                            for g in self.scan()[0].values()).encode()
+            return self.tool("zrn-games", "choose", stdin=lines)[0]["added"]
+
+        def programs(gid):
+            return {p["name"]: p for p in self.tool("zrn-games", "programs", gid)}
+
+        put(self.drive / "Celeste/Celeste.exe")
+        put(self.drive / "Celeste/Other.exe")
+        put(self.drive / "Celeste/steam_api.dll")
+        put(self.drive / "gt4.iso", T.iso({"SYSTEM.CNF": b"BOOT2 = cdrom0:\\SCES_517.19;1\r\n"}))
+        self.mounted(("STICK", "id-1", "STICK"))
+        self.assertEqual(add(), 2)
+        first = games()
+        self.assertEqual({(g["ready"] or not g["away"], g["drive"], g["drive_id"]) for g in first.values()},
+                         {(True, "STICK", "id-1")})
+        ids = {n: g["id"] for n, g in first.items()}
+        win = ids["Celeste"]
+        other = str(self.drive / "Celeste/Other.exe")
+        self.tool("zrn-games", "program", win, other)
+        # Renamed: the same games, settings and ids at the new place
+        shutil.move(self.drive, self.media / "GAMES")
+        self.mounted(("GAMES", "id-1", "GAMES"))
+        now = games()
+        self.assertEqual({n: g["id"] for n, g in now.items()}, ids)
+        self.assertEqual({(g["away"], g["drive"]) for g in now.values()}, {(False, "GAMES")})
+        self.assertEqual(now["Celeste"]["path"], str(self.media / "GAMES/Celeste/Celeste.exe"))
+        self.assertEqual({n for n, p in programs(win).items() if p["chosen"]}, {"Other.exe"})
+        self.assertEqual({p["path"].split("/")[-3] for p in programs(win).values()}, {"GAMES"})
+        self.drive = self.media / "GAMES"
+        self.assertEqual({(g["added"], g["new"]) for g in self.scan()[0].values()}, {(True, False)})
+        # Another drive that has the old name now, with a game at the same place
+        put(self.media / "STICK/Celeste/Celeste.exe")
+        put(self.media / "STICK/Celeste/steam_api.dll")
+        self.drive = self.media / "STICK"
+        self.mounted(("STICK", "id-2", "STICK"))
+        self.assertEqual({(g["away"], g["why"]) for g in games().values()}, {(True, "Connect the drive GAMES.")})
+        self.assertEqual({(g["added"], g["new"]) for g in self.scan()[0].values()}, {(False, True)})
+        self.assertEqual(add(), 1)
+        rows = [g for g in self.tool("zrn-games", "list") if g["name"] == "Celeste"]
+        self.assertEqual({(g["id"] == win, g["away"], g["drive_id"]) for g in rows}, {(True, True, "id-1"), (False, False, "id-2")})
+        self.assertEqual(rows[0]["id"] != rows[1]["id"], True)
+        # Both at once
+        self.mounted(("STICK", "id-2", "STICK"), ("GAMES", "id-1", "GAMES"))
+        self.assertEqual({g["away"] for g in self.tool("zrn-games", "list")}, {False})
+        # No name: the maker's instead of a long number
+        shutil.move(self.media / "GAMES", self.media / "3f0424af-7c40")
+        self.mounted(("3f0424af-7c40", "id-1", None))
+        self.assertEqual({g["drive"] for g in games().values() if g["drive_id"] == "id-1"}, {"ACME Disk"})
+
+    def test_older_list_learns_the_id(self):
+        put(self.drive / "Celeste/Celeste.exe")
+        self.tool("zrn-games", "add", self.drive / "Celeste/Celeste.exe", "Celeste")
+        self.assertEqual([g["drive_id"] for g in self.tool("zrn-games", "list")], [None])
+        old = self.tool("zrn-games", "list")[0]["id"]
+        self.mounted(("STICK", "id-1", "STICK"))
+        self.tool("zrn-games", "list")
+        shutil.move(self.drive, self.media / "NEW")
+        self.mounted(("NEW", "id-1", "NEW"))
+        g = self.tool("zrn-games", "list")[0]
+        self.assertEqual((g["id"], g["drive"], g["away"]), (old, "NEW", False))
+
     def test_hostile(self):
         d = self.drive
         put(d / "Hades/$(touch pwned);x/Hades.exe")

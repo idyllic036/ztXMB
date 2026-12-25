@@ -1,4 +1,5 @@
 #include "games.h"
+#include "store.h"
 #include "gameboot.h"
 #include "apps.h"
 #include "drives.h"
@@ -56,7 +57,7 @@ static void changed(void)
 
 static DriveState away(const Json *g, const char **why)
 {
-    return json_true(g, "away") ? drives_state(S(g, "drive"), why) : DRIVE_AWAY;
+    return json_true(g, "away") ? drives_state(S(g, "drive_id"), S(g, "drive"), why) : DRIVE_AWAY;
 }
 
 bool games_searching(void)
@@ -233,6 +234,7 @@ static void start(const char *id, int n)
 }
 
 static void act_start(Item *it) { start(it->arg, 0); }
+void games_start(const char *id) { start(id, 0); }
 
 static void kill_game(const char *id, int n)
 {
@@ -541,6 +543,7 @@ void games_populate(Level *l)
         it->activate = act_add;
         item_icon(it, IMG_BUILTIN, "add", NULL);
     }
+    store_add_entry(l);
     files_add_entry(l);
     drives_add_items(l, MEDIA_GAME);
     for (unsigned i = 0; systems && i < systems->kids->len; i++) {

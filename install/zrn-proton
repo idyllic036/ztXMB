@@ -12,6 +12,14 @@ import fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+_here = os.path.dirname(os.path.realpath(__file__))
+for _d in (_here, _here + "/../games", "/usr/share/zrn-xmb"):
+    if os.path.isfile(_d + "/zrn_media.py"):
+        sys.path.insert(0, _d)
+        break
+from zrn_media import Media
+
 HOME = Path.home()
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "zrn-xmb"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "zrn-xmb/exe-icons"
@@ -22,6 +30,7 @@ PROTON_ROOT = Path(os.environ.get("ZRN_PROTON_ROOT") or "/opt/zrn-proton")
 DB = DATA / "games.json"
 SKIP = re.compile(r"unins|setup|install|redist|crash|report|dxweb|dotnet|vc_?red|helper|updater|"
                   r"directx|config|settings|server|benchmark|easyanticheat|battleye", re.I)
+media = Media(MEDIA, DATA)
 BINDIRS = {"bin", "binaries", "win64", "win32", "x64", "x86", "game", "build"}
 
 
@@ -99,14 +108,15 @@ def scan():
 
 def icon(exe):
     out = CACHE / f"{key(exe)}.png"
+    now = media.real(exe)
     miss = out.with_suffix(".none")
     if out.exists():
         return str(out)
-    if miss.exists() or not shutil.which("wrestool"):
+    if miss.exists() or not now or not now.is_file() or not shutil.which("wrestool"):
         return None
     CACHE.mkdir(parents=True, exist_ok=True)
     try:
-        ico = subprocess.run(["wrestool", "-x", "-t14", str(exe)], capture_output=True, timeout=10).stdout
+        ico = subprocess.run(["wrestool", "-x", "-t14", str(now)], capture_output=True, timeout=10).stdout
         import io
         from PIL import Image
         im = Image.open(io.BytesIO(ico))
@@ -129,17 +139,18 @@ def entries():
     db = load()
     seen = set()
     for exe, name in db["added"].items():
-        d = drive(Path(exe))
-        if Path(exe).is_file() or d and not d.is_mount():  # not connected: it comes back
+        real = media.real(exe)
+        if not real or real.is_file():  # not connected: it comes back
             seen.add(exe)
             yield name, Path(exe)
-    for name, exe in scan():
-        if str(exe) not in seen and str(exe) not in db["hidden"]:
+    taken = {GAMES / Path(e).relative_to(GAMES).parts[0] for e in seen if Path(e).is_relative_to(GAMES)}
+    for name, exe in scan():  # a folder with a program that was chosen by hand is done
+        if str(exe) not in seen and GAMES / exe.relative_to(GAMES).parts[0] not in taken and str(exe) not in db["hidden"]:
             yield name, exe
 
 
 def folder_of(exe):
-    """The game's folder: above bin, x64 and the like"""
+    """exe: where it is now. The game's folder: above bin, x64 and the like"""
     d = exe.parent
     tops = {HOME, GAMES, MEDIA, drive(exe)}
     while d.name.lower() in BINDIRS and d.parent not in tops and d.parent != d.parent.parent:
@@ -149,7 +160,10 @@ def folder_of(exe):
 
 def programs(exe):
     """Every program in the game's folder, those at the top first"""
-    top, found = folder_of(exe), []
+    real = media.real(exe)
+    if not real:
+        sys.exit("zrn-proton: the drive of this game is not connected")
+    top, found = folder_of(real), []
     for root, dirs, files in os.walk(top):
         deep = len(Path(root).relative_to(top).parts)
         dirs[:] = sorted(d for d in dirs if not d.startswith(".")) if deep < 5 else []
@@ -161,8 +175,15 @@ def programs(exe):
 
 def chosen(exe):
     """What is started for this game"""
-    other = load()["program"].get(str(exe))
-    return Path(other) if isinstance(other, str) and Path(other).is_file() else exe
+    other, real = load()["program"].get(str(exe)), media.real(exe)
+    there = media.real(other) if isinstance(other, str) else None
+    return there if there and there.is_file() else real
+
+
+def same_drive(exe, now):
+    """The path to remember for a program that is now at "now", on the drive of exe"""
+    at, there = media.split(exe), media.split(now)
+    return media.root / at[0] / there[1] if at and there else now
 
 
 def environment(exe):
@@ -174,8 +195,9 @@ def environment(exe):
     pfx = prefix(exe)
     pfx.mkdir(parents=True, exist_ok=True)
     more = {}
-    if drive(exe):  # umu shows its container only the folder of the program; the game may be above it
-        paths = [os.environ.get("PRESSURE_VESSEL_FILESYSTEMS_RW"), str(drive(exe))]
+    now = media.real(exe)
+    if now and drive(now):  # umu shows its container only the folder of the program; the game may be above it
+        paths = [os.environ.get("PRESSURE_VESSEL_FILESYSTEMS_RW"), str(drive(now))]
         more["PRESSURE_VESSEL_FILESYSTEMS_RW"] = ":".join(filter(None, paths))
     return dict(os.environ, **more, WINEPREFIX=str(pfx), PROTONPATH=str(p),
                 GAMEID=os.environ.get("GAMEID", "umu-default"), STORE="none")
@@ -185,7 +207,8 @@ def pidfile(exe): return RUN / f"{key(exe)}.pid"
 
 
 def run(exe, args):
-    if not exe.is_file():
+    real = media.real(exe)
+    if not real or not real.is_file():
         sys.exit(f"zrn-proton: not found: {exe}")
     env = environment(exe)
     it = chosen(exe)
@@ -241,7 +264,8 @@ def main(a):
         return kill(norm(a[1]))
     elif cmd == "add" and len(a) in (2, 3):
         exe = norm(a[1])
-        if not exe.is_file() or exe.suffix.lower() not in (".exe", ".msi"):
+        real = media.real(exe)
+        if not real or not real.is_file() or exe.suffix.lower() not in (".exe", ".msi"):
             sys.exit(f"zrn-proton: not a Windows program: {exe}")
         with edit() as db:
             db["added"][str(exe)] = a[2] if len(a) == 3 else exe.stem
@@ -250,17 +274,20 @@ def main(a):
         exe = norm(a[1])
         top, all_ = programs(exe)
         now = chosen(exe)
-        for p in all_ if exe in all_ else [exe] + all_:
+        real = media.real(exe)
+        for p in all_ if real in all_ else [real] + all_:
             name = str(p.relative_to(top)) if p.is_relative_to(top) else p.name
             print(json.dumps({"path": str(p), "name": name, "chosen": p == now}))
     elif cmd == "program" and len(a) in (2, 3):
-        exe, other = norm(a[1]), norm(a[-1])
-        if other != exe and other not in programs(exe)[1]:
+        exe = norm(a[1])
+        real = media.real(exe)
+        other = norm(a[2]) if len(a) == 3 else real
+        if other != real and other not in programs(exe)[1]:
             sys.exit(f"zrn-proton: not a program in the folder of this game: {other}")
         with edit() as db:
             db["program"].pop(str(exe), None)
-            if other != exe:
-                db["program"][str(exe)] = str(other)
+            if other != real:
+                db["program"][str(exe)] = str(same_drive(exe, other))
     elif cmd == "remove" and len(a) == 2:
         exe = str(norm(a[1]))
         with edit() as db:

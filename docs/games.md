@@ -79,6 +79,9 @@ adds what the user ticked; nothing on the drive is changed.
   whose folder has the full, long name. Installers, tools and system folders are left out.
 - Discs: only by their contents. A Linux or Windows `.iso` is not a game. `.gz` is not looked into.
 - A game on a drive that is not connected stays in the list and says which drive it needs.
+  It belongs to the drive's partition ID (`~/.local/share/zrn-xmb/drives.json`), not to its name:
+  after renaming the drive everything is as before, and another drive of that name is another
+  drive. Its id, prefix and settings hang on the path it was added with. `games/zrn_media.py`.
 
 Test: about 650 ordinary programs, some with names of games: none ticked, 35 listed.
 
@@ -223,3 +226,17 @@ always holds its newest build, so keep the downloaded file.
 
 `padmap-devices` makes its own keyboard and holds it and the virtual pad
 exclusively, or skips. The VM script adds what needs keys nobody holds.
+
+## Store
+
+Game > Store lists games that may be shared freely, downloads them to `~/Games/<system>/<name>`
+and adds them to the list. `games/zrn-store` does the work, `src/shell/store.c` shows it.
+The catalogue is `/usr/share/zrn-xmb/store.json` (from `games/store.json`): items of the Internet
+Archive that were checked one by one, since the licence an uploader ticks there says little.
+Another one, a file or an https address in the same format, goes into
+`~/.config/zrn-xmb/store.conf`:
+
+    catalogue = https://example.org/store.json
+
+Only https; every file must have the size and SHA-1 of the catalogue; `.zip` files are unpacked,
+with `"as"` a file is taken as it is. Only add what its makers allow to be shared.

@@ -61,12 +61,12 @@ bool drives_readonly(const char *path)
     return false;
 }
 
-DriveState drives_state(const char *name, const char **why)
+DriveState drives_state(const char *id, const char *name, const char **why)
 {
     double now = seconds();
     for (unsigned i = 0; drives && i < drives->len; i++) {
         const Drive *d = drives->pdata[i];
-        if (strcmp(d->name, name))
+        if (*id ? strcmp(d->id, id) : strcmp(d->name, name))
             continue;
         if (d->mounting || (d->path && now - d->since < SEARCH_S)) /* the list of games follows */
             return DRIVE_SEARCHING;

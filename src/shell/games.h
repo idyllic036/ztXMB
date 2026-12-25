@@ -5,6 +5,7 @@
 void games_refresh(void);
 void games_changed(void);                 /* show again what is known: a drive came or went */
 bool games_searching(void);               /* one is on a drive that is being looked for */
+void games_start(const char *id);          /* as with cross in its list */
 void games_ask_add(const char *path, int unused); /* a file to the list; a PanelFn */
 const char *games_system_name(const char *id);
 void games_populate(Level *l);            /* the category */

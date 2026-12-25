@@ -1,0 +1,237 @@
+#!/usr/bin/python3 -I
+"""zrn-store: games that may be shared freely, from a catalogue.
+
+  zrn-store list          the catalogue, one JSON object per line
+  zrn-store install ID    download, check, unpack, add to the list of games;
+                          JSON lines with the progress; SIGTERM cancels
+
+The catalogue is store.json, or what ~/.config/zrn-xmb/store.conf says:
+  catalogue = /a/file.json   or   catalogue = https://...
+Its format is that of store.json. Every file needs its size and SHA-1.
+"""
+import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile
+from pathlib import Path, PurePosixPath
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "zrn-xmb/store.conf"
+GAMES = Path(os.environ.get("ZRN_GAMES_DIR") or HOME / "Games")
+OWN = Path(os.environ.get("ZRN_STORE") or "/usr/share/zrn-xmb/store.json")
+FOLDERS = {"windows": "Windows", "ps1": "PS1", "ps2": "PS2", "ps3": "PS3", "gc": "GameCube", "wii": "Wii"}
+MARK = ".zrn-store.json"  # in the folder of a game that came from here
+AGENT = {"User-Agent": "Mozilla/5.0 (compatible; game downloader)"}
+
+
+class Problem(Exception):
+    """Something to tell the user, in a sentence."""
+
+
+class Cancelled(BaseException):
+    pass
+
+
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, url):
+        if not url.startswith("https://"):
+            raise Problem("The server wants an unprotected connection.")
+        return super().redirect_request(req, fp, code, msg, headers, url)
+
+
+def fetch(url):
+    if not url.startswith("https://"):
+        raise Problem("Only https addresses are used.")
+    try:
+        return urllib.request.build_opener(HttpsOnly).open(urllib.request.Request(url, headers=AGENT), timeout=30)
+    except OSError as e:
+        code = getattr(e, "code", None)
+        raise Problem(f"The server does not have this file ({code})." if code else
+                      "The server cannot be reached. Check the network connection.") from None
+
+
+def inside(name):
+    """A relative path that stays below its folder, or a Problem"""
+    p = PurePosixPath(str(name).replace("\\", "/"))
+    if not p.parts or p.is_absolute() or ".." in p.parts or ":" in p.parts[0] or "\0" in str(name):
+        raise Problem("The catalogue or the archive has a file name that is not allowed.")
+    return p
+
+
+def catalogue():
+    source = None
+    try:
+        m = re.search(r"(?m)^\s*catalogue\s*=\s*(\S.*?)\s*$", CONFIG.read_text())
+        source = m and m[1]
+    except (OSError, ValueError):
+        pass
+    try:
+        if source and "://" in source:
+            with fetch(source) as r:
+                text = r.read(8 << 20)
+        else:
+            text = Path(source or OWN).expanduser().read_bytes()
+        d = json.loads(text)
+        base = d.get("base") or source or ""
+        games = {}
+        for g in d["games"]:
+            files = [{"url": urllib.parse.urljoin(base, f["url"]), "size": int(f["size"]), "sha1": f["sha1"].lower(),
+                      "into": str(inside(f["into"])) if f.get("into") else ".", "as": f.get("as")} for f in g["files"]]
+            if re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", g["id"]) and g["system"] in FOLDERS and files:
+                games[g["id"]] = dict(g, files=files, start=str(inside(g["start"])), name=clean(g["name"]))
+        return clean(d.get("name") or "Store"), games
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise Problem("The list of the Store could not be read.") from None
+
+
+def clean(s):
+    return "".join(c if c.isprintable() else " " for c in str(s)).strip()[:300]
+
+
+def home_of(g):
+    name = re.sub(r'[<>:"/\\|?*]', "", g["name"]).strip(" .") or g["id"]
+    return GAMES / FOLDERS[g["system"]] / name
+
+
+def installed(g):
+    """The id in the list of games when it is there"""
+    d = home_of(g)
+    try:
+        m = json.loads((d / MARK).read_text())
+        return m["game"] if m["id"] == g["id"] and (d / g["start"]).is_file() else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def show():
+    name, games = catalogue()
+    for g in games.values():
+        print(json.dumps({"id": g["id"], "name": g["name"], "system": g["system"], "source": name,
+                          **{k: clean(g.get(k) or "") for k in ("version", "author", "about", "licence")},
+                          "size": sum(f["size"] for f in g["files"]), "game": installed(g)}))
+
+
+last = 0.0
+
+
+def progress(done, total, name, now=False):
+    global last
+    if now or time.monotonic() - last > 0.25:
+        last = time.monotonic()
+        print(json.dumps({"event": "progress", "done": done, "total": total, "name": name}), flush=True)
+
+
+def download(f, to, before, total, name):
+    sha, done = hashlib.sha1(), 0
+    with fetch(f["url"]) as r, open(to, "wb") as out:
+        while True:
+            try:
+                data = r.read(1 << 18)
+            except OSError:
+                raise Problem("The connection was lost during the download.") from None
+            if not data:
+                break
+            done += len(data)
+            if done > f["size"]:
+                break
+            sha.update(data)
+            out.write(data)
+            progress(before + done, total, name)
+    if done != f["size"] or sha.hexdigest() != f["sha1"]:
+        raise Problem("The downloaded file is damaged or not the expected one. It was deleted.")
+
+
+def unpack(archive, to, limit, name):
+    with zipfile.ZipFile(archive) as z:
+        entries = [i for i in z.infolist() if not i.is_dir()]
+        total, done = sum(i.file_size for i in entries), 0
+        if total > limit:
+            raise Problem("The archive is larger than the catalogue says.")
+        for i in entries:
+            p = to / inside(i.filename)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(i) as src, open(p, "wb") as out:
+                while data := src.read(1 << 20):
+                    done += len(data)
+                    if done > limit:
+                        raise Problem("The archive is larger than the catalogue says.")
+                    out.write(data)
+                    progress(done, total, f"Installing {name}")
+
+
+def install(wanted):
+    _, games = catalogue()
+    g = games.get(wanted)
+    if not g:
+        raise Problem("The Store does not have this game any more.")
+    if installed(g):
+        raise Problem("This game is already installed.")
+    final, name = home_of(g), g["name"]
+    if final.exists() and not (final / MARK).is_file():
+        raise Problem(f"There is already a folder {final.name}. Rename it first.")
+    final.parent.mkdir(parents=True, exist_ok=True)
+    total, room = sum(f["size"] for f in g["files"]), int(g.get("unpacked") or 0)
+    limit = max(room * 2, 64 << 20)
+    if shutil.disk_usage(final.parent).free < total + room + (200 << 20):
+        raise Problem("There is not enough free space.")
+
+    def stop(*_):
+        raise Cancelled
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    work = Path(tempfile.mkdtemp(dir=final.parent, prefix=".zrn-store-"))  # hidden: not searched for games
+    try:
+        new, before = work / "new", 0
+        new.mkdir()
+        progress(0, total, name, True)
+        for n, f in enumerate(g["files"]):
+            part = work / str(n)
+            download(f, part, before, total, name)
+            before += f["size"]
+            into = new / f["into"]
+            into.mkdir(parents=True, exist_ok=True)
+            if f["as"]:
+                os.replace(part, into / inside(f["as"]).name)
+            else:
+                unpack(part, into, limit, name)
+                part.unlink()
+        if not (new / g["start"]).is_file():
+            raise Problem("The archive does not have the program of the game.")
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # the rest takes a moment and is not left half done
+        if final.exists():  # ours, but incomplete
+            shutil.rmtree(final)
+        os.rename(new, final)
+        r = subprocess.run(["zrn-games", "add", str(final / g["start"]), name], capture_output=True, text=True, timeout=120)
+        try:
+            game = json.loads(r.stdout.splitlines()[-1])["id"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            shutil.rmtree(final, ignore_errors=True)
+            raise Problem("The game could not be added to the list.") from None
+        (final / MARK).write_text(json.dumps({"id": g["id"], "game": game, "version": g.get("version")}))
+        print(json.dumps({"ok": True, "game": game}))
+    except (zipfile.BadZipFile, NotImplementedError, EOFError, RuntimeError):
+        raise Problem("The archive cannot be unpacked.") from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main(a):
+    if a == ["list"]:
+        show()
+    elif len(a) == 2 and a[0] == "install":
+        install(a[1])
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Problem as e:
+        why = str(e)
+    except Cancelled:
+        why = "Cancelled."
+    except OSError as e:
+        why = "An error occurred. " + clean(e.strerror or e)
+    print("zrn-store:", why, file=sys.stderr)
+    print(json.dumps({"ok": False, "why": why}))
+    sys.exit(1)

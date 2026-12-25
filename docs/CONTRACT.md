@@ -149,7 +149,8 @@ a failed command prints `{"ok": false, "why": TEXT}`. They are never run as root
 - `choose`: reads `{"path","name","add":bool}` lines from stdin until its end; adds
   or removes, remembers all of them as offered. Answers `{"ok":true,"added":N,"removed":N}`.
   Nothing on the drive is ever changed.
-- `list` has `"drive"`: the name of the external drive, or null. A game on a drive that is not
+- `list` has `"drive"`, the name of the external drive, or null, and `"drive_id"`, the `id` that
+  `zrn-drives` gives it. The game is bound to the id: the drive may be renamed (games/zrn_media.py). A game on a drive that is not
   connected stays in the list with `away` true, `ready` false and `why` "Connect the drive ...".
   The shell shows it as searching for 15 s after its start and while the drive is mounted, then
   with a faint icon. Started anyway, it waits for the drive (circle cancels) and starts by itself.

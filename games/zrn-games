@@ -20,6 +20,14 @@ import ctypes, fcntl, gzip, hashlib, json, os, re, resource, select, shutil, sig
 from contextlib import contextmanager
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+_here = os.path.dirname(os.path.realpath(__file__))
+for _d in (_here, _here + "/../games", "/usr/share/zrn-xmb"):
+    if os.path.isfile(_d + "/zrn_media.py"):
+        sys.path.insert(0, _d)
+        break
+from zrn_media import Media
+
 HOME = Path.home()
 
 
@@ -43,7 +51,7 @@ STATE = DATA / "emu-config.json"  # digests of the pad files we wrote ourselves
 
 PS1_EXT = {".cue", ".chd", ".iso", ".img", ".bin", ".pbp", ".m3u", ".ecm", ".mds", ".ccd"}
 PS2_EXT = {".iso", ".chd", ".cso", ".zso", ".gz", ".bin", ".cue", ".mdf"}
-GC_EXT = {".iso", ".gcm", ".ciso", ".gcz", ".rvz", ".wia", ".wbfs"}
+GC_EXT = {".dol", ".iso", ".gcm", ".ciso", ".gcz", ".rvz", ".wia", ".wbfs"}
 SYSTEMS = {
     # name, folder, file types, (folder in /opt/zrn-emu, program in PATH), the emulator's name
     "ps3": ("PlayStation 3", "PS3", {".iso"}, ("rpcs3", "rpcs3"), "RPCS3"),
@@ -683,15 +691,11 @@ def rpcs3_dir(which):
     return root / which
 
 
-def drive_of(path):
-    """The name of the external drive a game is on, or None"""
-    path = Path(path)
-    return path.relative_to(MEDIA).parts[0] if path != MEDIA and path.is_relative_to(MEDIA) else None
+media = Media(MEDIA, DATA)  # a game's "path" is the remembered one, "real" where it is now
 
 
-def unplugged(path):
-    d = drive_of(path)
-    return d is not None and not os.path.ismount(MEDIA / d)
+def connect(path):
+    return f"Connect the drive {clean(media.drive(path)[1])}."
 
 
 def scan(system):
@@ -720,9 +724,11 @@ def emulated():
                 todo.setdefault(p, system)
     for path, v in added.items():
         if v.get("system") in SYSTEMS and v["system"] != "windows":
-            if os.path.exists(path):
+            real = media.real(path)
+            if real and os.path.exists(real):
+                media.seen(path)
                 todo.setdefault(Path(path), v["system"])
-            elif unplugged(path):  # what we knew about it when it was there
+            elif not real:  # what we knew about it when it was there
                 e = old.get(path)
                 i = e["info"] if isinstance(e, dict) and isinstance(e.get("info"), dict) else {}
                 if e:
@@ -730,28 +736,29 @@ def emulated():
                 icon = i.get("icon")
                 out.append({"id": f"{v['system']}-{digest(path)}", "system": i.get("system") or v["system"],
                             "name": clean(v.get("name") or i.get("title") or "") or from_file_name(Path(path)),
-                            "path": Path(path), "icon": icon if icon and os.path.exists(icon) else None,
+                            "path": Path(path), "real": None, "icon": icon if icon and os.path.exists(icon) else None,
                             "serial": i.get("serial") or "", "region": i.get("region")})
     for path, system in todo.items():
         k = shown(path)
         if k in hidden:
             continue
+        real = media.real(path)
         try:
-            st = (ps3_folder(path) / "PARAM.SFO").stat() if path.is_dir() else path.stat()
+            st = (ps3_folder(real) / "PARAM.SFO").stat() if real.is_dir() else real.stat()
         except (OSError, TypeError):
             continue
         stamp = [st.st_mtime_ns, st.st_size, title_list(system)[1], 2]
         e = old.get(k)
         if not (isinstance(e, dict) and e.get("stamp") == stamp and isinstance(e.get("info"), dict)
                 and (not e["info"].get("icon") or os.path.exists(e["info"]["icon"]))):
-            e = {"stamp": stamp, "info": inspect(system, path)}
+            e = {"stamp": stamp, "info": inspect(system, real)}
         new[k] = e
         i = e["info"]
         if i.get("category") in ("GD", "SD"):  # data or saves of a game, not a game
             continue
         name = clean(added.get(k, {}).get("name") or "")
         out.append({"id": f"{system}-{digest(path)}", "name": name or i["title"], "system": i["system"],
-                    "path": path, "icon": i["icon"], "serial": i["serial"], "region": i.get("region")})
+                    "path": path, "real": real, "icon": i["icon"], "serial": i["serial"], "region": i.get("region")})
     if new != old:
         try:
             write(cache_file, json.dumps(new))
@@ -775,8 +782,11 @@ def windows():
     for line in r.stdout.splitlines():
         try:
             g = json.loads(line)
+            real = media.real(g["exe"])
+            if real:
+                media.seen(g["exe"])
             yield {"id": f"win-{digest(g['exe'])}", "name": clean(g["name"]), "system": "windows",
-                   "path": Path(g["exe"]), "icon": g.get("icon"), "serial": ""}
+                   "path": Path(g["exe"]), "real": real, "icon": g.get("icon"), "serial": ""}
         except (ValueError, KeyError, TypeError):
             continue
 
@@ -1337,7 +1347,7 @@ def choose_bios(game):
     setting = bios_setting(system)
     if setting == "auto" and (system == "ps1" or not region):  # packed images: only now, it can take seconds
         try:
-            region = ps_disc(game["path"], slow=True)[1]  # not the file name: DuckStation does not go by it
+            region = ps_disc(game["real"], slow=True)[1]  # not the file name: DuckStation does not go by it
         except UNREADABLE:
             pass
     want = region if setting == "auto" else setting
@@ -1398,7 +1408,8 @@ def configure(system, profile="gamepad"):
 # ---- starting and stopping ----
 
 def command(game, extra):
-    system, path = game["system"], str(game["path"])
+    system = game["system"]
+    path = str(game["path"] if system == "windows" else game["real"])  # zrn-proton looks for itself
     return emulator(system) + extra + {
         "ps3": ["--no-gui", "--fullscreen", path],
         "ps2": ["-batch", "-nogui", "-fullscreen", "-fastboot", "--", path],
@@ -1774,7 +1785,7 @@ def guarded(cmd, cwd=None, env=None, out=None, pidfile=None, windows_game=None, 
 
 def run(gid):
     game = find(gid)
-    problem = f"Connect the drive {clean(drive_of(game['path']))}." if unplugged(game["path"]) else why_not(game["system"])
+    problem = why_not(game["system"]) if game["real"] else connect(game["path"])
     if problem:
         raise Problem(problem)
     if running(gid):
@@ -1792,7 +1803,7 @@ def run(gid):
     if game["profile"] != "none" and shutil.which("zrn-padmap"):
         cmd = ["zrn-padmap", "run", "--system", game["system"], game["profile"], "--"] + cmd
     RUN.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return guarded(cmd, cwd=game["path"].parent, pidfile=RUN / f"{gid}.pid",
+    return guarded(cmd, cwd=game["real"].parent, pidfile=RUN / f"{gid}.pid",
                    windows_game=game["path"] if game["system"] == "windows" else None, log=log,
                    after=private.finish if private else None)
 
@@ -1855,6 +1866,7 @@ def add(path, name=None):
     system = kind_of(path)
     if not system:
         raise Problem("This is not a game I know. Put it into the folder of its system in ~/Games.")
+    path = media.stored(path, remember=True)
     if system == "windows":
         r = subprocess.run(["zrn-proton", "add", str(path)] + ([name] if name else []),
                            env=proton_env(), capture_output=True)
@@ -1876,8 +1888,8 @@ def programs(gid, choice=None):
     game = find(gid)
     if game["system"] != "windows":
         raise Problem("Only Windows games have several programs.")
-    if unplugged(game["path"]):
-        raise Problem(f"Connect the drive {clean(drive_of(game['path']))}.")
+    if not game["real"]:
+        raise Problem(connect(game["path"]))
     cmd = ["zrn-proton", "program" if choice else "programs", str(game["path"])] + ([choice] if choice else [])
     r = subprocess.run(cmd, env=proton_env(), capture_output=True, timeout=60)
     if r.returncode:
@@ -2111,6 +2123,7 @@ class Search:
 
     def __init__(self, top):
         self.top, self.index = top, Index()
+        media.stored(top, remember=True)
         self.folders = self.found = self.left_out = 0
         self.last = 0.0
         d = load_json(DB)
@@ -2139,8 +2152,8 @@ class Search:
             self.left_out += 1
             return
         self.found += 1
-        p = str(path)
-        print(json.dumps({"event": "game", "path": p, "name": clean(name), "system": system, "size": size,
+        p = str(media.stored(path))
+        print(json.dumps({"event": "game", "path": str(path), "name": clean(name), "system": system, "size": size,
                           "sure": sure, "why": why, "added": p in self.added or path.is_relative_to(GAMES),
                           "new": digest(p) not in self.offered and p not in self.added
                           and not path.is_relative_to(GAMES)}), flush=True)
@@ -2339,10 +2352,13 @@ def choose():
     before, _ = user_games()
     plus = minus = 0
     systems, trouble = {}, None
-    for path, name, yes in wanted:
+    found, wanted = wanted, []
+    for real, name, yes in found:
+        path = media.stored(real, remember=True)
+        wanted.append((path, name, yes))
         there = str(path) in before or str(path) in windows_games
-        if yes and not there and path.exists():
-            systems[path] = kind_of(path)
+        if yes and not there and real.exists():
+            systems[path] = kind_of(real)
         if (systems.get(path) if yes else "windows" if str(path) in windows_games else None) == "windows":
             r = subprocess.run(["zrn-proton", "add", str(path)] + ([name] if name else []) if yes else
                                ["zrn-proton", "remove", str(path)], env=proton_env(), capture_output=True)
@@ -2373,12 +2389,12 @@ def list_games():
     profiles_for(games)
     why = {s: why_not(s) for s in {g["system"] for g in games}}
     for g in games:
-        s, drive = g["system"], drive_of(g["path"])
-        away = unplugged(g["path"])
-        gone = f"Connect the drive {clean(drive)}." if away else why[s]
-        print(json.dumps({"id": g["id"], "name": g["name"], "system": s, "path": shown(g["path"]),
+        s, away = g["system"], g["real"] is None
+        uuid, drive = media.drive(g["path"]) or (None, None)
+        gone = connect(g["path"]) if away else why[s]
+        print(json.dumps({"id": g["id"], "name": g["name"], "system": s, "path": shown(g["real"] or g["path"]),
                           "icon": shown(g["icon"]) if g["icon"] else None, "profile": g["profile"],
-                          "region": g.get("region"), "drive": clean(drive) if drive else None,
+                          "region": g.get("region"), "drive": clean(drive) if drive else None, "drive_id": uuid,
                           "away": away, "ready": gone is None, "why": gone}))
 
 
