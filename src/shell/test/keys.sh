@@ -7,7 +7,7 @@ export HOME=$d XDG_RUNTIME_DIR=$d ZRN_SETUP=1 PATH=$here/setup:$1/src/shell:/usr
 export WLR_BACKENDS=headless WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_LIBINPUT_NO_DEVICES=1 ZRN_XMB_ASSETS=$here/../../../assets-extracted
 "$1/src/comp/zrn-xmb-comp" > "$2.log" 2>&1 & c=$!
 trap 'kill $c' EXIT
-for _ in {1..40}; do p=$(pgrep -u "$(id -u)" -x zrn-xmb-shell) && break; sleep 0.25; done
+for _ in {1..40}; do p=$(pgrep -P $c -x zrn-xmb-shell) && break; sleep 0.25; done
 export WAYLAND_DISPLAY=$(basename "$(ls -d "$d"/wayland-? | head -1)")
 sleep 14
 for k in Return Return; do wtype -k $k; sleep 2; done
