@@ -1,7 +1,7 @@
 #!/bin/bash
 # run.sh SHELL OUT: goes through the setup without a screen, a picture of every page
 set -e
-here=$(cd "$(dirname "$0")" && pwd); chmod +x "$here/ztxmb-install"
+here=$(cd "$(dirname "$0")" && pwd)
 export ZRN_SETUP=1 PATH=$here:/usr/bin HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d)
 row() { grep 'msg_timezone\|Colombo' "$here/../../setup.c" | grep -n "$1" | cut -d: -f1; }
 n=$(($(row Asia/Colombo) - $(row Europe/London))); down=$(printf 'down,%.0s' $(seq $n))
