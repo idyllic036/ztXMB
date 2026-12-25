@@ -57,7 +57,7 @@ packages() {
             python3 python3-pil udisks2 brightnessctl pipewire wireplumber pipewire-pulse fonts-dejavu-core xdg-user-dirs libgl1-mesa-dri
         MORE="libsdl3-0 network-manager bluez mpv imv icoutils libarchive-tools transmission-cli gamemode mesa-vulkan-drivers dolphin-emu";;
     dnf)
-        root dnf install -qy gcc gcc-c++ git curl meson ninja-build pkgconf-pkg-config bison hwdata util-linux \
+        root dnf install -qy gcc gcc-c++ git curl meson ninja-build pkgconf-pkg-config bison hwdata-devel util-linux \
             xorg-x11-server-Xwayland-devel 'pkgconfig(wayland-server)' 'pkgconfig(wayland-client)' 'pkgconfig(wayland-egl)' \
             'pkgconfig(wayland-protocols)' 'pkgconfig(libdrm)' 'pkgconfig(gbm)' 'pkgconfig(egl)' 'pkgconfig(glesv2)' 'pkgconfig(gl)' \
             'pkgconfig(libinput)' 'pkgconfig(libudev)' 'pkgconfig(libseat)' 'pkgconfig(xkbcommon)' 'pkgconfig(pixman-1)' \
@@ -108,7 +108,7 @@ libraries() {
     own wayland "wayland-server >= 1.24" $f/wayland/wayland.git 1.26.0 -Dtests=false -Ddocumentation=false -Ddtd_validation=false
     own wayland-protocols "wayland-protocols >= 1.47" $f/wayland/wayland-protocols.git 1.50 -Dtests=false
     own libdrm "libdrm >= 2.4.129" $f/mesa/drm.git libdrm-2.4.134 -Dtests=false -Dman-pages=disabled -Dvalgrind=disabled -Dcairo-tests=disabled
-    own libxkbcommon "xkbcommon >= 1.8" https://github.com/xkbcommon/libxkbcommon.git xkbcommon-1.13.3 -Denable-docs=false \
+    own libxkbcommon "xkbcommon >= 1.8" https://github.com/xkbcommon/libxkbcommon.git xkbcommon-1.12.4 -Denable-docs=false \
         -Denable-tools=false -Denable-x11=false -Dxkb-config-root=/usr/share/X11/xkb
     own pixman "pixman-1 >= 0.46" $f/pixman/pixman.git pixman-0.46.4 -Dtests=disabled -Ddemos=disabled
     own libdisplay-info "libdisplay-info >= 0.2" $f/emersion/libdisplay-info.git 0.3.0
