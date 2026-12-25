@@ -48,7 +48,7 @@ endforeach
 executable('zrn-xmb-shell',
   'main.c', 'wl.c', 'offscreen.c', 'scene.c', 'boot.c', 'gameboot.c', 'wave.c', 'ribbon.c', 'gfx.c', 'text.c',
   'images.c', 'icons.c', 'icontheme.c', 'ui.c', 'ui_draw.c', 'audio.c', 'gamepad.c',
-  'status.c', 'util.c', 'apps.c', 'media.c', 'games.c', 'stream.c', 'drives.c', 'gamescan.c', 'store.c', 'update.c', 'files.c', 'pages.c', 'pages_draw.c', 'padmap.c', 'running.c', 'users.c',
+  'status.c', 'util.c', 'apps.c', 'media.c', 'games.c', 'stream.c', 'drives.c', 'gamescan.c', 'store.c', 'update.c', 'setup.c', 'files.c', 'pages.c', 'pages_draw.c', 'padmap.c', 'running.c', 'users.c',
   'settings.c', 'set_sound.c', 'set_display.c', 'set_datetime.c', 'set_theme.c',
   'set_system.c', 'set_network.c', 'set_bluetooth.c', 'set_power.c',
   shell_generated,

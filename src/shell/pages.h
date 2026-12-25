@@ -27,6 +27,14 @@ void select_show(const char *cursor, bool unasked);
 /* That list is open, begun with these two. */
 bool select_is(SelectDone done, const char *arg);
 
+/* ---- one of several, or only a text (no rows) ---- */
+/* The page stays until another one is opened. arg: of the row, NULL without rows. */
+typedef void (*ChoiceDone)(const char *arg);
+/* back: circle; NULL: there is no way back. */
+void choice_begin(const char *title, const char *text, ChoiceDone done, void (*back)(void));
+void choice_add(const char *name, const char *info, const char *note, const char *arg);
+void choice_show(const char *cursor);   /* arg of the row to begin with, or NULL */
+
 /* ---- progress ---- */
 /* cancel is called for circle; NULL: it cannot be cancelled (any more). */
 void progress_show(const char *text, void (*cancel)(void));
@@ -37,6 +45,9 @@ void progress_update(float part, const char *status);
 typedef void (*TextDone)(const char *text, const char *arg);
 void text_show(const char *title, const char *initial, TextDone done, const char *arg);
 void address_show(const char *title, const char *initial, TextDone done, const char *arg); /* of a server */
+/* For the text page just opened: dots instead of letters; what circle does. */
+void text_secret(void);
+void text_back(void (*back)(void));
 typedef enum {
     EDIT_TEXT, EDIT_OK, EDIT_CANCEL, EDIT_BACKSPACE, EDIT_DELETE, EDIT_LEFT, EDIT_RIGHT, EDIT_HOME, EDIT_END
 } EditKey;

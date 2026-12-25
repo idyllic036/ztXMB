@@ -191,6 +191,10 @@ static void state(void)
         const SelectRow *r = page.rows->pdata[page.sel];
         g_string_append_printf(s, " list=%s row=%s marked=%d/%u button=%d", page.title, r->name, select_marked(),
                                page.rows->len, page.button);
+    } else if (page.open && page.kind == PAGE_CHOICE) {
+        const SelectRow *r = page.rows->len ? page.rows->pdata[page.sel] : NULL;
+        g_string_append_printf(s, " choice=%s row=%s/%s/%s of %u", page.question, r ? r->name : "", r && r->info ? r->info : "",
+                               r && r->note ? r->note : "", page.rows->len);
     } else if (page.open && page.kind == PAGE_TEXT) {
         g_string_append_printf(s, " text=%s", page.text->str);
     } else if (page.open) {

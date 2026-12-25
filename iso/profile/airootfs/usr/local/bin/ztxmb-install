@@ -1,85 +1,233 @@
-#!/bin/bash
-# Puts ztXMB on a whole drive: UEFI, one boot and one ext4 partition.
-set -euo pipefail
-SRC=/run/archiso/airootfs T=/run/ztxmb-target
-say() { printf '\n%s\n' "$*"; }
-end() { say "$1"; umount -R "$T" 2>/dev/null || true; read -rp "Press Enter to restart. " _ || true; [ -n "${ZTXMB_NO_REBOOT:-}" ] || systemctl reboot; exit "${2:-0}"; }
-trap 'end "The installation could not be completed (line $LINENO)." 1' ERR
-[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
-[ -t 1 ] && clear
-echo "Install ztXMB"
-[ -d "$SRC/usr" ] || end "This works only when started from the ztXMB medium." 1
-[ -d /sys/firmware/efi ] || end "Start this medium in UEFI mode to install." 1
+#!/usr/bin/python3 -I
+"""ztxmb-install: puts the system of this live medium on a whole drive.
 
-medium=$(findmnt -no SOURCE /run/archiso/bootmnt || true)
-medium=$(lsblk -srno NAME,TYPE "$medium" 2>/dev/null | awk '$2=="disk"||$2=="rom"{print $1}' || true)
-say "Drives:"
-names=()
-while read -r name type ro size; do
-    [ "$type" = disk ] && [ "$ro" = 0 ] && [ "$size" -ge 16000000000 ] || continue
-    [[ $name != zram* && $name != loop* ]] || continue
-    grep -qx "$name" <<< "$medium" && continue
-    names+=("$name")
-    echo "  ${#names[@]}) $(lsblk -dno NAME,SIZE,MODEL "/dev/$name")"
-    lsblk -nro NAME,TYPE,SIZE,FSTYPE,LABEL "/dev/$name" | awk '$2=="part"{print "       " $1 "  " $3 "  " $4 "  " $5}'
-done < <(lsblk -dbnro NAME,TYPE,RO,SIZE)
-[ ${#names[@]} -gt 0 ] || end "No drive of 16 GB or more was found." 1
-read -rp "Number of the drive (Enter to cancel): " n
-[[ $n =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#names[@]} ] || end "Nothing was changed."
-name=${names[n-1]}; D=/dev/$name
-if lsblk -nro MOUNTPOINT "$D" | grep -q .; then end "This drive is in use. Nothing was changed." 1; fi
-say "Everything on $name will be deleted, on all of its partitions."
-read -rp "Type ERASE $name to continue: " sure
-[ "$sure" = "ERASE $name" ] || end "Nothing was changed."
-while :; do
-    read -rsp "New password for the user xmb: " p1; echo
-    read -rsp "Again: " p2; echo
-    [ -n "$p1" ] && [ "$p1" = "$p2" ] && break
-    echo "The passwords are empty or different."
-done
+  ztxmb-install drives   the drives it can go on, one JSON object per line
+  ztxmb-install run      reads {"drive": KEY, "zone", "user", "password"} from
+                         stdin; answers with {"part": 0..1} lines, then {"ok": true}
+                         or {"ok": false, "error": TEXT}
+UEFI; one boot partition and one ext4 partition. Everything on the drive is deleted.
+"""
+import glob, json, os, re, shutil, subprocess, sys, threading, time
 
-say "Installing... Do not turn off the system."
-wipefs -qa "$D"
-sfdisk -q "$D" <<< 'label: gpt
-size=1GiB, type=uefi, name=ZTXMB-BOOT
-type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name=ZTXMB'
-udevadm settle
-p=; [[ $name =~ [0-9]$ ]] && p=p
-mkfs.fat -F32 -n ZTXMBBOOT "$D${p}1" >/dev/null
-mkfs.ext4 -qFL ztxmb "$D${p}2"
-mkdir -p "$T"; mount "$D${p}2" "$T"; mount --mkdir -o umask=0077 "$D${p}1" "$T/boot"
-all=$(du -sxB1M "$SRC" | cut -f1)
-cp -ax "$SRC/." "$T/" & c=$!
-while kill -0 $c 2>/dev/null; do
-    have=$(df -B1M --output=used "$T" | tail -1); q=$((have * 100 / all)); [ $q -lt 99 ] || q=99
-    printf '\r[%-50s] %3d%%' "$(printf '%*s' $((q / 2)) '' | tr ' ' '#')" $q; sleep 1
-done
-wait $c
-printf '\r[%s] 100%%\n' "##################################################"
+SRC, T, MIN = "/run/archiso/airootfs", "/run/ztxmb-target", 16_000_000_000
+LOG = "/run/ztxmb-install.log"
 
-echo "UUID=$(blkid -s UUID -o value "$D${p}2") / ext4 rw,relatime 0 1
-UUID=$(blkid -s UUID -o value "$D${p}1") /boot vfat rw,umask=0077 0 2" > "$T/etc/fstab"
-rm -f "$T/etc/mkinitcpio.conf.d/archiso.conf" "$T/etc/sudoers.d/10-live" "$T"/etc/systemd/system/*/ztxmb-install.service \
-    "$T/etc/systemd/system/ztxmb-install.service" "$T/usr/local/bin/ztxmb-install"
-echo '%wheel ALL=(ALL:ALL) ALL' > "$T/etc/sudoers.d/10-wheel"; chmod 440 "$T/etc/sudoers.d/10-wheel"
-sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$T/etc/pacman.conf"
-mods=
-for d in /sys/bus/pci/devices/*; do
-    if [[ $(< "$d/class") == 0x03* && $(< "$d/vendor") == 0x10de ]]; then mods="nvidia nvidia_modeset nvidia_uvm nvidia_drm"; fi
-done
-echo "MODULES=($mods)
-HOOKS=(base systemd microcode modconf keyboard sd-vconsole block filesystems fsck)" > "$T/etc/mkinitcpio.conf.d/ztxmb.conf"
-install -m644 "$T"/usr/lib/modules/*/vmlinuz "$T/boot/vmlinuz-linux"
-install -m644 "$T"/usr/share/ztxmb/*-ucode.img "$T/boot/"
-arch-chroot "$T" pacman -R --noconfirm mkinitcpio-archiso syslinux >/dev/null
-[ -s "$T/etc/mkinitcpio.d/linux.preset" ] || sed "s|%PKGBASE%|linux|g" "$T/usr/share/mkinitcpio/hook.preset" > "$T/etc/mkinitcpio.d/linux.preset"
-arch-chroot "$T" mkinitcpio -P >/run/ztxmb-mkinitcpio.log 2>&1 || true   # judged by its result
-[ -s "$T/boot/initramfs-linux.img" ]
-printf 'xmb:%s\n' "$p1" | arch-chroot "$T" chpasswd
-arch-chroot "$T" bash -c 'pacman-key --init && pacman-key --populate archlinux' >/dev/null 2>&1 || true
-arch-chroot "$T" bootctl install >/dev/null 2>&1 || arch-chroot "$T" bootctl --no-variables install >/dev/null
-printf 'default ztxmb.conf\ntimeout 1\neditor no\n' > "$T/boot/loader/loader.conf"
-printf 'title ztXMB\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions root=UUID=%s rw quiet loglevel=3 vt.global_cursor_default=0\n' \
-    "$(blkid -s UUID -o value "$D${p}2")" > "$T/boot/loader/entries/ztxmb.conf"
-sync; umount -R "$T"
-end "The installation is complete. Remove the ztXMB medium."
+
+class Trouble(Exception):
+    pass
+
+
+def say(**o): print(json.dumps(o), flush=True)
+def size(n): return f"{n / 1e12:.1f} TB" if n >= 1e12 else f"{n / 1e9:.0f} GB" if n >= 1e10 else f"{n / 1e9:.1f} GB"
+
+
+def run(*cmd, **kw):
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+    with open(LOG, "a") as f:
+        f.write(f"$ {' '.join(cmd)}\n{r.stdout}\n")
+    if r.returncode:
+        raise Trouble(f"{cmd[0]}: {r.stdout.strip()[-200:]}")
+    return r.stdout.strip()
+
+
+def chroot(*cmd, **kw): return run("arch-chroot", T, *cmd, **kw)
+def key(d): return "|".join(str(d.get(k) or "") for k in ("name", "size", "serial", "wwn"))
+
+
+def everything_below(d):
+    for c in d.get("children") or []:
+        yield c
+        yield from everything_below(c)
+
+
+def drives():
+    out = subprocess.run(["lsblk", "-Jbo", "NAME,PATH,TYPE,RO,SIZE,MODEL,VENDOR,SERIAL,WWN,LABEL,PARTLABEL,FSTYPE,MOUNTPOINTS,TRAN"],
+                         capture_output=True, text=True, check=True).stdout
+    for d in json.loads(out)["blockdevices"]:
+        parts = list(everything_below(d))
+        mounts = [m for x in [d, *parts] for m in x.get("mountpoints") or [] if m]
+        # Drives the menu opened by itself may be used; the medium and swap may not.
+        if d["type"] != "disk" or d["ro"] or d["size"] < MIN or re.match(r"zram|loop|sr|fd", d["name"]) or \
+                any(not m.startswith("/run/media/") for m in mounts):
+            continue
+        what = [f"{p.get('label') or p.get('partlabel') or p.get('fstype') or 'Unknown'} ({size(p['size'])})"
+                for p in parts if p["type"] == "part"]
+        if not what and d.get("fstype"):
+            what = [d.get("label") or d["fstype"]]
+        model = " ".join(filter(None, [(d.get("vendor") or "").strip(), (d.get("model") or "").strip()]))
+        if model.startswith("ATA "):
+            model = model[4:]
+        yield {"key": key(d), "name": model or d["name"], "size": size(d["size"]), "path": d["path"], "mounts": mounts,
+               "note": f"{d['name']}: " + (", ".join(what) if what else "Empty")}
+
+
+def login(name):
+    """A login name from what was typed"""
+    s = re.sub(r"[^a-z0-9_-]", "", name.lower())[:30]
+    if not re.match(r"[a-z_]", s):
+        s = "user" + s
+    with open(T + "/etc/passwd") as p, open(T + "/etc/group") as g:
+        taken = {l.split(":")[0] for f in (p, g) for l in f} - {"xmb"}
+    return s + "1" if s in taken else s
+
+
+def write(path, text, mode=0o644):
+    with open(T + path, "w") as f:
+        f.write(text)
+    os.chmod(T + path, mode)
+
+
+def copy(start, end):
+    """All files of the medium, with the progress between start and end"""
+    all_ = int(subprocess.run(["du", "-sxB1", SRC], capture_output=True, text=True, check=True).stdout.split()[0])
+    before = shutil.disk_usage(T).used
+    p = subprocess.Popen(["cp", "-ax", SRC + "/.", T + "/"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    err = []
+    reader = threading.Thread(target=lambda: err.append(p.stderr.read()))
+    reader.start()
+    while p.poll() is None:
+        done = (shutil.disk_usage(T).used - before) / all_
+        say(part=round(start + (end - start) * min(done, 1), 3))
+        time.sleep(0.5)
+    reader.join()
+    if p.returncode:
+        raise Trouble("The files could not be copied. " + err[0].strip()[-200:])
+    os.sync()
+
+
+def install(want):
+    if not os.path.isdir(SRC + "/usr"):
+        raise Trouble("This works only on the live medium.")
+    if not os.path.isdir("/sys/firmware/efi"):
+        raise Trouble("This computer was started in BIOS mode.\nStart the medium in UEFI mode to install.")
+    if not want["password"] or re.search(r"[\n\r\0]", want["password"]):
+        raise Trouble("The password cannot be used.")
+    if not re.fullmatch(r"[A-Za-z_]+(/[A-Za-z_]+)+", want["zone"]) or not os.path.isfile("/usr/share/zoneinfo/" + want["zone"]):
+        raise Trouble("The time zone is not known.")
+    d = next((d for d in drives() if d["key"] == want["drive"]), None)
+    if not d:
+        raise Trouble("The drive is no longer there, or it is in use.")
+    disk = d["path"]
+    say(part=0)
+    # The menu shall not open the new partitions while they are being filled.
+    os.makedirs("/run/udev/rules.d", exist_ok=True)
+    with open("/run/udev/rules.d/99-ztxmb-install.rules", "w") as f:
+        f.write(f'KERNEL=="{os.path.basename(disk)}*", ENV{{UDISKS_IGNORE}}="1"\n')
+    run("udevadm", "control", "--reload")
+    for m in d["mounts"]:
+        run("umount", m)
+    run("wipefs", "-qa", disk)
+    run("sfdisk", "-q", "--wipe-partitions", "always", disk, input="label: gpt\nsize=1GiB, type=uefi, name=ZTXMB-BOOT\n"
+        "type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name=ZTXMB\n")
+    run("udevadm", "settle")
+    p = disk + ("p" if disk[-1].isdigit() else "")
+    esp, root = p + "1", p + "2"
+    run("mkfs.fat", "-F32", "-n", "ZTXMBBOOT", esp)
+    run("mkfs.ext4", "-qFL", "ztxmb", root)
+    os.makedirs(T, exist_ok=True)
+    run("mount", root, T)
+    run("mount", "--mkdir", "-o", "umask=0077", esp, T + "/boot")
+    say(part=0.03)
+    copy(0.03, 0.85)
+
+    uuid = lambda dev: run("blkid", "-s", "UUID", "-o", "value", dev)
+    write("/etc/fstab", f"UUID={uuid(root)} / ext4 rw,relatime 0 1\nUUID={uuid(esp)} /boot vfat rw,umask=0077 0 2\n")
+    for f in ("/etc/mkinitcpio.conf.d/archiso.conf", "/etc/sudoers.d/10-live", "/usr/local/bin/ztxmb-install"):
+        os.unlink(T + f)
+    write("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n", 0o440)
+    with open(T + "/etc/pacman.conf") as f:
+        conf = f.read()
+    write("/etc/pacman.conf", re.sub(r"#\[multilib\]\n#Include", "[multilib]\nInclude", conf))
+    os.unlink(T + "/etc/localtime")
+    os.symlink("/usr/share/zoneinfo/" + want["zone"], T + "/etc/localtime")
+
+    def pci(d, f):
+        with open(f"{d}/{f}") as h:
+            return h.read().strip()
+    nvidia = any(pci(d, "class").startswith("0x03") and pci(d, "vendor") == "0x10de" for d in glob.glob("/sys/bus/pci/devices/*"))
+    write("/etc/mkinitcpio.conf.d/ztxmb.conf", f"MODULES=({'nvidia nvidia_modeset nvidia_uvm nvidia_drm' if nvidia else ''})\n"
+          "HOOKS=(base systemd microcode modconf keyboard sd-vconsole block filesystems fsck)\n")
+    kernel, = glob.glob(T + "/usr/lib/modules/*/vmlinuz")
+    shutil.copy(kernel, T + "/boot/vmlinuz-linux")
+    for f in glob.glob(T + "/usr/share/ztxmb/*-ucode.img"):
+        shutil.copy(f, T + "/boot/")
+    chroot("pacman", "-R", "--noconfirm", "mkinitcpio-archiso", "syslinux")
+    if not os.path.exists(T + "/etc/mkinitcpio.d/linux.preset"):
+        with open(T + "/usr/share/mkinitcpio/hook.preset") as f:
+            write("/etc/mkinitcpio.d/linux.preset", f.read().replace("%PKGBASE%", "linux"))
+    say(part=0.87)
+    try:
+        chroot("mkinitcpio", "-P")
+    except Trouble:  # it also complains about missing firmware; what counts is the result
+        pass
+    if not os.path.exists(T + "/boot/initramfs-linux.img"):
+        raise Trouble("The start-up files could not be made.")
+    say(part=0.95)
+
+    name = login(want["user"])
+    if name != "xmb":
+        chroot("usermod", "-l", name, "-d", "/home/" + name, "-m", "xmb")
+        chroot("groupmod", "-n", name, "xmb")
+        with open(T + "/etc/greetd/config.toml") as f:
+            conf = f.read()
+        write("/etc/greetd/config.toml", conf.replace('user = "xmb"', f'user = "{name}"'))
+    chroot("usermod", "-c", re.sub(r"[:,\n\x00-\x1f]", "", want["user"])[:60], name)
+    chroot("chpasswd", input=f"{name}:{want['password']}\n")
+    try:
+        chroot("bootctl", "install")
+    except Trouble:  # the firmware refuses new entries: the default path is enough
+        chroot("bootctl", "--no-variables", "install")
+    write("/boot/loader/loader.conf", "default ztxmb.conf\ntimeout 1\neditor no\n")
+    write("/boot/loader/entries/ztxmb.conf", "title ztXMB\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\n"
+          f"options root=UUID={uuid(root)} rw quiet loglevel=3 vt.global_cursor_default=0\n")
+    say(part=0.97)
+    try:  # needed for later updates only
+        chroot("bash", "-c", "pacman-key --init && pacman-key --populate archlinux; "
+               "gpgconf --homedir /etc/pacman.d/gnupg --kill all")
+    except Trouble:
+        pass
+    say(part=0.99)
+
+
+def clean():
+    subprocess.run(["sync"])
+    if os.path.ismount(T):
+        if subprocess.run(["umount", "-R", T], stderr=subprocess.DEVNULL).returncode:
+            subprocess.run(["umount", "-Rl", T], check=True)
+            subprocess.run(["sync"])
+    try:
+        os.unlink("/run/udev/rules.d/99-ztxmb-install.rules")
+        subprocess.run(["udevadm", "control", "--reload"])
+    except FileNotFoundError:
+        pass
+
+
+def main(a):
+    if a not in (["drives"], ["run"]):
+        sys.exit(__doc__.strip())
+    if a == ["drives"]:
+        for d in drives():
+            say(**{k: d[k] for k in ("key", "name", "size", "note")})
+        return 0
+    if os.geteuid():
+        os.execvp("sudo", ["sudo", "-n", os.path.realpath(__file__), *a])
+    if "ZTXMB_HELD" not in os.environ:  # no switching off or sleeping meanwhile
+        os.execvpe("systemd-inhibit", ["systemd-inhibit", "--what=shutdown:sleep:idle:handle-power-key:handle-lid-switch", "--who=ztXMB",
+                   "--why=The system is being installed", "--mode=block", os.path.realpath(__file__), *a], dict(os.environ, ZTXMB_HELD="1"))
+    try:
+        try:
+            install(json.loads(sys.stdin.readline()))
+        finally:
+            clean()
+    except Trouble as e:
+        say(ok=False, error=f"The system could not be installed.\n{e}")
+        return 1
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        say(ok=False, error=f"The system could not be installed.\n{type(e).__name__}: {e}")
+        return 1
+    say(part=1)
+    say(ok=True)
+    return 0
+
+
+sys.exit(main(sys.argv[1:]))

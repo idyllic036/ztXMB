@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for the pictures of the setup: nothing is installed.
+case $1 in
+drives) echo '{"key":"a","name":"Samsung SSD 870 EVO","size":"500 GB","note":"sda: Windows (499 GB), Recovery (1 GB)"}'
+    echo '{"key":"b","name":"WDC WDS120G2","size":"120 GB","note":"sdb: ZRNDSK (120 GB)"}'
+    echo '{"key":"c","name":"OSCOO ON900","size":"128 GB","note":"nvme0n1: Empty"}';;
+run) read -r line; case $line in *'"zone":"Asia/Colombo"'*'"user":"Player"'*'"password":"secret"'*) ;; *) echo '{"ok":false,"error":"wrong answers"}'; exit 1;; esac
+    for p in 0.1 0.2 0.3 0.42; do echo "{\"part\":$p}"; sleep 0.5; done; sleep 5; echo '{"part":1}'; echo '{"ok":true}';;
+esac

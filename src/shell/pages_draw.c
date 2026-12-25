@@ -87,6 +87,42 @@ static void draw_select(float a)
     draw_hint(M.HINT_X2, B_CIRCLE, back_text(), a);
 }
 
+/* ---- one of several --------------------------------------------------- */
+
+static void draw_choice(float a)
+{
+    int n = page.rows->len, fit = M.CHOICE_ROWS, seen = MIN(n, fit);
+    float px = PX(PX_DIALOG), small = PX(PX_VALUE), row = PX(SELECT_ROW);
+    draw_title(page.title, NULL, a);
+    const Text *t = text_get(page.question, px, PX(DIALOG_W), 9, ALIGN_CENTER);
+    float block = seen ? PX(DIALOG_GAP) + seen * row : 0, y0 = view.h / 2 - (t->h + block) / 2;
+    gfx_tex(&t->tex, roundf(view.w / 2 - t->tex.w / 2.0f), roundf(y0 - t->pad), t->tex.w, t->tex.h, WHITE(a));
+    float top = y0 + t->h + PX(DIALOG_GAP) + row / 2, l = X(960 - M.CHOICE_W / 2), w = PX(CHOICE_W);
+    float scroll = CLAMP(page.pos.x - (seen - 1) / 2.0f, 0, n - seen);
+    for (int i = MAX(0, (int)scroll - 1); i < MIN(n, (int)scroll + fit + 2); i++) {
+        const SelectRow *r = page.rows->pdata[i];
+        float at = i - scroll, y = top + at * row, edge = clamp01(at + 1) * clamp01(seen - at);
+        if (edge <= 0.004f)
+            continue;
+        bool on = i == page.sel;
+        float ra = a * edge * (on ? 1 : 0.55f), right = r->info ? text_get(r->info, small, 0, 1, ALIGN_LEFT)->w : 0;
+        text_draw_ex(r->name, px, 1, l, y, w - right - S(20), ALIGN_LEFT, WHITE(ra), on ? draw_glow(page.moved) : 0);
+        text_draw(r->info, small, l + w, y, 0, ALIGN_RIGHT, WHITE(ra));
+        draw_hit(HIT_ROW, i, l - S(20), y - row / 2, w + S(40), row);
+    }
+    if (n > fit) {
+        float h = fit * row, y = top - row / 2, k = h * fit / n, x = l + w + S(30);
+        gfx_rect(x, y, roundf(S(6)), h, WHITE(0.18f * a));
+        gfx_rect(x, y + (h - k) * scroll / (n - fit), roundf(S(6)), k, WHITE(0.7f * a));
+    }
+    if (n)
+        text_draw(((SelectRow *)page.rows->pdata[page.sel])->note, small, view.w / 2, PX(SELECT_NOTE_Y), PX(DIALOG_W),
+                  ALIGN_CENTER, WHITE(0.8f * a));
+    draw_hint(M.HINT_X1, B_CROSS, enter_text(), a);
+    if (page.back)
+        draw_hint(M.HINT_X2, B_CIRCLE, back_text(), a);
+}
+
 /* ---- progress --------------------------------------------------------- */
 
 /* A picture whose ends keep their shape. */
@@ -163,8 +199,16 @@ static void draw_band(int band, float y, float h, float a)
 static void draw_input(float x, float y, float w, float a)
 {
     float px = PX(PX_DIALOG);
-    const char *text = page.text->str, *from = text;
-    char *before = g_strndup(text, page.at);
+    GString *dots = page.secret ? g_string_new(NULL) : NULL;
+    size_t cursor = page.at;
+    if (dots) {
+        glong n = g_utf8_strlen(page.text->str, -1);
+        cursor = g_utf8_strlen(page.text->str, page.at) * strlen("*");
+        while (n--)
+            g_string_append(dots, "*");
+    }
+    const char *text = dots ? dots->str : page.text->str, *from = text;
+    char *before = g_strndup(text, cursor);
     const char *b = before;
     while (*b && text_get(b, px, 0, 1, ALIGN_LEFT)->w > w - S(8))
         b = g_utf8_next_char(b);
@@ -172,6 +216,8 @@ static void draw_input(float x, float y, float w, float a)
     text_draw(from, px, x, y, w, ALIGN_LEFT, WHITE(a));
     float cx = x + (*b ? text_get(b, px, 0, 1, ALIGN_LEFT)->w : 0);
     g_free(before);
+    if (dots)
+        g_string_free(dots, TRUE);
     if (fmod(app.now - page.moved, 1) < 0.6)
         gfx_rect(roundf(cx) + 1, roundf(y - px * 0.6f), fmaxf(1, roundf(S(2))), roundf(px * 1.2f), WHITE(a));
 }
@@ -240,6 +286,8 @@ void page_draw(float a)
         a *= smooth01((float)(app.now - page.opened - M.DIALOG_TEXT_AT_S) / 0.15f);
     if (page.kind == PAGE_SELECT)
         draw_select(a);
+    else if (page.kind == PAGE_CHOICE)
+        draw_choice(a);
     else
         draw_progress(a);
 }

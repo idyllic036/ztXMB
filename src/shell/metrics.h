@@ -173,6 +173,8 @@
     X(SELECT_NOTE_X,     850.0f) /* 480 wide: about 55 characters; all of it is below the list */ \
     X(SELECT_END,       1370.0f) \
     X(SELECT_NOTE_Y,     842.0f) /* the whole remark of the row with the cursor */ \
+    X(CHOICE_W,          800.0f) \
+    X(CHOICE_ROWS,         9.0f) /* at once */ \
     X(SELECT_BUTTON_X,  1500.0f) /* [measured: 1460, for shorter rows] */ \
     X(SELECT_BUTTON_Y,   690.0f) \
     X(SELECT_BUTTON_ROW,  50.0f) \

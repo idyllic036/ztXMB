@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "util.h"
 #include "media.h"
+#include "setup.h"
 #include <GLES2/gl2.h>
 #include <string.h>
 #include <sys/statvfs.h>
@@ -81,8 +82,16 @@ static void act_info(Item *it)
     dialog_line("Menu Version", XMB_VERSION);
 }
 
+static void act_setup(Item *it)
+{
+    (void)it;
+    setup_start();
+}
+
 void system_populate(Level *l)
 {
+    if (setup_possible())
+        set_row(l, "setup", "Install System Software", "Installs this system on a drive of this computer.", NULL, act_setup);
     set_row(l, "info", SYS("msg_console_info", "System Information"),
             /* The original's text names addresses that are under Network here. */
             "Displays information such as the system software version, the hardware and the free space on the "

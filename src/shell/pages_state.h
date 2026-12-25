@@ -4,7 +4,7 @@
 #include "anim.h"
 #include "pages.h"
 
-typedef enum { PAGE_SELECT, PAGE_PROGRESS, PAGE_TEXT } PageKind;
+typedef enum { PAGE_SELECT, PAGE_CHOICE, PAGE_PROGRESS, PAGE_TEXT } PageKind;
 enum { SELECT_ALL, SELECT_NONE, SELECT_OK, SELECT_BUTTONS };
 
 /* The keyboard: rows of ten characters, a column of keys, the space bar. */
@@ -26,6 +26,10 @@ typedef struct {
     Spring pos;
     bool need_one, notes;   /* notes: some row has a remark */
     SelectDone select_done;
+    /* choice */
+    char *question;
+    ChoiceDone choice_done;
+    void (*back)(void);     /* choice and text entry: circle */
     /* progress */
     float part;
     char *status;
@@ -36,6 +40,7 @@ typedef struct {
     int row, col, set;      /* set: letters, signs, accents */
     int shift;              /* 1: for one letter, 2: until it is pressed again */
     bool address;           /* a web address: its signs are among the letters */
+    bool secret;
     TextDone text_done;
 } Page;
 

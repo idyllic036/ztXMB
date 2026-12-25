@@ -564,7 +564,7 @@ void proc_run(const char *const *argv, int timeout_ms, ProcDone done, void *user
 
 bool proc_pretend(const char *const *argv)
 {
-    static const char *const stand_ins[] = {"zrn-drives", "zrn-games", "zrn-files", "zrn-store", NULL};
+    static const char *const stand_ins[] = {"zrn-drives", "zrn-games", "zrn-files", "zrn-store", "ztxmb-install", NULL};
     if (!app.dry_run || (app.run_tools && g_strv_contains(stand_ins, argv[0])))
         return false;
     char *line = g_strjoinv(" ", (char **)argv);

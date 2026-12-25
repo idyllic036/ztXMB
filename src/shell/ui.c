@@ -2,6 +2,7 @@
 #include "boot.h"
 #include "gameboot.h"
 #include "pages.h"
+#include "setup.h"
 #include "ui.h"
 #include "audio.h"
 #include "ui_state.h"
@@ -279,7 +280,7 @@ bool ui_leave(bool (*gone)(const Level *l, const char *arg), const char *arg)
 bool ui_idle(void)
 {
     return app.mode == MODE_HOME && !boot_locked() && !app.running && !ui.launching && !gameboot_running() &&
-           !ui.depth && !ui.dlg.open && !ui.panel.open && !page_open();
+           !ui.depth && !ui.dlg.open && !ui.panel.open && !page_open() && !setup_running();
 }
 
 static void slider_set(int v)
@@ -551,6 +552,8 @@ void ui_button(Button b, bool repeat)
         page_button(b, repeat);
         return;
     }
+    if (setup_running()) /* between two of its pages */
+        return;
     Item *it = ui_selected();
     int step = repeat ? held_rows / 10 + 1 : 1;
     held_rows = repeat && (b == B_UP || b == B_DOWN) ? held_rows + step : 0;
@@ -656,7 +659,7 @@ void ui_click(float x, float y, int button)
             page_click(h->kind, h->index);
         return;
     }
-    if (!h)
+    if (!h || setup_running())
         return;
     if (h->kind == HIT_CRUMB) {
         ui_button(B_CIRCLE, false);

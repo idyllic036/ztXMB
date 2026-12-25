@@ -1,0 +1,18 @@
+name: Menu
+on: workflow_dispatch
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          docker run --rm -v "$PWD:/src" archlinux:latest bash -c '
+            set -e; cd /src; source install/PKGBUILD
+            pacman -Syu --noconfirm --noprogressbar --needed base-devel mesa "${depends[@]}" "${makedepends[@]}" >/dev/null
+            meson setup /b >/dev/null; ninja -C /b 2>&1 | grep -E "warning|error|FAILED|ninja:" -A6 || true
+            useradd -m t; mkdir /src/shots; chown t /src/shots; [ -x /b/src/shell/zrn-xmb-shell ]
+            time timeout 600 runuser -u t -- bash src/shell/test/setup/run.sh /b/src/shell/zrn-xmb-shell /src/shots'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: menu, path: shots, retention-days: 3}

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
-"""test.py ISO OUT: starts the ISO in QEMU (KVM, UEFI), checks it, installs it
-on an empty drive, starts that; also starts the ISO once in BIOS mode."""
+"""test.py ISO OUT: starts the ISO in QEMU (KVM, UEFI); goes through its setup on
+an empty drive and starts that; also starts the ISO once in BIOS mode."""
 import base64, json, os, re, socket, subprocess, sys, tarfile, threading, time
 iso, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 here = os.path.dirname(os.path.abspath(__file__)); os.makedirs(out, exist_ok=True); os.chdir(out)
@@ -13,7 +13,7 @@ subprocess.run(["cp", OVMF + "VARS.4m.fd", "vars.fd"], check=True)
 subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "disk.qcow2", "40G"], check=True)
 
 
-def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768"):
+def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot=None, script=()):
     x, y = size.split("x"); b64 = lambda s: base64.b64encode(s.encode()).decode()
     cred = lambda n, s: ["-smbios", f"type=11,value=io.systemd.credential.binary:{n}={b64(s)}"]
     unit = f"[Unit]\nAfter=multi-user.target\n[Service]\nType=exec\nExecStart=/bin/bash -c 'mkdir -p /run/t; tar xf /dev/disk/by-id/virtio-zttest -C /run/t; exec bash /run/t/check.sh {mode}'\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n"
@@ -34,11 +34,19 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768"):
     shot = lambda n: do("screendump", filename=f"{out}/{name}-{n}.png", format="png")
     ok, late = not mode, 0
     while time.time() - t0 < limit and q.poll() is None:
-        time.sleep(2); now = time.time() - t0
+        time.sleep(1); now = time.time() - t0
         log = open(f"{name}.log", errors="replace").read()
         if now - late >= 15 and now < 100: shot(f"{int(now):03d}"); late = now
         for n in re.findall(r"ZT SHOT (\S+)", log):
             if n not in seen: seen.add(n); shot(n)
+        if boot and now < 14:  # its number in the start menu
+            do("send-key", keys=[{"type": "qcode", "data": boot}])
+        if script and "ZT KEYS" in log:
+            for i, k in enumerate(script):
+                do("send-key", keys=[{"type": "qcode", "data": k}])
+                time.sleep(0.25 if len(k) == 1 else 2.5)
+                if len(k) > 1: shot(f"step{i:02d}-{k}")
+            script = ()
         while keys and now >= keys[0][0]:
             _, k = keys.pop(0); do("send-key", keys=[{"type": "qcode", "data": k}]); time.sleep(1.5); shot(f"key{len(keys):02d}-{k}")
         if "ZT END" in log: ok = True; break
@@ -50,13 +58,22 @@ def uefi(v): return ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}COD
 target = ["-drive", "file=disk.qcow2,if=none,id=d,discard=unmap", "-device", "virtio-blk-pci,drive=d,bootindex=2"]
 cd = ["-drive", f"file={iso},media=cdrom,readonly=on,if=none,id=c", "-device", "ide-cd,drive=c,bootindex=1"]
 res = {}
-b = threading.Thread(target=lambda: res.update(bios=start("bios", cd, 80, mem="3G")))
-b.start()
-res["live"] = start("live", uefi("vars.fd") + target + cd, 1500, mode="live",
-                    keys=[(62, "left"), (64, "down"), (66, "down"), (70, "right")])
-b.join()
-res["installed"] = start("installed", uefi("vars.fd") + target, 200, mode="installed", mem="4G")
-for n in ("live", "installed"):
+
+
+def both(**jobs):
+    ts = [threading.Thread(target=lambda n=n, j=j: res.update({n: j()})) for n, j in jobs.items()]
+    [t.start() for t in ts]; [t.join() for t in ts]
+
+
+subprocess.run(["cp", "vars.fd", "vars2.fd"], check=True)
+password = list("zttest")
+both(bios=lambda: start("bios", cd, 80, mem="3G"),
+     setup=lambda: start("setup", uefi("vars.fd") + target + cd, 1300, mode="setup", mem="4G", boot="2", script=[
+         "ret", "down", "ret", "ret", *password, "ret", *password, "ret", "ret", "left", "ret"]))
+both(live=lambda: start("live", uefi("vars2.fd") + cd, 900, mode="live", mem="8G",
+                        keys=[(62, "left"), (64, "down"), (66, "down"), (70, "right")]),
+     installed=lambda: start("installed", uefi("vars.fd") + target, 240, mode="installed", mem="4G"))
+for n in ("setup", "installed", "live"):
     print(f"===== {n}\n" + open(n + ".log", errors="replace").read().replace("\r", ""))
-subprocess.run("rm -f t.tar vars.fd disk.qcow2 *.sock", shell=True); print(res)
+subprocess.run("rm -f t.tar vars.fd vars2.fd disk.qcow2 *.sock", shell=True); print(res)
 sys.exit(not all(res.values()))

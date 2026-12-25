@@ -1,8 +1,9 @@
 #!/bin/bash
-# Runs as root inside the started ISO (test.py): a report, then a real game,
-# then the installer on the empty second drive.
+# Runs as root inside the started system (test.py): a report, then for
+# live: network and a real game; setup: the installation; installed: its result.
 PS4='+ '; T=/run/t
-as() { runuser -u xmb -- env -C /home/xmb XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY="$W" DISPLAY="$X" "$@"; }
+U=$(id -nu 1000)
+as() { runuser -u "$U" -- env -C "/home/$U" XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY="$W" DISPLAY="$X" "$@"; }
 for _ in {1..60}; do st=$(systemctl is-system-running); [ "$st" = starting ] || break; sleep 1; done
 for _ in {1..60}; do pgrep -x zrn-xmb-shell >/dev/null && break; sleep 1; done; sleep 12
 W=$(basename "$(ls -d /run/user/1000/wayland-? 2>/dev/null | head -1)"); X=:0
@@ -12,7 +13,16 @@ echo "ZT processes"; pgrep -a 'zrn|greetd|pipewire|wireplumber|NetworkManager|bl
 echo "ZT menu log"; journalctl -b -t zrn-xmb --no-pager -o cat | tail -12
 echo "ZT versions"; pacman -Q linux nvidia-open mesa zrn-xmb umu-launcher dolphin-emu ztxmb-assets zrn-emulators zrn-proton-ge
 echo "ZT modules"; modinfo -F vermagic nvidia_drm amdgpu i915 iwlwifi rtw89_core mt7921e ath11k_pci btusb | sort | uniq -c
-[ "${1:-live}" = installed ] && { echo "ZT disk"; findmnt -no SOURCE,FSTYPE / /boot; passwd -S xmb; ls /etc/sudoers.d; pacman -Qkq 2>/dev/null | head -3; echo "ZT END"; exit; }
+if [ "$1" = installed ]; then
+    echo "ZT disk"; findmnt -no SOURCE,FSTYPE / /boot; getent passwd 1000; passwd -S user1; ls /etc/sudoers.d /home; pacman -Qkq 2>/dev/null | head -3
+    readlink /etc/localtime; bootctl list 2>/dev/null | grep -iE "title|default" | head; echo "ZT SHOT end"; sleep 5; echo "ZT END"; exit
+elif [ "$1" = setup ]; then
+    echo "ZT drives"; as ztxmb-install drives; echo "ZT KEYS"
+    for _ in {1..90}; do pgrep -f 'ztxmb-install run' >/dev/null && break; sleep 1; done
+    sleep 12; echo "ZT SHOT progress1"; t=$SECONDS; sleep 25; echo "ZT SHOT progress2"
+    while pgrep -f 'ztxmb-install run' >/dev/null && [ $((SECONDS - t)) -lt 900 ]; do sleep 2; done; echo "installed in about $((SECONDS - t + 12)) s"
+    sleep 4; echo "ZT SHOT finished"; sleep 5; grep -vE "^$" /run/ztxmb-install.log | cut -c1-160 | tail -45; lsblk; echo "ZT END"; exit
+fi
 echo "ZT network"; nmcli -t general status; curl -sI -m 10 https://archlinux.org | head -1
 modprobe mac80211_hwsim radios=2; sleep 4; as nmcli -t -f DEVICE,TYPE,STATE device; as nmcli -f all device wifi list 2>&1 | head -3
 as nmcli device wifi hotspot ifname wlan1 ssid ztTest password zttest1234 >/dev/null; sleep 3
@@ -27,5 +37,4 @@ echo "ZT start $id"; as zrn-games run "$id" > /tmp/game.log 2>&1 &
 for _ in {1..90}; do pgrep -fi 'openttd\.exe' >/dev/null && break; sleep 4; done; sleep 45
 pgrep -afi 'openttd' | cut -c1-150 | tail -3; tail -5 /tmp/game.log | cut -c1-200; df -h / | tail -1
 echo "ZT SHOT windows-game"; sleep 8; as zrn-games kill "$id"; sleep 4
-echo "ZT installer"; printf '1\nERASE vda\nzttest\nzttest\n\n' | ZTXMB_NO_REBOOT=1 ztxmb-install 2>&1 | tr '\r' '\n' | grep -vE '^\[.* [0-9]?[0-9]%$'; tail -3 /run/ztxmb-mkinitcpio.log
 echo "ZT SHOT end"; sleep 5; echo "ZT END"

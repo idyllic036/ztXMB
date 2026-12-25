@@ -1,5 +1,6 @@
 #include "audio.h"
 #include "pages_state.h"
+#include "setup.h"
 #include "ui_state.h"
 #include "util.h"
 #include <string.h>
@@ -35,7 +36,8 @@ static void begin(PageKind kind, const char *title, const char *arg)
     g_ptr_array_set_size(page.rows, 0);
     page.kind = kind;
     page.open = false;
-    page.cancel = NULL;
+    page.cancel = page.back = NULL;
+    page.secret = false;
     page.deaf_until = 0;
 }
 
@@ -56,7 +58,7 @@ void page_close(void)
     page.show.rate = ease_rate(200);
 }
 
-float page_covers(void) { return page.kind == PAGE_TEXT ? 0 : smooth01(page.show.x); }
+float page_covers(void) { return setup_running() ? 1 : page.kind == PAGE_TEXT ? 0 : smooth01(page.show.x); }
 
 void page_step(float dt)
 {
@@ -189,6 +191,66 @@ static void select_button(Button b, int step)
     }
 }
 
+/* ---- one of several --------------------------------------------------- */
+
+void choice_begin(const char *title, const char *text, ChoiceDone done, void (*back)(void))
+{
+    char *t = g_strdup(text);
+    begin(PAGE_CHOICE, title, NULL);
+    g_free(page.question);
+    page.question = t;
+    page.choice_done = done;
+    page.back = back;
+    page.sel = 0;
+}
+
+void choice_add(const char *name, const char *info, const char *note, const char *arg)
+{
+    select_add(name, info, note, arg, false);
+}
+
+void choice_show(const char *cursor)
+{
+    for (unsigned i = 0; cursor && i < page.rows->len; i++)
+        if (!g_strcmp0(((SelectRow *)page.rows->pdata[i])->arg, cursor))
+            page.sel = i;
+    spring_set(&page.pos, page.sel, M.MS_ITEM);
+    show();
+    page.deaf_until = app.now + 0.3; /* a key pressed twice is not an answer to this */
+}
+
+static void choice_button(Button b, int step)
+{
+    int n = page.rows->len, to = page.sel;
+    switch (b) {
+    case B_UP: to -= step; break;
+    case B_DOWN: to += step; break;
+    case B_PAGE_UP: to -= 8; break;
+    case B_PAGE_DOWN: to += 8; break;
+    case B_CROSS: {
+        char *arg = n ? g_strdup(((SelectRow *)page.rows->pdata[page.sel])->arg) : NULL;
+        audio_play(SND_DECIDE);
+        page.choice_done(arg);
+        g_free(arg);
+        return;
+    }
+    case B_CIRCLE:
+        if (page.back) {
+            audio_play(SND_CANCEL);
+            page.back();
+        }
+        return;
+    default: return;
+    }
+    to = n ? CLAMP(to, 0, n - 1) : 0;
+    if (to == page.sel)
+        return;
+    page.sel = to;
+    page.pos.to = to;
+    page.moved = app.now;
+    audio_play(SND_CURSOR);
+}
+
 /* ---- progress --------------------------------------------------------- */
 
 void progress_show(const char *text, void (*cancel)(void))
@@ -261,6 +323,9 @@ void address_show(const char *title, const char *initial, TextDone done, const c
     page.address = true;
 }
 
+void text_secret(void) { page.secret = true; }
+void text_back(void (*back)(void)) { page.back = back; }
+
 bool page_wants_text(void) { return page.open && page.kind == PAGE_TEXT; }
 
 static void insert(const char *s)
@@ -270,7 +335,7 @@ static void insert(const char *s)
         if (c == (gunichar)-1 || c == (gunichar)-2)
             return;
         int n = g_utf8_skip[(unsigned char)*s];
-        if (!g_unichar_isprint(c) || (c == '/' && !page.address) || page.text->len + n > NAME_BYTES)
+        if (!g_unichar_isprint(c) || (c == '/' && !page.address && !page.secret) || page.text->len + n > NAME_BYTES)
             continue;
         g_string_insert_len(page.text, page.at, s, n);
         page.at += n;
@@ -307,6 +372,8 @@ void page_type(EditKey k, const char *s)
         audio_play(SND_DECIDE);
         if (page.text->len)
             text_ok();
+        else if (page.secret)
+            dialog_message(NULL, "No password has been entered.");
         else
             dialog_message(NULL, tr("explore_plugin_full/msg_error_no_name",
                                     "No name has been entered.\nEnter a name of at least 1 character."));
@@ -314,6 +381,8 @@ void page_type(EditKey k, const char *s)
     case EDIT_CANCEL:
         audio_play(SND_CANCEL);
         page_close();
+        if (page.back)
+            page.back();
         break;
     }
 }
@@ -374,6 +443,8 @@ void page_button(Button b, bool repeat)
     held = repeat && (b == B_UP || b == B_DOWN) ? held + step : 0;
     if (page.kind == PAGE_SELECT) {
         select_button(b, step);
+    } else if (page.kind == PAGE_CHOICE) {
+        choice_button(b, step);
     } else if (page.kind == PAGE_TEXT) {
         text_button(b);
     } else if (b == B_CIRCLE && page.cancel) {
@@ -384,7 +455,12 @@ void page_button(Button b, bool repeat)
 
 void page_click(int kind, int index)
 {
-    if (kind == HIT_ROW && page.kind == PAGE_SELECT && index < (int)page.rows->len) {
+    if (kind == HIT_ROW && page.kind == PAGE_CHOICE && index < (int)page.rows->len && index != page.sel) {
+        choice_button(index < page.sel ? B_UP : B_DOWN, ABS(index - page.sel));
+        return;
+    } else if (kind == HIT_ROW && page.kind == PAGE_CHOICE) {
+        ;
+    } else if (kind == HIT_ROW && page.kind == PAGE_SELECT && index < (int)page.rows->len) {
         page.button = -1;
         page.sel = index;
         page.pos.to = index;
