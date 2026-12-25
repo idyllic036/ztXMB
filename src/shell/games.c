@@ -52,6 +52,67 @@ static void changed(void)
         }
 }
 
+/* ---- games on a drive that is not there ---- */
+
+static DriveState away(const Json *g, const char **why)
+{
+    return json_true(g, "away") ? drives_state(S(g, "drive"), why) : DRIVE_AWAY;
+}
+
+bool games_searching(void)
+{
+    const char *why;
+    for (unsigned i = 0; games && i < games->kids->len; i++)
+        if (away(games->kids->pdata[i], &why) == DRIVE_SEARCHING)
+            return true;
+    return false;
+}
+
+static void start(const char *id, int n);
+static char *wait_id;       /* starts as soon as its drive is there */
+static double wait_opened;  /* the dialog that says so */
+
+static bool waiting(void) { return wait_id && dialog_is_busy() && ui.dlg.opened == wait_opened; }
+
+static void wait_for_drive(const Json *g)
+{
+    char *body = g_strdup_printf("Please connect %s.\nThe game starts when the drive is found.", S(g, "drive"));
+    dialog_busy(body);
+    g_free(body);
+    g_free(ui.dlg.title);
+    ui.dlg.title = g_strdup(S(g, "name"));
+    ui.dlg.icon = "usb";
+    g_free(wait_id);
+    wait_id = g_strdup(S(g, "id"));
+    wait_opened = ui.dlg.opened;
+}
+
+static void wait_check(void)
+{
+    if (!wait_id)
+        return;
+    const char *why = NULL;
+    const Json *g = find(games, "id", wait_id);
+    bool open = waiting(), gone = g && json_true(g, "away");
+    if (open && gone && away(g, &why) != DRIVE_FAILED)
+        return;
+    char *id = g_steal_pointer(&wait_id);
+    if (open) {
+        dialog_close();
+        if (gone)
+            dialog_message(S(g, "name"), why);
+        else if (g)
+            start(id, 0);
+    }
+    g_free(id);
+}
+
+void games_changed(void)
+{
+    ui_rebuild("game:");
+    wait_check();
+}
+
 static void got_systems(bool ok, const char *out, void *u)
 {
     (void)u;
@@ -70,6 +131,7 @@ static void got_games(bool ok, const char *out, void *u)
         json_free(games);
         games = json_records(out);
         changed();
+        wait_check();
     }
     if (again)
         games_refresh();
@@ -155,6 +217,14 @@ static void start(const char *id, int n)
     const Json *g = find(games, "id", id);
     if (!g)
         return;
+    const char *why = NULL;
+    if (json_true(g, "away")) {
+        if (away(g, &why) == DRIVE_FAILED)
+            dialog_message(S(g, "name"), why);
+        else
+            wait_for_drive(g);
+        return;
+    }
     if (!json_true(g, "ready")) {
         not_ready(g);
         return;
@@ -421,7 +491,13 @@ static void populate_system(Level *l)
         if (strcmp(S(g, "system"), l->arg))
             continue;
         bool ready = json_true(g, "ready");
-        Item *it = ui_item(l, S(g, "id"), S(g, "name"), ready ? games_system_name(l->arg) : S(g, "why"));
+        const char *why = S(g, "why");
+        DriveState drive = away(g, &why);
+        char *search = drive == DRIVE_SEARCHING ? g_strdup_printf("Searching for %s...", S(g, "drive")) : NULL;
+        Item *it = ui_item(l, S(g, "id"), S(g, "name"), ready ? games_system_name(l->arg) : search ? search : why);
+        g_free(search);
+        it->loading = drive == DRIVE_SEARCHING;
+        it->away = json_true(g, "away") && !it->loading;
         it->arg = g_strdup(S(g, "id"));
         it->activate = act_start;
         it->options = game_options;

@@ -2374,11 +2374,12 @@ def list_games():
     why = {s: why_not(s) for s in {g["system"] for g in games}}
     for g in games:
         s, drive = g["system"], drive_of(g["path"])
-        gone = f"Connect the drive {clean(drive)}." if unplugged(g["path"]) else why[s]
+        away = unplugged(g["path"])
+        gone = f"Connect the drive {clean(drive)}." if away else why[s]
         print(json.dumps({"id": g["id"], "name": g["name"], "system": s, "path": shown(g["path"]),
                           "icon": shown(g["icon"]) if g["icon"] else None, "profile": g["profile"],
                           "region": g.get("region"), "drive": clean(drive) if drive else None,
-                          "ready": gone is None, "why": gone}))
+                          "away": away, "ready": gone is None, "why": gone}))
 
 
 def list_systems():

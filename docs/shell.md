@@ -239,8 +239,7 @@ ribbon and the dither are in step.
 - App logos in rows are 128 px, not 194: unlike the firmware's symbols they have no
   empty margin.
 - Status area: Wi-Fi and battery are additions, in the places of avatar and friends
-  online. The dial's hands jump once a second instead of gliding for 750 ms, and it does
-  not turn while something is busy. Its shadow is blended normally (mode 11 unknown).
+  online. The dial's hands jump once a second instead of gliding for 750 ms. Its shadow is blended normally (mode 11 unknown).
 - "Applications" in Settings has the firmware's general wrench symbol; the PS3 has no
   such row.
 - Neighbours of an entered folder: 0.30 opaque, 0.10 in Video, Game and Network. Read
@@ -254,6 +253,9 @@ ribbon and the dither are in step.
   selected row, scrolling of long lists; the slider is our own.
 - Dialog: the second dark plane, and the widening ends of the two lines, are
   left out. The menu is hidden behind it.
+- The sign of a loading picture stands still: the places in explore_plugin and xmb_ingame that
+  were read only set `tex_loading_icon`. A game whose drive is missing (faint icon, "Please
+  connect") has no counterpart on the PS3 and is composed from its parts.
 - "Reassign Controller Buttons" does not exist in 4.92; it is composed from
   other parts and cannot be 1:1.
 - Levels of the glow (its period is seen in film). Time before a held key repeats.

@@ -8,16 +8,20 @@
 #include <string.h>
 
 #define TOOL "zrn-drives"
+#define SEARCH_S 15 /* so long after the start, or after a drive came, a drive may still turn up */
 
 typedef struct {
     char *id, *name, *path, *fs, *why; /* path: NULL while it is not mounted */
     double size, free;
-    bool readonly;
+    bool readonly, mounting;
+    double since; /* when it was seen mounted first */
 } Drive;
 
 static GPtrArray *drives;
 static int pause_s = 1;
-static double started;
+static double started, first;
+
+static double seconds(void) { return g_get_monotonic_time() / 1e6; }
 
 static void drive_free(void *p)
 {
@@ -57,6 +61,31 @@ bool drives_readonly(const char *path)
     return false;
 }
 
+DriveState drives_state(const char *name, const char **why)
+{
+    double now = seconds();
+    for (unsigned i = 0; drives && i < drives->len; i++) {
+        const Drive *d = drives->pdata[i];
+        if (strcmp(d->name, name))
+            continue;
+        if (d->mounting || (d->path && now - d->since < SEARCH_S)) /* the list of games follows */
+            return DRIVE_SEARCHING;
+        if (!d->path && d->why) {
+            *why = d->why;
+            return DRIVE_FAILED;
+        }
+    }
+    return first > 0 && now - first < SEARCH_S ? DRIVE_SEARCHING : DRIVE_AWAY;
+}
+
+/* The time for searching is over: say so. */
+static gboolean search_over(void *unused)
+{
+    (void)unused;
+    games_changed();
+    return G_SOURCE_REMOVE;
+}
+
 /* ---- what comes and goes ---------------------------------------------- */
 
 static bool level_inside(const Level *l, const char *root)
@@ -77,6 +106,11 @@ static void take(GPtrArray *now)
 {
     GPtrArray *before = drives;
     bool changed = false, left = false;
+    for (unsigned i = 0; i < now->len; i++) {
+        Drive *d = now->pdata[i];
+        const Drive *was = find(before, d->id);
+        d->since = was && was->path && d->path ? was->since : seconds();
+    }
     drives = now;
     for (unsigned i = 0; before && i < before->len; i++) {
         const Drive *d = before->pdata[i];
@@ -94,10 +128,12 @@ static void take(GPtrArray *now)
         if (!d->path || (before && has_path(before, d->path)))
             continue;
         changed = true;
+        g_timeout_add(SEARCH_S * 1000 + 200, search_over, NULL);
         gamescan_new(d->path, d->name);
     }
     if (before)
         g_ptr_array_free(before, TRUE);
+    games_changed();
     if (changed)
         games_refresh(); /* games on a drive can be started only while it is there */
     if (left && !ui_dialog_open() && !page_open())
@@ -122,7 +158,8 @@ static void got_line(const char *line, void *unused)
             *d = (Drive){.id = g_strdup(id), .name = g_strdup(json_str(k, "name", id)),
                          .path = *path == '/' && path[1] ? g_strdup(path) : NULL, .fs = g_strdup(json_str(k, "fs", "")),
                          .why = g_strdup(json_str(k, "why", NULL)), .size = json_num(k, "size", 0),
-                         .free = json_num(k, "free", 0), .readonly = json_true(k, "readonly")};
+                         .free = json_num(k, "free", 0), .readonly = json_true(k, "readonly"),
+                         .mounting = json_true(k, "mounting")};
             g_ptr_array_add(now, d);
         }
         take(now);
@@ -160,8 +197,11 @@ static gboolean start(void *unused)
 
 void drives_init(void)
 {
-    if (have_program(TOOL))
-        start(NULL);
+    if (!have_program(TOOL))
+        return;
+    first = seconds();
+    g_timeout_add(SEARCH_S * 1000 + 200, search_over, NULL);
+    start(NULL);
 }
 
 /* ---- items ------------------------------------------------------------ */
@@ -190,7 +230,7 @@ static void act_drive(Item *it)
         no_drive();
     } else if (d->path) {
         media_push(it->num, d->path, it->title);
-    } else {
+    } else if (!d->mounting) {
         dialog_busy(tr("explore_plugin_full/msg_wait", "Please wait..."));
         proc_change(ARGV(TOOL, "mount", d->id), 90000, after, NULL);
     }
@@ -256,7 +296,8 @@ void drives_add_items(Level *l, MediaKind k)
         if (k == MEDIA_FOLDERS && (!d->path || d->readonly)) /* nothing can be put there */
             continue;
         char *key = g_strconcat("drive:", d->id, NULL), *title = drives_title(d->name);
-        Item *it = ui_item(l, key, title, d->why);
+        Item *it = ui_item(l, key, title, d->mounting ? tr("explore_plugin_full/msg_wait", "Please wait...") : d->why);
+        it->loading = d->mounting;
         g_free(key);
         g_free(title);
         it->arg = g_strdup(d->id);

@@ -18,6 +18,8 @@ struct Item {
     char *arg;              /* owned payload */
     int num;
     bool submenu;           /* opens another column: small arrow */
+    bool loading;           /* the sign for a picture that is loading, instead of the icon */
+    bool away;              /* what it stands for is not there now: faint icon */
     bool dim;               /* a note such as "There are no titles." */
 };
 

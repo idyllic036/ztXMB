@@ -98,7 +98,8 @@ def describe(all_, path, o):
     else:
         reason = None
     return {"id": key(o), "name": "".join(c if c.isprintable() else "?" for c in name), "path": where,
-            "fs": prop(o, BLOCK, "IdType", ""), "size": size, "free": free, "readonly": ro, "why": reason}
+            "fs": prop(o, BLOCK, "IdType", ""), "size": size, "free": free, "readonly": ro, "why": reason,
+            "mounting": False}
 
 
 def mount(path, o):
@@ -188,6 +189,10 @@ def watch():
                     tried = here
                     for gone in set(why) - here:
                         del why[gone]
+                    opening = {key(all_[p]) for p in fresh if FS in all_[p] and not mounted(all_[p])}
+                    if opening:  # mounting can take a while: say that the drive has been seen
+                        last = [dict(d, mounting=True, why=None) if d["id"] in opening else d for d in drives(all_)]
+                        print(json.dumps({"event": "drives", "drives": last}), flush=True)
                     for p in sorted(fresh):
                         mount(p, all_[p])
                     if fresh:

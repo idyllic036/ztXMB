@@ -6,7 +6,7 @@
  *   app:TITLE  an app opened           noapp             it closed
  *   toggle     Super / Guide button    nosync            stop waiting for loads
  *   click:X:Y  mouse click             notify:TEXT       on-screen message
- *   square start         buttons for the text entry      type:TEXT  typed on a keyboard
+ *   square start space   the other buttons               type:TEXT  typed on a keyboard
  *   sleep:N    N milliseconds of real time, for programs that run on
  *   state      print what is in front and where the cursor is
  *   perf:N     time N frames          bare             only the background */
@@ -203,7 +203,7 @@ static void word(const char *w)
     static const struct { const char *name; Button b; } keys[] = {
         {"up", B_UP}, {"down", B_DOWN}, {"left", B_LEFT}, {"right", B_RIGHT}, {"enter", B_CROSS},
         {"back", B_CIRCLE}, {"menu", B_TRIANGLE}, {"pageup", B_PAGE_UP}, {"pagedown", B_PAGE_DOWN},
-        {"square", B_SQUARE}, {"start", B_START}};
+        {"square", B_SQUARE}, {"start", B_START}, {"space", B_SPACE}};
     for (unsigned i = 0; i < G_N_ELEMENTS(keys); i++)
         if (!strcmp(w, keys[i].name)) {
             scene_button(keys[i].b, false);

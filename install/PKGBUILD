@@ -1,6 +1,6 @@
 # Built from a source tarball made by install/make-dist.sh. Contains no Sony files.
 pkgname=zrn-xmb
-pkgver=0.2.2
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and OpenGL shell)"
 arch=(x86_64)

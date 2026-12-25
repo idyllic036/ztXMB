@@ -134,7 +134,7 @@ a failed command prints `{"ok": false, "why": TEXT}`. They are never run as root
   after every change: `{"event":"drives","drives":[DRIVE...]}`. Runs until its stdin closes.
 - `list`: the same line once. `eject ID`: unmounts all of the drive, powers it off.
 - `mount ID`: again after a failure.
-- DRIVE: `{"id","name","path"|null,"fs","size","free","readonly":bool,"why"|null}`;
+- DRIVE: `{"id","name","path"|null,"fs","size","free","readonly":bool,"why"|null,"mounting":bool}`;
   one per file system, `id` stays the same for the same partition. `why` says why it
   is not mounted, or why it is read-only.
 - Internal disks (macOS!), EFI and recovery partitions are never listed or mounted.
@@ -150,7 +150,9 @@ a failed command prints `{"ok": false, "why": TEXT}`. They are never run as root
   or removes, remembers all of them as offered. Answers `{"ok":true,"added":N,"removed":N}`.
   Nothing on the drive is ever changed.
 - `list` has `"drive"`: the name of the external drive, or null. A game on a drive that is not
-  connected stays in the list with `ready` false and `why` "Connect the drive ...".
+  connected stays in the list with `away` true, `ready` false and `why` "Connect the drive ...".
+  The shell shows it as searching for 15 s after its start and while the drive is mounted, then
+  with a faint icon. Started anyway, it waits for the drive (circle cancels) and starts by itself.
 
 `/usr/bin/zrn-files` (games/zrn-files, lead):
 - `copy DEST SRC...`, `move DEST SRC...`, `delete SRC...`: lines

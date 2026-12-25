@@ -1,6 +1,8 @@
 /* Drawing of the cross menu, the side panel and the dialogs. Every length
  * comes from metrics.h in 1080p pixels and goes through S(). */
 #include "gameboot.h"
+#include "games.h"
+#include "gamescan.h"
 #include "icons.h"
 #include "notify.h"
 #include "pages.h"
@@ -77,30 +79,79 @@ static void draw_battery(float cx, float cy, float a)
     gfx_rect(x + 2 * t + (full - fill), y + 2 * t, fill, h - 4 * t, c);
 }
 
-/* The round clock beside the time; its hands move on with every second
- * [measured: xmb-spec.md 3]. */
-static void draw_dial(float cx, float cy, GDateTime *now, float a)
+/* The round clock beside the time, which is also the busy sign [measured:
+ * xmb-spec.md 3]. One state for all places where it is drawn. */
+static struct {
+    float angle[2], from[2];  /* hour and minute hand, clockwise from 12 */
+    float alpha, scale, ring; /* of the hands; size and alpha of the second ring */
+    bool busy, carried, was_busy;
+    double at, idle_at, wanted_at; /* wanted_at: draw_spinner was used */
+    float faded, ring_left;   /* where alpha and ring were when it became idle */
+} dial = {.alpha = 1, .scale = 1, .wanted_at = -1};
+
+#define TURN (2 * (float)M_PI)
+
+static void dial_step(GDateTime *now)
+{
+    double dt = CLAMP(app.now - dial.at, 0, 0.1);
+    dial.at = app.now;
+    float second = g_date_time_get_minute(now) * 60 + g_date_time_get_second(now);
+    float time[2] = {((g_date_time_get_hour(now) % 12) * 3600 + second) / 43200 * TURN, second / 3600 * TURN};
+    dial.busy = app.now - dial.wanted_at < 0.2 || games_searching() || gamescan_busy();
+    if (dial.busy) {
+        if (!dial.was_busy) {
+            dial.scale = 1;
+            dial.carried = false;
+        }
+        float step = 4 * (float)dt, ahead = fmodf(dial.angle[0] - dial.angle[1] + 2 * TURN, TURN);
+        dial.carried |= ahead <= step;
+        dial.angle[1] = fmodf(dial.angle[1] + step, TURN);
+        if (dial.carried)
+            dial.angle[0] = dial.angle[1];
+        dial.alpha = fmaxf(0.25f, dial.alpha - 0.6f * (float)dt);
+        dial.scale += (dial.scale < 0.8f ? 1.6f : 2 * (1.55f - dial.scale)) * (float)dt;
+        if (dial.scale > 1.5f)
+            dial.scale = 0.1f;
+        dial.ring = dial.scale <= 1 ? 0.25f + 0.75f * dial.scale : 1.55f - dial.scale;
+    } else {
+        if (dial.was_busy) {
+            dial.idle_at = app.now;
+            dial.faded = dial.alpha;
+            dial.ring_left = dial.ring;
+            memcpy(dial.from, dial.angle, sizeof dial.from);
+        }
+        float t = (float)(app.now - dial.idle_at), k = dial.idle_at > 0 ? smooth01(t / 0.75f) : 1;
+        dial.alpha = lerpf(dial.faded, 1, dial.idle_at > 0 ? clamp01(t / 0.1f) : 1);
+        dial.ring = dial.ring_left * (1 - clamp01(t / 0.1f));
+        for (int i = 0; i < 2; i++) {
+            float way = fmodf(time[i] - dial.from[i] + 2 * TURN, TURN);
+            dial.angle[i] = k < 1 ? fmodf(dial.from[i] + way * k, TURN) : time[i];
+        }
+    }
+    dial.was_busy = dial.busy;
+}
+
+static void draw_dial(float cx, float cy, float d, float a)
 {
     const Tex *shadow = asset_tex("status.busy_shadow"), *ring = asset_tex("status.busy");
     const Tex *hand[2] = {asset_tex("status.busy_small"), asset_tex("status.busy_large")};
-    float d = PX(DIAL), hw = S(M.DIAL_HAND_W), sh = PX(DIAL_SHADOW);
-    float second = g_date_time_get_minute(now) * 60 + g_date_time_get_second(now);
-    float angle[2] = {((g_date_time_get_hour(now) % 12) * 3600 + second) / 43200 * 2 * (float)M_PI,
-                      second / 3600 * 2 * (float)M_PI};
+    float hw = d * M.DIAL_HAND_W / M.DIAL, sh = roundf(d * M.DIAL_SHADOW / M.DIAL), d2 = d * dial.scale;
     if (!ring || !hand[0] || !hand[1]) {
         image_draw_builtin("dial", cx, cy, d, WHITE(a), 0);
         for (int i = 0; i < 2; i++) {
-            float len = d * (i ? 0.30f : 0.20f);
-            gfx_tex_turned(NULL, cx + sinf(angle[i]) * len / 2, cy - cosf(angle[i]) * len / 2, S(3), len,
-                           angle[i], WHITE(a));
+            float len = d * (i ? 0.30f : 0.20f), at = dial.angle[i];
+            gfx_tex_turned(NULL, cx + sinf(at) * len / 2, cy - cosf(at) * len / 2, S(3), len, at,
+                           WHITE(a * dial.alpha));
         }
         return;
     }
     if (shadow)
         gfx_tex(shadow, roundf(cx - sh / 2), roundf(cy - sh / 2), sh, sh, WHITE(a));
     gfx_tex(ring, roundf(cx - d / 2), roundf(cy - d / 2), d, d, WHITE(a));
+    if (dial.ring > 0.004f)
+        gfx_tex(ring, cx - d2 / 2, cy - d2 / 2, d2, d2, WHITE(a * dial.ring));
     for (int i = 0; i < 2; i++)
-        gfx_tex_turned(hand[i], cx, cy, hw, d, angle[i], WHITE(a));
+        gfx_tex_turned(hand[i], cx, cy, hw, d, dial.angle[i], WHITE(a * dial.alpha));
 }
 
 static void draw_status(float a)
@@ -133,7 +184,7 @@ static void draw_status(float a)
     g_free(day);
     g_free(clock);
     float left = W - S(1920), iy = S(M.STATUS_ICON_Y);
-    draw_dial(left + S(M.DIAL_X), iy, now, a);
+    draw_dial(left + S(M.DIAL_X), iy, PX(DIAL), a);
     g_date_time_unref(now);
     if (status.battery >= 0)
         draw_battery(left + S(M.STATUS_ICON_X2), iy, a);
@@ -247,7 +298,14 @@ static void draw_row(const Item *it, int i, float rel, const Column *c)
         k *= S(lerpf(wide ? M.ITEM_SMALL_WIDE : M.ITEM_SMALL, 1, sel));
         float ia = a * fmaxf(0, 1 - M.PARENT_FADE * back / level_shift()) *
                    lerpf(1, wide_category() ? M.SIDE_ALPHA_WIDE : M.SIDE_ALPHA, clamp01(c->depth) * side);
-        image_draw_in(&it->icon, x, y, bw * k, bh * k, WHITE(ia), 0);
+        const Tex *sign = it->loading ? asset_tex("list.loading") : NULL;
+        if (sign) {
+            float d = roundf(M.ITEM_LOADING * k);
+            gfx_tex(sign, roundf(x - d / 2), roundf(y - d / 2), d, d, WHITE(ia));
+        } else {
+            image_draw_in(&it->icon, x, y, bw * k, bh * k,
+                          WHITE(ia * (it->away || it->loading ? M.ITEM_AWAY_ALPHA : 1)), 0);
+        }
     }
     float tx = x + S(dx), end = W * M.FX_TEXT_END;
     if (c->focus)
@@ -484,13 +542,8 @@ void draw_hint(float x, Button b, const char *text, float a)
 
 void draw_spinner(float cx, float cy, float size, float a)
 {
-    /* Eight steps a turn, as a row of dots that light up one after another. */
-    int head = (int)(app.now * 10) % 8;
-    for (int i = 0; i < 8; i++) {
-        float ang = i * (float)M_PI / 4, k = ((i - head + 8) % 8) / 7.0f;
-        image_draw_builtin("dot", cx + cosf(ang) * size * 0.4f, cy + sinf(ang) * size * 0.4f,
-                           size * 0.16f, WHITE(a * (0.15f + 0.85f * k)), 0);
-    }
+    dial.wanted_at = app.now;
+    draw_dial(cx, cy, roundf(size), a);
 }
 
 static void info_lines(const Dialog *d, float a)
@@ -608,6 +661,9 @@ void ui_draw(int w, int h, float alpha)
     image_set_sizes(sizes, G_N_ELEMENTS(sizes));
     ui.n_hits = 0;
     gfx_view(ox, oy);
+    GDateTime *now = g_date_time_new_from_unix_local(app_walltime());
+    dial_step(now);
+    g_date_time_unref(now);
 
     float a = alpha * ui.visible.x;
     if (a > 0.004f) {

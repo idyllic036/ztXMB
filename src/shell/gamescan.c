@@ -27,6 +27,7 @@ static Scan *behind, *shown;           /* running: in the background, on the scr
 static GQueue ready = G_QUEUE_INIT;    /* found something; waiting for the end of the start-up */
 
 bool gamescan_available(void) { return have_program(TOOL); }
+bool gamescan_busy(void) { return behind || shown; }
 
 static void found_free(void *p)
 {

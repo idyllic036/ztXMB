@@ -36,6 +36,8 @@
     X(ITEM_PHOTO_W,      194.0f) /* box of all others [measured] */ \
     X(ITEM_PHOTO_H,      194.0f) \
     X(ITEM_ICON_APP,     128.0f) /* app logos: they have no empty margin [our choice] */ \
+    X(ITEM_LOADING,       90.0f) /* sign for a loading picture [measured] */ \
+    X(ITEM_AWAY_ALPHA,     0.4f) /* icon of a game whose drive is missing */ \
     X(ITEM_WIDE_W,       320.0f) /* games, videos [measured] */ \
     X(ITEM_WIDE_H,       176.0f) \
     X(PICTURE_FADE_S,     0.40f) /* new pictures fade in [measured] */ \
