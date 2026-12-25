@@ -39,8 +39,10 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot
         if now - late >= 15 and now < 100: shot(f"{int(now):03d}"); late = now
         for n in re.findall(r"ZT SHOT (\S+)", log):
             if n not in seen: seen.add(n); shot(n)
-        if boot and now < 14:  # its number in the start menu
-            do("send-key", keys=[{"type": "qcode", "data": boot}])
+        if boot and "Install ztXMB on a drive" in log:  # the start menu is there: its number, then Enter
+            time.sleep(0.5)
+            for k in (boot, "ret"): do("send-key", keys=[{"type": "qcode", "data": k}]); time.sleep(0.7)
+            boot = None
         if script and "ZT KEYS" in log:
             for i, k in enumerate(script):
                 do("send-key", keys=[{"type": "qcode", "data": k}])
