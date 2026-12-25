@@ -192,6 +192,14 @@ umu() {
 
 games() {
     step "Proton"
+    # Many Windows games are 32-bit programs: they need the 32-bit graphics drivers.
+    case $FAMILY in
+    apt)
+        root dpkg --add-architecture i386; root apt-get update -q >/dev/null
+        root apt-get install -qy --no-install-recommends libgl1-mesa-dri:i386 libglx-mesa0:i386 mesa-vulkan-drivers:i386 >/dev/null ||
+            echo "The 32-bit graphics drivers could not be installed.";;
+    dnf) root dnf install -qy mesa-dri-drivers.i686 mesa-vulkan-drivers.i686 >/dev/null || echo "The 32-bit graphics drivers could not be installed.";;
+    esac
     umu
     if [ ! -f "/opt/zrn-proton/$PROTON/proton" ]; then
         fetch "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$PROTON/$PROTON-x86_64.tar.gz" $PROTON_SUM "$WORK/proton.tar.gz"
@@ -200,6 +208,7 @@ games() {
         rm -f "$WORK/proton.tar.gz"
     fi
     step "RPCS3, PCSX2, DuckStation"
+    mkdir -p "$WORK/emu"
     bash "$SRC/games/fetch-emulators.sh" "$WORK/emu" || echo "One of them could not be downloaded; the others are installed."
     local f n
     for f in "$WORK"/emu/*.AppImage; do

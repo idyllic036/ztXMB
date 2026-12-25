@@ -7,6 +7,7 @@
 set -euo pipefail
 lock=$(cd "$(dirname "$0")" && pwd)/emulators.lock
 dest=${ZRN_EMU_ROOT:-/opt/zrn-emu}
+group=$(id -gn nobody)  # "nogroup" on Debian
 
 if [ "${1:-}" = --check ]; then
     bad=0
@@ -16,7 +17,7 @@ if [ "${1:-}" = --check ]; then
         opt=--version; [ "$name" = rpcs3 ] || opt=-version
         home=$(mktemp -d); chown nobody "$home"
         # A missing library shows here. Nothing opens a window.
-        if out=$(setpriv --reuid=nobody --regid=nobody --clear-groups env -i HOME="$home" XDG_RUNTIME_DIR="$home" \
+        if out=$(setpriv --reuid=nobody --regid="$group" --clear-groups env -i HOME="$home" XDG_RUNTIME_DIR="$home" \
                 PATH=/usr/bin QT_QPA_PLATFORM=offscreen timeout 60 "$dest/$name/AppRun" $opt 2>&1); then
             echo "ok $name $ver: $(head -3 <<< "$out" | tr '\n' ' ')"
         else
@@ -41,8 +42,8 @@ while read -r name ver _ sum _; do
     install -m 755 "$src/$name-$ver.AppImage" "$tmp/image"
     # Check the copy, which nobody else can write to, not the original.
     echo "$sum  $tmp/image" | sha256sum -c --quiet || { echo "wrong checksum: $name" >&2; exit 1; }
-    install -d -o nobody -g nobody "$tmp/out"
-    (cd "$tmp/out" && setpriv --reuid=nobody --regid=nobody --clear-groups \
+    install -d -o nobody -g "$group" "$tmp/out"
+    (cd "$tmp/out" && setpriv --reuid=nobody --regid="$group" --clear-groups \
         env -i HOME="$tmp/out" TMPDIR="$tmp/out" PATH=/usr/bin "$tmp/image" --appimage-extract >/dev/null)
     run=$(find "$tmp/out" -maxdepth 2 -name AppRun -printf '%h\n' | sort | head -1)
     [ -n "$run" ] || { echo "nothing unpacked: $name" >&2; exit 1; }
