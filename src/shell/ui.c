@@ -529,7 +529,7 @@ void ui_button(Button b, bool repeat)
         return;
     if (b == B_SPACE) {
         const Item *on = ui.dlg.open || ui.panel.open || page_open() ? NULL : ui_selected();
-        b = on && on->square ? B_SQUARE : B_CROSS;
+        b = on && on->options ? B_TRIANGLE : on && on->square ? B_SQUARE : B_CROSS;
     }
     if (ui.launching) {
         if (b == B_CIRCLE && !repeat && !gameboot_locked()) /* stop waiting; the app is not killed */

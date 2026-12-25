@@ -287,11 +287,18 @@ static void choose_profile(const char *id, int n)
 /* ---- which program of a Windows game is started ---- */
 
 static char *program_game;
+static void read_settings(void);
+
+static void program_set(bool ok, const char *out, void *u)
+{
+    after_change(ok, out, u);
+    read_settings();
+}
 
 static void set_program(const char *path, int n)
 {
     (void)n;
-    proc_change(ARGV(TOOL, "program", program_game, path), 60000, after_change, NULL);
+    proc_change(ARGV(TOOL, "program", program_game, path), 60000, program_set, NULL);
 }
 
 static void got_programs(bool ok, const char *out, void *u)
@@ -327,11 +334,124 @@ static void choose_program(const char *id, int n)
 
 static void act_program(Item *it) { choose_program(it->arg, 0); }
 
+/* ---- the settings of one game ---- */
+
+static Json *settings;          /* of settings_game; NULL while they are read */
+static char *settings_game, *settings_trouble;
+
+static void got_settings(bool ok, const char *out, void *user)
+{
+    char *id = user;
+    if (!g_strcmp0(id, settings_game)) {
+        json_free(settings);
+        settings = ok ? json_records(out) : NULL;
+        g_free(settings_trouble);
+        settings_trouble = ok ? NULL : g_strdup(proc_error(out, "The settings could not be read."));
+        ui_rebuild("gameset");
+    }
+    g_free(id);
+}
+
+static void read_settings(void)
+{
+    if (settings_game)
+        proc_run(ARGV(TOOL, "settings", settings_game), 60000, got_settings, g_strdup(settings_game));
+}
+
+static void setting_done(bool ok, const char *out, void *u)
+{
+    (void)u;
+    if (!proc_said_ok(ok, out))
+        dialog_message(NULL, proc_error(out, "The operation could not be performed."));
+    read_settings();
+}
+
+static void set_choice(const char *key, int n)
+{
+    const Json *s = settings ? find(settings, "key", key) : NULL, *c = s ? json_get(s, "choices") : NULL;
+    if (c && c->type == J_ARR && n >= 0 && n < (int)c->kids->len)
+        proc_change(ARGV(TOOL, "set", settings_game, key, S(c->kids->pdata[n], "id")), 30000, setting_done, NULL);
+}
+
+static void set_text(const char *text, const char *key)
+{
+    proc_change(ARGV(TOOL, "set", settings_game, key, g_str_equal(text, " ") ? "" : text), 30000, setting_done, NULL);
+}
+
+static void act_setting(Item *it)
+{
+    const Json *s = settings ? find(settings, "key", it->arg) : NULL;
+    if (!s)
+        return;
+    const char *kind = S(s, "kind");
+    if (!strcmp(kind, "program")) {
+        choose_program(settings_game, 0);
+    } else if (!strcmp(kind, "text")) {
+        address_show(it->title, S(s, "value"), set_text, it->arg);
+    } else if (!strcmp(kind, "note")) {
+        dialog_message(it->title, S(s, "value"));
+    } else {
+        const Json *c = json_get(s, "choices");
+        panel_begin(it->title);
+        for (unsigned i = 0; c && c->type == J_ARR && i < c->kids->len; i++)
+            panel_add(S(c->kids->pdata[i], "name"), !strcmp(S(c->kids->pdata[i], "id"), S(s, "id")), set_choice, it->arg, i);
+        panel_show();
+    }
+}
+
+static void act_profile(Item *it) { choose_profile(it->arg, 0); }
+
+static void populate_settings(Level *l)
+{
+    if (!settings) {
+        ui_note(l, settings_trouble ? settings_trouble : tr("explore_plugin_full/msg_wait", "Please wait..."));
+        return;
+    }
+    for (unsigned i = 0; i < settings->kids->len; i++) {
+        const Json *s = settings->kids->pdata[i];
+        bool note = !strcmp(S(s, "kind"), "note");
+        if (note && padmap_available()) {
+            const Json *g = find(games, "id", settings_game);
+            Item *it = ui_item(l, "profile", "Keyboard Controller Profile", NULL);
+            it->value = g_strdup(g ? S(g, "profile") : "");
+            it->arg = g_strdup(settings_game);
+            it->activate = act_profile;
+            item_icon(it, IMG_BUILTIN, "setting", NULL);
+        }
+        Item *it = ui_item(l, S(s, "key"), S(s, "name"), note ? S(s, "value") : NULL);
+        if (!note)
+            it->value = g_strdup(*S(s, "value") ? S(s, "value") : "None");
+        it->arg = g_strdup(S(s, "key"));
+        it->activate = act_setting;
+        item_icon(it, IMG_BUILTIN, "setting", NULL);
+    }
+}
+
+static void open_settings(const char *id, int n)
+{
+    (void)n;
+    const Json *g = find(games, "id", id);
+    if (!g)
+        return;
+    char *title = g_strdup(S(g, "name"));
+    g_free(settings_game);
+    settings_game = g_strdup(id);
+    json_free(settings);
+    settings = NULL;
+    g_clear_pointer(&settings_trouble, g_free);
+    read_settings();
+    ui_push("gameset", title, populate_settings, NULL);
+    g_free(title);
+}
+
 static void game_options(Item *it)
 {
     panel_add(tr("explore_category_game/msg_game_start", "Start"), false, start, it->arg, 0);
     if (running_is_game(it->title))
         panel_add("Close", false, kill_game, it->arg, 0);
+
+    if (!g_str_has_prefix(it->arg, "gc-") && !g_str_has_prefix(it->arg, "wii-"))
+        panel_add("Settings", false, open_settings, it->arg, 0);
     if (padmap_available())
         panel_add("Keyboard Controller Profile", false, choose_profile, it->arg, 0);
     const Json *g = find(games, "id", it->arg);

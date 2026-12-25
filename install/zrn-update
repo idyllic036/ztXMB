@@ -1,0 +1,75 @@
+#!/bin/bash
+# Builds and installs the source of a new version that lies in /var/cache/zrn-update.
+# Run by zrn-update.service while the menu shows how far it is (src/shell/update.c), or with
+# "text" before the menu starts. If it is interrupted, it starts again next time, three times
+# at most. Only a version that builds and draws its menu without a crash is installed.
+P=/var/cache/zrn-update L=/var/log/zrn-update.log O=/var/log/zrn-update-try J=/run/zrn-update.json MODE=$1
+[ -f $P/PKGBUILD ] && [ -f $P/sums ] || exit 0
+if [ -z "$ZRN_INHIBIT" ]; then
+  export ZRN_INHIBIT=1 # the power button and a restart wait until it is done
+  systemd-inhibit --what=shutdown:sleep:handle-power-key true 2>/dev/null &&
+    exec systemd-inhibit --what=shutdown:sleep:handle-power-key --who="System Update" --why="Installing the new version" bash "$0" "$@"
+fi
+say() { echo "zrn-update: $*" | systemd-cat -t zrn-xmb; }
+
+# state, percent
+tell() {
+  printf '{"state": "%s", "part": %d.%02d}\n' "$1" $(($2 / 100)) $(($2 % 100)) > $J.new && chmod 644 $J.new && mv $J.new $J
+  if [ "$MODE" = text ]; then
+    local bar; bar=$(printf '%*s' $(($2 / 4)) '' | tr ' ' '#')
+    printf '\033[2J\033[H\n\n   Updating the system software...\n   Do not turn off the system.\n\n   [%-25s] %3d%%\n' "$bar" "$2" > /dev/tty1
+  fi
+}
+
+finish() { # state, message
+  say "$2"; echo "$2" >> $L; sync
+  tell "$1" 100
+  if [ "$MODE" = text ]; then
+    rm -f /etc/systemd/system/graphical.target.wants/zrn-update-once.service /etc/systemd/system/zrn-update-once.service /usr/local/lib/zrn-update
+    [ "$1" = failed ] && printf '\n   The update could not be installed. The old version stays.\n' > /dev/tty1 && sleep 4
+    printf '\033[2J\033[H' > /dev/tty1
+    rm -f $J
+  else
+    sleep 2
+    [ "$1" = done ] && systemctl --no-block restart greetd
+    rm -f $J
+  fi
+  exit 0
+}
+
+# Draws the new menu without a screen. Only a crash or a hang counts.
+try() {
+  [ -f $P/try.tar ] || return 0
+  rm -rf /tmp/zt; mkdir -p /tmp/zt/run && tar xf $P/try.tar -C /tmp/zt && chmod 755 /tmp/zt/try/* && chown -R zerone: /tmp/zt && chmod 700 /tmp/zt/run
+  timeout 100 runuser -u zerone -- env HOME=/tmp/zt XDG_RUNTIME_DIR=/tmp/zt/run ZRN_TRY=/tmp/zt PATH=/tmp/zt/try:/usr/bin \
+    $P/b/pkg/zrn-xmb/usr/bin/zrn-xmb-shell --no-boot --assets /usr/share/zrn-xmb/assets --size 1366x768 --render-frames 0 --out /tmp/zt/out \
+    --script "$(cat /tmp/zt/try/script)"
+  local c=$?; echo "menu try: exit $c"; rm -rf $O; mkdir -p $O; cp /tmp/zt/out/*.png $O/; rm -rf /tmp/zt
+  [ $c -lt 124 ]
+}
+
+build() {
+  cd $P && sha256sum -c sums && rm -rf b && mkdir b && cp PKGBUILD zrn-xmb-src.tar.gz b/ && chown -R zerone: b && cd b || return 1
+  nice -n 5 timeout 400 runuser -u zerone -- env HOME="$(getent passwd zerone | cut -d: -f6)" makepkg -f --noconfirm 2>&1 |
+    while IFS= read -r line; do
+      printf '%s\n' "$line"
+      [[ $line =~ ^\[([0-9]+)/([0-9]+)\] ]] && tell run $((5 + 75 * BASH_REMATCH[1] / BASH_REMATCH[2]))
+    done
+  [ "${PIPESTATUS[0]}" = 0 ] && tell run 82 && try && tell run 92 &&
+    timeout 120 pacman -U --noconfirm --noprogressbar "$P"/b/zrn-xmb-0*.pkg.tar.zst || return 1
+  if [ -f "$P/sums.tx" ]; then # packages that come along; the menu works without them
+    tell run 96
+    (cd $P && sha256sum -c sums.tx && timeout 90 pacman -U --needed --noconfirm --noprogressbar "$P"/tx-*.pkg.tar.zst) ||
+      echo "the packages that came along were not installed"
+  fi
+}
+
+n=$(($(cat $P/tries 2>/dev/null || echo 0) + 1))
+if [ $n -gt 3 ]; then rm -rf $P; finish failed "failed, interrupted three times; the old version stays"; fi
+echo $n > $P/tries; sync
+say "building and installing, attempt $n"
+rm -f /var/lib/pacman/db.lck
+tell run 2
+if build > $L 2>&1; then r="done"; else r=failed; fi
+cd /; rm -rf $P
+if [ $r = "done" ]; then finish "done" "done"; else finish failed "failed, the old version stays; see $L"; fi

@@ -5,7 +5,7 @@
   zrn-store random                     some of it
   zrn-store install ID                 download, check, unpack, add to the list of games;
                                        JSON lines with the progress; SIGTERM cancels
-  zrn-store sources | source-add ADDRESS | source-remove ADDRESS
+  zrn-store sources | source-add ADDRESS | source-remove ADDRESS | source-change OLD NEW
 
 Only Windows, PS1, PS2 and PS3 games are shown. A source is a list (an address
 that ends in .json, format of store.json) or a server that answers
@@ -298,8 +298,13 @@ def show_sources():
         print(json.dumps({"url": s.url or "https://archive.org", "name": s.name, "own": s.own, "list": s.list}))
 
 
-def source_add(text):
+def source_add(text, instead_of=None):
     a, (own, urls) = address(text), settings()
+    if instead_of in urls:
+        at = urls.index(instead_of)
+        urls.remove(instead_of)
+    else:
+        at = len(urls)
     if is_archive(a):  # its uploads are not checked by anybody: only our own list of it
         save(True, urls)
         print(json.dumps({"ok": True, "note": "The Internet Archive is shown with the checked list of the Store."}))
@@ -310,7 +315,7 @@ def source_add(text):
         raise Problem("The server cannot be reached with http. Use https; http is only for your own network.")
     s = Source(a)
     n = len(s.games()) if s.list else s.query("", 1)[0]
-    save(own, urls + [a])
+    save(own, urls[:at] + [a] + urls[at:])
     print(json.dumps({"ok": True, "note": f"{n} items found." if n != 1 else "1 item found."}))
 
 
@@ -628,6 +633,8 @@ def main(a):
         find(by_chance=True)
     elif a == ["sources"]:
         show_sources()
+    elif len(a) == 3 and a[0] == "source-change":
+        source_add(a[2], a[1])
     elif len(a) == 2 and a[0] in one_more:
         one_more[a[0]](a[1])
     else:

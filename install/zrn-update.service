@@ -1,0 +1,10 @@
+[Unit]
+Description=System update of the XMB
+ConditionPathExists=/var/cache/zrn-update/PKGBUILD
+After=greetd.service systemd-logind.service
+[Service]
+Type=exec
+ExecStart=/bin/bash /usr/lib/zrn-xmb/zrn-update
+TimeoutStopSec=5
+[Install]
+WantedBy=graphical.target

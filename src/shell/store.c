@@ -420,9 +420,28 @@ static void ask_remove_source(const char *url, int n)
                          "Are you sure you want to continue?", NULL, remove_source, url, 0);
 }
 
+static char *old_source;
+
+static void change_source(const char *address, const char *arg)
+{
+    (void)arg;
+    dialog_busy(tr("explore_plugin_full/msg_wait", "Please wait..."));
+    proc_change(ARGV(TOOL, "source-change", old_source, address), 60000, source_changed, NULL);
+}
+
+static void edit_source(const char *url, int n)
+{
+    (void)n;
+    g_free(old_source);
+    old_source = g_strdup(url);
+    address_show("Edit Address", old_source, change_source, NULL);
+}
+
 static void source_options(Item *it)
 {
     panel_begin(it->title);
+    if (strcmp(it->arg, "https://archive.org"))
+        panel_add("Edit Address", false, edit_source, it->arg, 0);
     panel_add("Remove", false, ask_remove_source, it->arg, 0);
     panel_show();
 }

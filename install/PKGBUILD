@@ -1,6 +1,6 @@
 # Built from a source tarball made by install/make-dist.sh. Contains no Sony files.
 pkgname=zrn-xmb
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="XrossMediaBar-style Wayland session (wlroots compositor and OpenGL shell)"
 arch=(x86_64)
@@ -26,6 +26,10 @@ package() {
   install -Dm644 games/pc-games.LICENSE -t "$pkgdir/usr/share/licenses/zrn-xmb"
   install -Dm644 install/zrn-xmb.desktop -t "$pkgdir/usr/share/wayland-sessions"
   install -Dm644 install/zrn-limits.conf "$pkgdir/etc/security/limits.d/90-zrn-xmb.conf"
+  install -Dm755 install/zrn-update -t "$pkgdir/usr/lib/zrn-xmb"
+  install -Dm644 install/zrn-update.service -t "$pkgdir/usr/lib/systemd/system"
+  install -d "$pkgdir/usr/lib/systemd/system/graphical.target.wants"
+  ln -s ../zrn-update.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/zrn-update.service"
   install -Dm644 install/comp.conf -t "$pkgdir/etc/zrn-xmb"
   install -Dm644 power/zrn-power.service -t "$pkgdir/usr/lib/systemd/system"
   # Reads the wave out of your own firmware; from ps3-xmb, GPL-2.0-or-later.

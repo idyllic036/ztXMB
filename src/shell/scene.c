@@ -16,6 +16,7 @@
 #include "status.h"
 #include "text.h"
 #include "ui_state.h"
+#include "update.h"
 #include "users.h"
 #include "util.h"
 #include "wave.h"
@@ -112,6 +113,7 @@ bool scene_init(bool boot)
     audio_set_muted(!config_int("sounds", 1));
     boot_init(boot);
     drives_init();
+    update_init();
     g_timeout_add_seconds(1, every_second, NULL);
     WaveLook first = {0};
     look_at(&first, 1920, 1080);

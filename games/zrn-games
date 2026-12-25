@@ -6,6 +6,8 @@
   zrn-games add PATH [NAME]         zrn-games remove ID
   zrn-games programs ID             the programs in the folder of a Windows game
   zrn-games program ID PATH         start this one of them from now on
+  zrn-games settings ID             what can be set for this game, and how it is
+  zrn-games set ID KEY [VALUE]      no VALUE: as the emulator has it
   zrn-games systems                 the systems and what they still need
   zrn-games open SYSTEM             the emulator's own window
   zrn-games setup SYSTEM [FILE]     ps3: firmware (PUP) or a PKG; ps1, ps2: a BIOS
@@ -15,7 +17,7 @@
   zrn-games choose                  add or remove what stdin says, JSON lines
 Systems: ps3 ps2 ps1 gc wii windows. Games: ~/Games/<System>, BIOS: ~/Games/BIOS.
 """
-import ctypes, fcntl, gzip, hashlib, json, os, re, resource, select, shutil, signal, socket, struct, \
+import ctypes, fcntl, gzip, hashlib, json, os, re, resource, select, shlex, shutil, signal, socket, struct, \
     subprocess, sys, tempfile, threading, time, zipfile, zlib
 from contextlib import contextmanager
 from pathlib import Path
@@ -47,6 +49,7 @@ DB = DATA / "emu-games.json"
 WINDOWS_DB = DATA / "games.json"  # zrn-proton's
 MEDIA = Path(os.environ.get("ZRN_MEDIA_DIR") or f"/run/media/{HOME.name}")
 INDEX = Path(os.environ.get("ZRN_GAME_INDEX") or "/usr/share/zrn-xmb/pc-games.tsv.gz")
+GAME_SETTINGS = DATA / "game-settings.json"
 STATE = DATA / "emu-config.json"  # digests of the pad files we wrote ourselves
 
 PS1_EXT = {".cue", ".chd", ".iso", ".img", ".bin", ".pbp", ".m3u", ".ecm", ".mds", ".ccd"}
@@ -1266,12 +1269,12 @@ def name_bios(system):
 
 
 class PrivateSettings:
-    """The emulator's settings folder for one start, with another BIOS chosen.
+    """The emulator's settings folder for one start, with another BIOS or the settings of the game.
     It consists of links to the real one; only the settings file is a copy, and
     what the user changes in it while playing is taken over at the end. So the
     user's own choice stays, and two starts do not disturb each other."""
 
-    def __init__(self, system, name):
+    def __init__(self, system, name, changes):
         s = Settings(system)
         CACHE.mkdir(parents=True, exist_ok=True)
         with self.alone():
@@ -1289,7 +1292,8 @@ class PrivateSettings:
                 for e in folder.iterdir():
                     if e != s.ini and not os.path.lexists(mine / e.name):
                         (mine / e.name).symlink_to(e)
-            text = edit_ini(s.text(), {s.folder: [BIOS], **{k: [name] for k in s.keys.values()}})
+            bios = {s.folder: [BIOS], **{k: [name] for k in s.keys.values()}} if name else {}
+            text = edit_ini(s.text(), {**bios, **{k: [v] for k, v in changes.items()}})
             write(root / s.file, text)
             write(self.base / "before.ini", text)
             write(self.base / "system", system)
@@ -1344,6 +1348,7 @@ class PrivateSettings:
 def choose_bios(game):
     """(private settings or None, what to tell the log) so that a PS1 or PS2 game gets the BIOS of its region"""
     system, region = game["system"], game["region"]
+    changes = emulator_changes(game["id"])
     setting = bios_setting(system)
     if setting == "auto" and (system == "ps1" or not region):  # packed images: only now, it can take seconds
         try:
@@ -1353,7 +1358,8 @@ def choose_bios(game):
     want = region if setting == "auto" else setting
     have = bios_files(system)
     if not want and system == "ps1":
-        return None, "The disc does not tell its region to us; DuckStation chooses the BIOS"
+        return (PrivateSettings(system, None, changes) if changes else None,
+                "The disc does not tell its region to us; DuckStation chooses the BIOS")
     if not want:
         want = next(r for r in REGIONS if any(b[2] == r for b in have))
         why = f"The disc does not tell its region; BIOS of {REGIONS[want]}"
@@ -1375,8 +1381,9 @@ def choose_bios(game):
         # The user may have named one in the emulator: of the right region, it is as good as ours.
         if len(names) == 1 and (mine == b[0].name or setting == "auto" and
                                 any(x[0].name == mine and x[2] == want for x in have)):
-            return None, why.replace(b[0].name + ", version " + b[1], mine)
-    return PrivateSettings(system, b[0].name), why
+            return (PrivateSettings(system, None, changes) if changes else None,
+                    why.replace(b[0].name + ", version " + b[1], mine))
+    return PrivateSettings(system, b[0].name, changes), why
 
 
 def configure(system, profile="gamepad"):
@@ -1403,6 +1410,177 @@ def configure(system, profile="gamepad"):
         real = sdl_pads()
         write_pads(root / "GCPadNew.ini", dolphin_pad(real))
         write_pads(root / "WiimoteNew.ini", dolphin_wiimote(real))
+
+
+# ---- settings of one game ----
+
+ON_OFF = [("true", "On"), ("false", "Off")]
+ANISO = [("0", "Off"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x")]
+
+
+def pairs(*names): return [(n, n) for n in names]
+
+
+# (key, name, [(value, its name)], (section, name in the emulator's settings)). What is not set
+# stays as the emulator has it. Names checked with PCSX2 2.8.2, DuckStation 2026-12-18, RPCS3 0.0.44.
+OPTIONS = {
+    "ps2": [
+        ("resolution", "Resolution", [("1", "PS2 Original"), ("2", "720p (2x)"), ("3", "1080p (3x)"), ("4", "1440p (4x)"),
+                                      ("6", "4K (6x)")], ("EmuCore/GS", "upscale_multiplier")),
+        ("vsync", "VSync", ON_OFF, ("EmuCore/GS", "VsyncEnable")),
+        ("quality", "Blending Quality", [("0", "Minimum"), ("1", "Basic"), ("2", "Medium"), ("3", "High"), ("4", "Full"),
+                                         ("5", "Maximum")], ("EmuCore/GS", "accurate_blending_unit")),
+        ("aniso", "Anisotropic Filtering", ANISO, ("EmuCore/GS", "MaxAnisotropy")),
+        ("filter", "Texture Filter", [("2", "As on the PS2"), ("0", "Off"), ("1", "Smooth")], ("EmuCore/GS", "filter")),
+        ("fxaa", "Edge Smoothing", ON_OFF, ("EmuCore/GS", "fxaa")),
+        ("aspect", "Aspect Ratio", [("Auto 4:3/3:2", "Automatic"), ("4:3", "4:3"), ("16:9", "16:9"), ("Stretch", "Full Screen")],
+         ("EmuCore/GS", "AspectRatio")),
+        ("wide", "Widescreen Patches", ON_OFF, ("EmuCore", "EnableWideScreenPatches")),
+        ("fps", "Show Frame Rate", ON_OFF, ("EmuCore/GS", "OsdShowFPS"))],
+    "ps1": [
+        ("resolution", "Resolution", [("1", "PS Original"), ("3", "720p (3x)"), ("5", "1080p (5x)"), ("6", "1440p (6x)"),
+                                      ("9", "4K (9x)")], ("GPU", "ResolutionScale")),
+        ("vsync", "VSync", ON_OFF, ("Display", "VSync")),
+        ("filter", "Texture Filter", [("Nearest", "Off"), ("Bilinear", "Smooth"), ("JINC2", "JINC2"), ("xBR", "xBR")],
+         ("GPU", "TextureFilter")),
+        ("aa", "Anti-Aliasing", [("1", "Off"), ("2", "2x"), ("4", "4x"), ("8", "8x")], ("GPU", "Multisamples")),
+        ("pgxp", "Steady 3D Shapes (PGXP)", ON_OFF, ("GPU", "PGXPEnable")),
+        ("aspect", "Aspect Ratio", [("Auto (Game Native)", "Automatic"), ("4:3", "4:3"), ("16:9", "16:9"),
+                                    ("Stretch To Fill", "Full Screen")], ("Display", "AspectRatio")),
+        ("wide", "Widescreen Rendering", ON_OFF, ("GPU", "WidescreenHack")),
+        ("fps", "Show Frame Rate", ON_OFF, ("Display", "ShowFPS"))],
+    "ps3": [
+        ("resolution", "Resolution", [("50", "360p (50%)"), ("100", "720p (100%)"), ("150", "1080p (150%)"),
+                                      ("200", "1440p (200%)"), ("300", "4K (300%)")], ("Video", "Resolution Scale")),
+        ("vsync", "VSync", [("Full", "On"), ("Adaptive", "Adaptive"), ("Disabled", "Off")], ("Video", "VSync")),
+        ("limit", "Frame Rate Limit", pairs("Auto", "Off", "30", "60"), ("Video", "Frame limit")),
+        ("aniso", "Anisotropic Filtering", [("0", "Automatic")] + ANISO[1:], ("Video", "Anisotropic Filter Override")),
+        ("aa", "Anti-Aliasing", [("Auto", "Automatic"), ("Disabled", "Off")], ("Video", "MSAA")),
+        ("scaling", "Output Scaling", [("Bilinear", "Smooth"), ("Nearest", "Sharp"),
+                                       ("FidelityFX Super Resolution", "FSR")], ("Video", "Output Scaling Mode")),
+        ("aspect", "Aspect Ratio", pairs("16:9", "4:3"), ("Video", "Aspect ratio")),
+        ("stretch", "Fill the Screen", ON_OFF, ("Video", "Stretch To Display Area")),
+        ("buffers", "Write Color Buffers", ON_OFF, ("Video", "Write Color Buffers"))],
+    "windows": [
+        ("vsync", "VSync", ON_OFF, None),
+        ("limit", "Frame Rate Limit", [("30", "30"), ("40", "40"), ("60", "60"), ("90", "90"), ("120", "120"), ("144", "144")], None),
+        ("aniso", "Anisotropic Filtering", ANISO, None),
+        ("fps", "Show Frame Rate (DirectX 8-11)", ON_OFF[:1], None),
+        ("opengl", "DirectX through OpenGL", ON_OFF[:1], None)]}
+
+
+def game_settings(gid):
+    """{key: value} of what is set and still possible"""
+    v = load_json(GAME_SETTINGS).get(gid)
+    v = v if isinstance(v, dict) else {}
+    known = {k: {c for c, _ in choices} for k, _, choices, _ in OPTIONS.get(gid_system(gid), [])}
+    out = {k: x for k, x in v.items() if isinstance(x, str) and x in known.get(k, ())}
+    if gid_system(gid) == "windows" and isinstance(v.get("arguments"), str):
+        out["arguments"] = v["arguments"]
+    return out
+
+
+def gid_system(gid):
+    s = gid.partition("-")[0]
+    return "windows" if s == "win" else s
+
+
+def show_settings(gid):
+    game = find(gid)
+    system, now = game["system"], game_settings(gid)
+    if system == "windows":
+        name = Path(game["path"]).name
+        if game["real"]:
+            r = subprocess.run(["zrn-proton", "programs", str(game["path"])], env=proton_env(), capture_output=True, timeout=60)
+            for line in r.stdout.decode("utf-8", "replace").splitlines():
+                p = json.loads(line)
+                name = p["name"] if p["chosen"] else name
+        print(json.dumps({"key": "program", "kind": "program", "name": "Executable", "value": clean(name)}))
+        print(json.dumps({"key": "arguments", "kind": "text", "name": "Launch Options", "value": now.get("arguments", "")}))
+    for key, name, choices, _ in OPTIONS.get(gid_system(gid), []):
+        c = [{"id": "", "name": "Default"}] + [{"id": i, "name": n} for i, n in choices]
+        print(json.dumps({"key": key, "kind": "choice", "name": name, "id": now.get(key, ""),
+                          "value": dict(choices).get(now.get(key), "Default"), "choices": c}))
+    print(json.dumps({"key": "folder", "kind": "note", "name": "Location", "value": shown(game["real"] or game["path"])}))
+
+
+def set_setting(gid, key, value=""):
+    system = gid_system(find(gid)["id"])
+    if system == "windows" and key == "arguments":
+        value = clean(value)
+        try:
+            shlex.split(value)
+        except ValueError:
+            raise Problem("A quotation mark is missing.")
+    elif value and value not in {c for k, _, choices, _ in OPTIONS.get(system, []) if k == key for c, _ in choices}:
+        raise Problem("This cannot be set.")
+    with locked(GAME_SETTINGS) as d:
+        mine = d.get(gid) if isinstance(d.get(gid), dict) else {}
+        mine.pop(key, None)
+        if value:
+            mine[key] = value
+        d.pop(gid, None)
+        if mine:
+            d[gid] = mine
+    print(json.dumps({"ok": True}))
+
+
+def emulator_changes(gid):
+    """{(section, key): value} for the emulator"""
+    now = game_settings(gid)
+    return {where: now[k] for k, _, _, where in OPTIONS.get(gid_system(gid), []) if where and k in now}
+
+
+def windows_changes(gid):
+    """(environment, arguments) for Proton"""
+    now, env = game_settings(gid), {}
+    dxvk = [os.environ["DXVK_CONFIG"]] if os.environ.get("DXVK_CONFIG") else []
+    if "vsync" in now:
+        on = now["vsync"] == "true"
+        dxvk += [f"dxgi.syncInterval={int(on)}", f"d3d9.presentInterval={int(on)}"]
+        env["VKD3D_SWAPCHAIN_PRESENT_MODE"] = "FIFO" if on else "IMMEDIATE"
+    if "aniso" in now:
+        dxvk += [f"d3d11.samplerAnisotropy={now['aniso']}", f"d3d9.samplerAnisotropy={now['aniso']}"]
+    if dxvk and now:
+        env["DXVK_CONFIG"] = ";".join(dxvk)
+    if "limit" in now:  # GE-Proton hands them on to DXVK and VKD3D
+        env["DXVK_FRAME_RATE"] = env["VKD3D_FRAME_RATE"] = now["limit"]
+    if now.get("fps") == "true":
+        env["DXVK_HUD"] = "fps"
+    if now.get("opengl") == "true":
+        env["PROTON_USE_WINED3D"] = "1"
+    return env, shlex.split(now.get("arguments", ""))
+
+
+def edit_yml(text, changes):
+    """Set {(section, key): value} in RPCS3's settings; all else stays"""
+    lines = text.splitlines()
+    for (section, key), value in changes.items():
+        value = value if re.fullmatch(r"\d+|true|false|[A-Z][A-Za-z ]*", value) else json.dumps(value)
+        at = next((i for i, l in enumerate(lines) if l.rstrip() == section + ":"), None)
+        if at is None:
+            lines += [section + ":", f"  {key}: {value}"]
+            continue
+        end = next((i for i in range(at + 1, len(lines)) if lines[i][:1] not in ("", " ", "#")), len(lines))
+        here = next((i for i in range(at + 1, end) if re.match(rf"  {re.escape(key)}:(\s|$)", lines[i])), None)
+        if here is None:
+            lines.insert(at + 1, f"  {key}: {value}")
+        else:
+            lines[here] = f"  {key}: {value}"
+    return "\n".join(lines) + "\n"
+
+
+def rpcs3_changes(gid):
+    changes = emulator_changes(gid)
+    if not changes:
+        return []
+    try:
+        text = (CONFIG / "rpcs3/config.yml").read_text("utf-8")
+    except (OSError, ValueError):
+        text = rpcs3_yml()
+    path = CACHE / "rpcs3" / f"{gid}.yml"
+    write(path, edit_yml(text, changes))
+    return ["--config", str(path)]
 
 
 # ---- starting and stopping ----
@@ -1797,7 +1975,16 @@ def run(gid):
         private, note = choose_bios(game)
         log.notes.append(note)
         log.env.update(private.env if private else {})
-    cmd = command(game, log.args + (private.args if private else []))
+    more, arguments = [], []
+    if game["system"] == "windows":
+        env, arguments = windows_changes(gid)
+        log.env.update(env)
+    elif game["system"] == "ps3":
+        more = rpcs3_changes(gid)
+    now = game_settings(gid)
+    if now:
+        log.notes.append("Settings of this game: " + ", ".join(f"{k} {v}" for k, v in now.items()))
+    cmd = command(game, log.args + (private.args if private else []) + more) + arguments
     if game["system"] != "windows" and shutil.which("gamemoderun"):  # zrn-proton does this itself
         cmd.insert(0, "gamemoderun")
     if game["profile"] != "none" and shutil.which("zrn-padmap"):
@@ -2408,7 +2595,7 @@ def list_systems():
 def main(a):
     commands = {"list": (list_games, 0, 0), "systems": (list_systems, 0, 0), "run": (run, 1, 1),
                 "kill": (kill, 1, 1), "add": (add, 1, 2), "remove": (remove, 1, 1),
-                "programs": (programs, 1, 1), "program": (programs, 2, 2),
+                "settings": (show_settings, 1, 1), "set": (set_setting, 2, 3), "programs": (programs, 1, 1), "program": (programs, 2, 2),
                 "open": (open_system, 1, 1), "setup": (setup, 1, 2), "bios": (bios_command, 0, 2),
                 "scan": (search, 1, 1), "choose": (choose, 0, 0)}
     do, least, most = commands.get(a[0] if a else "", (None, 0, 0))
