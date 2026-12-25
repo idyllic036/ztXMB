@@ -19,7 +19,8 @@ def start(name, args, limit, keys=(), mode=None, mem="9G", size="1366x768", boot
     unit = f"[Unit]\nAfter=multi-user.target\n[Service]\nType=exec\nExecStart=/bin/bash -c 'mkdir -p /run/t; tar xf /dev/disk/by-id/virtio-zttest -C /run/t; exec bash /run/t/check.sh {mode}'\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n"
     cmd = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "3" if mode else "1", "-m", mem,
            "-vga", "none", "-device", f"virtio-gpu-pci,xres={x},yres={y}", "-display", "none", "-nic", "user,model=virtio-net-pci",
-           "-device", "qemu-xhci", "-device", "usb-kbd", "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
+           "-device", "qemu-xhci", *([] if mode == "setup" else ["-device", "usb-kbd"]),  # that one sleeps after 2 s and loses a key; setup: PS/2
+           "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
            "-serial", f"file:{name}.log", "-qmp", f"unix:{name}.sock,server,nowait", *args]
     if mode:
         cmd += cred("systemd.extra-unit.zttest.service", unit) + cred("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=zttest.service\n")

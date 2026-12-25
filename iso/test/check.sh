@@ -30,6 +30,7 @@ modprobe mac80211_hwsim radios=2; sleep 4; as nmcli -t -f DEVICE,TYPE,STATE devi
 as nmcli device wifi hotspot ifname wlan1 ssid ztTest password zttest1234 >/dev/null; sleep 3
 as nmcli device wifi connect ztTest password zttest1234 ifname wlan0 2>&1 | tail -1; as nmcli connection delete ztTest >/dev/null 2>&1
 systemctl is-active bluetooth; as bluetoothctl --timeout 3 list 2>&1 | tail -1
+echo "ZT usb"; for u in /sys/bus/usb/devices/*/product; do d=${u%/*}; echo "$(cat "$u"): $(cat "$d/power/control") $(cat "$d/power/runtime_status")"; done; udevadm info /sys/bus/usb/devices/*-* | grep -i autosuspend
 echo "ZT sound"; as wpctl status | sed -n 1,14p
 echo "ZT games"; as zrn-games systems | cut -c1-200; as zrn-proton status; 
 for e in rpcs3 pcsx2 duckstation; do  # each with its window, in the session
