@@ -74,6 +74,10 @@ static struct {
     bool cursor_shown;
     double x, y;
     Out *under;
+    /* one display query at a time */
+    GPtrArray *disp_pending;
+    DisplayDone disp_done;
+    void *disp_user;
     int wheel;               /* 1/120 notches */
     double scroll;
     bool discrete;
@@ -733,7 +737,43 @@ static void mgr_state(void *d, struct zrn_xmb_manager_v1 *m, uint32_t running, c
     early.title = g_strdup(title);
 }
 
-static const struct zrn_xmb_manager_v1_listener mgr_listener = {mgr_toggle, mgr_state};
+static void mgr_output_info(void *d, struct zrn_xmb_manager_v1 *m, const char *name,
+                             const char *make, const char *model, int32_t w, int32_t h,
+                             int32_t refresh, uint32_t rotation, const char *modes, uint32_t primary)
+{
+    (void)d, (void)m;
+    if (!C.disp_pending) return;
+    DisplayInfo *i = g_new0(DisplayInfo, 1);
+    *i = (DisplayInfo){g_strdup(name), g_strdup(make), g_strdup(model), g_strdup(modes),
+                       w, h, refresh, (int)rotation, primary != 0};
+    g_ptr_array_add(C.disp_pending, i);
+}
+
+static void mgr_outputs_done(void *d, struct zrn_xmb_manager_v1 *m)
+{
+    (void)d, (void)m;
+    if (!C.disp_pending) return;
+    GPtrArray *infos = C.disp_pending;
+    DisplayDone done = C.disp_done;
+    void *user = C.disp_user;
+    C.disp_pending = NULL, C.disp_done = NULL, C.disp_user = NULL;
+    done(infos, user);
+}
+
+static void mgr_display_changed(void *d, struct zrn_xmb_manager_v1 *m)
+{
+    (void)d, (void)m;
+    /* The primary moved: follow the shell.conf `output` the menu set. */
+    g_free(C.wish);
+    C.wish = config_str("output", "");
+    if (C.started) {
+        order_outputs();
+        displays_changed();
+    }
+}
+
+static const struct zrn_xmb_manager_v1_listener mgr_listener =
+    {mgr_toggle, mgr_state, mgr_output_info, mgr_outputs_done, mgr_display_changed};
 
 static void close_active(void)
 {
@@ -762,7 +802,7 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
         C.shell_version = MIN(v, 4);
         C.shell = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, C.shell_version);
     } else if (!strcmp(iface, zrn_xmb_manager_v1_interface.name)) {
-        C.manager = wl_registry_bind(r, name, &zrn_xmb_manager_v1_interface, 1);
+        C.manager = wl_registry_bind(r, name, &zrn_xmb_manager_v1_interface, MIN(v, 2));
         C.manager_name = name;
         app.have_manager = true;
         zrn_xmb_manager_v1_add_listener(C.manager, &mgr_listener, NULL);
@@ -938,4 +978,33 @@ int wl_run(bool boot)
     wl_display_flush(C.display);
     wl_display_disconnect(C.display);
     return C.rc;
+}
+
+static void display_info_free(DisplayInfo *i)
+{
+    g_free(i->name); g_free(i->make); g_free(i->model); g_free(i->modes);
+    g_free(i);
+}
+
+bool display_available(void) { return C.manager != NULL; }
+
+void display_query(DisplayDone done, void *user)
+{
+    if (!C.manager || C.disp_pending) {
+        GPtrArray *empty = g_ptr_array_new_with_free_func((GDestroyNotify)display_info_free);
+        done(empty, user);
+        return;
+    }
+    C.disp_pending = g_ptr_array_new_with_free_func((GDestroyNotify)display_info_free);
+    C.disp_done = done;
+    C.disp_user = user;
+    zrn_xmb_manager_v1_get_outputs(C.manager);
+}
+
+void display_set(const char *name, const char *mode, int rotation, int primary)
+{
+    if (C.manager)
+        zrn_xmb_manager_v1_set_display(C.manager, name, mode,
+                                       (uint32_t)(rotation < 0 ? 360 : rotation),
+                                       (uint32_t)primary);
 }

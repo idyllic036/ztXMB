@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/wait.h>
 
+#include "display.h"
 #include "server.h"
 #include "zrn-xmb-v1-protocol.h"
 
@@ -84,11 +85,64 @@ static void handle_quit(struct wl_client *c, struct wl_resource *r) {
 	wl_display_terminate(s->display);
 }
 
+static void handle_get_outputs(struct wl_client *c, struct wl_resource *r) {
+	(void)c;
+	struct server *s = wl_resource_get_user_data(r);
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		struct wlr_output *w = o->wlr;
+		char modes[2048];
+		int used = 0;
+		struct wlr_output_mode *m;
+		wl_list_for_each(m, &w->modes, link) {
+			used += snprintf(modes + used, sizeof(modes) - used, "%s%dx%d@%d%s",
+				used ? "," : "", m->width, m->height, m->refresh,
+				m->preferred ? "*" : "");
+			if (used >= (int)sizeof(modes)) break;
+		}
+		zrn_xmb_manager_v1_send_output_info(r, w->name, w->make ? w->make : "",
+			w->model ? w->model : "", w->current_mode ? w->current_mode->width : 0,
+			w->current_mode ? w->current_mode->height : 0,
+			w->current_mode ? w->current_mode->refresh : 0,
+			(uint32_t)(w->transform * 90), modes,
+			!display_primary() ? 0 : !strcmp(w->name, display_primary()));
+	}
+	zrn_xmb_manager_v1_send_outputs_done(r);
+}
+
+static void handle_set_display(struct wl_client *c, struct wl_resource *r,
+				const char *name, const char *mode, uint32_t rotation, uint32_t primary) {
+	(void)c;
+	struct server *s = wl_resource_get_user_data(r);
+	bool known = false;
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		known = !strcmp(o->wlr->name, name);
+		if (known) break;
+	}
+	if (!known) {
+		return;
+	}
+	bool only_primary = !strcmp(mode, "keep") && rotation == 360;
+	display_set(name, mode, rotation == 360 ? -1 : (int)rotation, (int)primary);
+	if (only_primary) {
+		output_plan_soon(s); /* plan() moves the apps to the new primary */
+	} else {
+		output_reapply(s, name);
+	}
+	struct wl_resource *res;
+	wl_resource_for_each(res, &s->shell_resources) {
+		zrn_xmb_manager_v1_send_display_changed(res);
+	}
+}
+
 static const struct zrn_xmb_manager_v1_interface impl = {
 	.destroy = handle_destroy,
 	.close_active = handle_close_active,
 	.focus_app = handle_focus_app,
 	.quit_session = handle_quit,
+	.get_outputs = handle_get_outputs,
+	.set_display = handle_set_display,
 };
 
 static void on_resource_destroy(struct wl_resource *r) {
@@ -159,7 +213,7 @@ void shell_init(struct server *s) {
 	s->sent_title = strdup("");
 	s->shell_timer = wl_event_loop_add_timer(s->loop, on_restart, s);
 	s->shell_global = wl_global_create(s->display,
-		&zrn_xmb_manager_v1_interface, 1, s, on_bind);
+		&zrn_xmb_manager_v1_interface, 2, s, on_bind);
 }
 
 void shell_finish(struct server *s) {

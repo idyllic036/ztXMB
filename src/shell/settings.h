@@ -16,6 +16,7 @@ void sound_refresh(void);              /* reads volume and sinks */
 void sound_populate(Level *l);
 bool sound_available(void);
 void display_populate(Level *l);
+void displays_populate(Level *l); /* the Displays submenu */
 void theme_populate(Level *l);
 void datetime_populate(Level *l);
 void network_refresh(void);
