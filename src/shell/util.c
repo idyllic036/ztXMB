@@ -7,6 +7,9 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 /* ---- assets ----------------------------------------------------------- */
 
@@ -18,6 +21,27 @@ void asset_set_dir(const char *dir)
     asset_dir = g_strdup(dir);
 }
 
+#ifdef __APPLE__
+/* XMB.app/Contents/Resources/assets, seen from Contents/MacOS. */
+static const char *bundle_assets(void)
+{
+    static gsize once;
+    static char *dir;
+    if (g_once_init_enter(&once)) {
+        char exe[4096];
+        uint32_t n = sizeof exe;
+        if (_NSGetExecutablePath(exe, &n) == 0) {
+            char *real = g_canonicalize_filename(exe, NULL), *macos = g_path_get_dirname(real);
+            char *contents = g_path_get_dirname(macos);
+            dir = g_build_filename(contents, "Resources", "assets", NULL);
+            g_free(contents), g_free(macos), g_free(real);
+        }
+        g_once_init_leave(&once, 1);
+    }
+    return dir;
+}
+#endif
+
 char *asset_path(const char *rel)
 {
     if (asset_dir) {
@@ -28,7 +52,11 @@ char *asset_path(const char *rel)
         return NULL;
     }
     char *user = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "assets", NULL);
+#ifdef __APPLE__
+    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), user, bundle_assets(), XMB_SOURCE_ASSETS};
+#else
     const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), user, "/usr/share/zrn-xmb/assets"};
+#endif
     char *hit = NULL;
     for (unsigned i = 0; i < G_N_ELEMENTS(dirs) && !hit; i++) {
         if (!dirs[i] || !*dirs[i])
