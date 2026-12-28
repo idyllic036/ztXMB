@@ -27,6 +27,7 @@
 #include <wlr/xwayland.h>
 #endif
 
+#include "display.h"
 #include "outpolicy.h"
 
 #define SHELL_NAMESPACE "zrn-xmb"
@@ -254,6 +255,7 @@ struct output *output_target(struct server *s);
 struct output *output_at(struct server *s, double x, double y);
 void output_reset_render(struct server *s);
 void output_plan_soon(struct server *s);
+void output_reapply(struct server *s, const char *name);
 
 /* app.c */
 void app_init(struct server *s);

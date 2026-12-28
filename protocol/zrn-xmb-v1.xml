@@ -6,7 +6,7 @@
     session. Private to zrn-xmb; both sides are always built together.
   </description>
 
-  <interface name="zrn_xmb_manager_v1" version="1">
+  <interface name="zrn_xmb_manager_v1" version="2">
     <description summary="menu shell control">
       The "active app" is the toplevel that has, or last had, keyboard focus.
 
@@ -36,6 +36,31 @@
       <description summary="end the session"/>
     </request>
 
+    <request name="get_outputs">
+      <description summary="ask for the current displays">
+        The compositor replies with one output_info event per output, in
+        layout order, then outputs_done. Modes are listed as
+        "WIDTHxHEIGHT@REFRESH[,preferred]" separated by commas; the
+        compositor's current mode is sent separately.
+      </description>
+    </request>
+
+    <request name="set_display">
+      <description summary="change one display, XMB only">
+        mode is "auto" (best mode: outputs.conf rule, else the preferred
+        mode at its highest rate), "keep" (leave the stored mode alone),
+        or "WIDTHxHEIGHT@HZ" (HZ 0 or missing means any rate). rotation is
+        degrees clockwise, or 360 to leave it alone. primary is 1 to make
+        this the primary display, 2 to clear the primary, 0 otherwise.
+        Stored in display.conf only; no other desktop environment's
+        configuration is touched.
+      </description>
+      <arg name="name" type="string" summary="connector name, e.g. HDMI-A-1"/>
+      <arg name="mode" type="string" summary="auto, keep, or WIDTHxHEIGHT@HZ"/>
+      <arg name="rotation" type="uint" summary="0, 90, 180, 270, or 360 to keep"/>
+      <arg name="primary" type="uint" summary="1 set primary, 2 clear primary, 0 otherwise"/>
+    </request>
+
     <event name="menu_toggle">
       <description summary="the user asked for the menu">
         Super was pressed and released alone, or the gamepad Guide button was
@@ -51,6 +76,33 @@
       <arg name="running" type="uint" summary="number of mapped toplevels"/>
       <arg name="app_id" type="string" summary="app id (or X11 class) of the active app"/>
       <arg name="title" type="string" summary="title of the active app"/>
+    </event>
+
+    <event name="output_info">
+      <description summary="one display, from get_outputs">
+        width, height and refresh describe the mode currently in use.
+        primary is 1 when this is the XMB primary display.
+      </description>
+      <arg name="name" type="string" summary="connector name"/>
+      <arg name="make" type="string" summary="EDID maker, or empty"/>
+      <arg name="model" type="string" summary="EDID model, or empty"/>
+      <arg name="width" type="int" summary="current mode width"/>
+      <arg name="height" type="int" summary="current mode height"/>
+      <arg name="refresh" type="int" summary="current mode refresh, mHz"/>
+      <arg name="rotation" type="uint" summary="current rotation in degrees"/>
+      <arg name="modes" type="string" summary="all modes, see get_outputs"/>
+      <arg name="primary" type="uint" summary="1 if this is the primary display"/>
+    </event>
+
+    <event name="outputs_done">
+      <description summary="no more output_info events follow"/>
+    </event>
+
+    <event name="display_changed">
+      <description summary="a display setting changed">
+        Sent after set_display has been applied. The shell re-reads its
+        preferred output and refreshes the Displays column.
+      </description>
     </event>
   </interface>
 </protocol>

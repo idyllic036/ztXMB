@@ -7,6 +7,7 @@
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_output_power_management_v1.h>
 
+#include "display.h"
 #include "server.h"
 
 /* Where new windows go. */
@@ -156,6 +157,10 @@ static bool try_mode(struct output *o, const struct out_try *t,
 	wlr_output_state_init(&st);
 	wlr_output_state_set_enabled(&st, true);
 	wlr_output_state_set_scale(&st, scale);
+	/* Rotation is stored per output in display.conf (XMB only). */
+	const struct display_pref *pref = display_find(o->wlr->name);
+	wlr_output_state_set_transform(&st, pref && pref->rotation >= 0 ?
+		(enum wl_output_transform)(pref->rotation / 90) : WL_OUTPUT_TRANSFORM_NORMAL);
 	if (mode) {
 		wlr_output_state_set_mode(&st, mode);
 	} else if (t->index == OUT_CUSTOM) {
@@ -185,7 +190,23 @@ static bool light_up(struct output *o) {
 		const struct out_rule *rule = out_rules_find(&o->s->out_rules,
 			o->wlr->make, o->wlr->model, o->wlr->name);
 		float scale = rule && rule->scale ? rule->scale : 1;
-		int count = out_candidates(rule, modes, n, tries);
+		int count = 0;
+		/* A mode chosen in the XMB menu beats the rule; "auto" (no entry)
+		 * falls through to the rule, then the EDID preferred mode. */
+		const struct display_pref *pref = display_find(o->wlr->name);
+		if (pref && pref->mode) {
+			struct out_rule want = {0};
+			double hz = 0;
+			if (sscanf(pref->mode, "%dx%d@%lf", &want.mode.width,
+					&want.mode.height, &hz) >= 2 &&
+				want.mode.width > 0 && want.mode.height > 0) {
+				want.mode.refresh = (int)(hz * 1000 + 0.5);
+				count = out_candidates(&want, modes, n, tries);
+			}
+		}
+		if (!count) {
+			count = out_candidates(rule, modes, n, tries);
+		}
 		for (i = 0; i < count && !ok; i++) {
 			ok = try_mode(o, &tries[i], tries[i].index >= 0 ?
 				ptr[tries[i].index] : NULL, scale);
@@ -298,6 +319,27 @@ static void plan(struct server *s) {
 		bool ok = out_plan(devs, n, &ops, outs);
 		for (i = 0; i < n; i++) {
 			outs[i]->failed = ok && devs[i].failed;
+		}
+		/* The menu and the apps live on one display: the primary, if it
+		 * is up, else the first one in the layout. The other display
+		 * only shows the wallpaper (the shell's background). */
+		struct output *primary = NULL;
+		for (i = 0; i < n; i++) {
+			if (outs[i]->in_layout &&
+				(!display_primary() ||
+				 !strcmp(outs[i]->wlr->name, display_primary()))) {
+				primary = outs[i];
+				break;
+			}
+		}
+		if (primary) {
+			struct app *a;
+			wl_list_for_each(a, &s->all_apps, all_link) {
+				if (!a->unmanaged && a->output != primary) {
+					app_set_output(a, primary);
+				}
+			}
+			s->focused_output = primary;
 		}
 		if (!ok && n > 0) {
 			wlr_log(WLR_ERROR, "no output works, trying again in 2 s");
@@ -503,6 +545,7 @@ void output_init(struct server *s) {
 	wl_list_init(&s->outputs);
 	out_set_internal(getenv("ZRN_XMB_TEST_INTERNAL"));
 
+	display_init();
 	out_rules_init(&s->out_rules);
 	out_rules_load(&s->out_rules, "/etc/zrn-xmb/outputs.conf");
 	char path[4096];
@@ -523,7 +566,23 @@ void output_init(struct server *s) {
 	listen(&s->backend->events.new_output, &s->new_output, on_new_output);
 }
 
+/* Re-light one output with its current display.conf preference. */
+void output_reapply(struct server *s, const char *name) {
+	struct output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		if (!strcmp(o->wlr->name, name)) {
+			if (o->in_layout) {
+				take_out_of_use(o);
+				switch_off(o);
+			}
+			break;
+		}
+	}
+	output_plan_soon(s);
+}
+
 void output_finish(struct server *s) {
+	display_finish();
 	unlisten(&s->new_output);
 	unlisten(&s->layout_change);
 	unlisten(&s->output_mgr_apply);

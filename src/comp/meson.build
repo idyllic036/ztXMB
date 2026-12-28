@@ -32,7 +32,7 @@ comp_args = ['-D_GNU_SOURCE', '-DWLR_USE_UNSTABLE',
   '-DZRN_XWAYLAND=' + (comp_xwayland ? '1' : '0'), '-Wno-unused-parameter']
 
 executable('zrn-xmb-comp',
-  files('main.c', 'config.c', 'util.c', 'output.c', 'outpolicy.c', 'focus.c',
+  files('main.c', 'config.c', 'util.c', 'output.c', 'outpolicy.c', 'display.c', 'focus.c',
     'app.c', 'popup.c', 'layer.c', 'xwayland.c', 'input.c', 'pointer.c',
     'gamepad.c', 'shell.c', 'lease.c', 'testhooks.c') + comp_protos,
   c_args: comp_args,

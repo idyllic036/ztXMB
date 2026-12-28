@@ -94,6 +94,21 @@ display per line; the last line that matches wins, before the built-in entries.
 | `scale` | 0.5 to 8, default 1 |
 
 The log shows make and model of each output (`found, make ..., model ...`).
+
+### display.conf
+`$XDG_CONFIG_HOME/zrn-xmb/display.conf`, written only from the menu's
+Display Settings > Displays submenu. It never touches another desktop
+environment's configuration. An output with no entry inherits the
+`outputs.conf` rule above, else the EDID-preferred mode at its highest
+rate.
+
+    primary = HDMI-A-1
+    HDMI-A-1.mode = 1920x1080@60
+    DP-1.rotation = 90
+
+`mode` is `WxH@HZ` (HZ 0 or missing = any rate); deleting the line, or
+Reset All Displays, goes back to automatic. The primary display carries
+the menu and all apps; the other display shows only the wallpaper.
 The line above is the built-in entry. Order for an entry: that size within 1 Hz;
 a listed mode within 8 pixels (drivers write 1366 as 1360 or 1368); a custom
 mode, if there was none of these; that size at another rate; `fallback`; the
