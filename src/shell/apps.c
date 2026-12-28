@@ -2,6 +2,7 @@
 #include "app.h"
 #ifdef __APPLE__
 #include "apps_mac.h"
+#include "running_mac.h"
 #endif
 #include "util.h"
 #include <signal.h>
@@ -171,6 +172,9 @@ static bool launch(const char *const *argv, const char *cwd, const char *name, c
         g_error_free(err);
         return false;
     }
+#ifdef __APPLE__
+    running_mac_launched(argv);
+#endif
     ui_launching(name);
     return true;
 }

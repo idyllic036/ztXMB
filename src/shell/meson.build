@@ -74,7 +74,7 @@ endforeach
 endif
 
 executable('zrn-xmb-shell',
-  shell_mac ? ['sdl.c', 'gamepad_sdl.c', 'gfx_mac.c', 'status_mac.c', 'apps_mac.m', 'sound_mac.c'] : ['wl.c', 'gamepad.c'],
+  shell_mac ? ['sdl.c', 'gamepad_sdl.c', 'gfx_mac.c', 'status_mac.c', 'apps_mac.m', 'running_mac.m', 'sound_mac.c'] : ['wl.c', 'gamepad.c'],
   'main.c', 'offscreen.c', 'scene.c', 'boot.c', 'gameboot.c', 'wave.c', 'ribbon.c', 'gfx.c', 'text.c',
   'images.c', 'icons.c', 'icontheme.c', 'ui.c', 'ui_draw.c', 'audio.c',
   'status.c', 'util.c', 'apps.c', 'media.c', 'games.c', 'stream.c', 'drives.c', 'gamescan.c', 'store.c', 'update.c', 'setup.c', 'files.c', 'pages.c', 'pages_draw.c', 'padmap.c', 'running.c', 'users.c',

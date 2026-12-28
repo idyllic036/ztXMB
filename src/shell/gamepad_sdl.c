@@ -8,6 +8,7 @@
 
 static GPtrArray *pads;   /* SDL_Gamepad* */
 static bool active;
+void (*gamepad_on_guide)(void);
 static int stick[2];      /* of the pad moved last: -1, 0, 1 */
 static SDL_JoystickID stick_of;
 static unsigned repeat_timer;
@@ -114,7 +115,10 @@ void gamepad_event(const SDL_Event *e)
     }
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         SDL_Gamepad *p = SDL_GetGamepadFromID(e->gbutton.which);
-        if (active && p) {
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) {
+            if (gamepad_on_guide)
+                gamepad_on_guide();
+        } else if (active && p) {
             app.hints = hints_of(p);
             Button b = button_of(p, e->gbutton.button);
             if (b != B_NONE)

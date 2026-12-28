@@ -19,7 +19,10 @@ static void ask_quit(Item *it)
 static void act_return(Item *it)
 {
     (void)it;
-    app_set_mode(MODE_HIDDEN);
+    if (app.return_to_app)
+        app.return_to_app();
+    else
+        app_set_mode(MODE_HIDDEN);
 }
 
 void running_add_items(Level *l)

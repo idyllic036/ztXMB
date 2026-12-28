@@ -10,6 +10,7 @@
 #include "media.h"
 #include "settings.h"
 #include "metrics.h"
+#include "running_mac.h"
 #include "scene.h"
 #include "ui.h"
 #include "wave.h"
@@ -159,11 +160,17 @@ static void event(const SDL_Event *e)
     case SDL_EVENT_MOUSE_WHEEL: wheel(&e->wheel); break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         gamepad_set_active(true, false);
+        C.hidden = false; /* nobody else says so after another program covered it */
+        running_mac_menu_front();
         if (C.away) { /* what was done elsewhere */
             apps_scan();
             games_refresh();
             media_refresh();
             sound_refresh();
+            if (app.running) {
+                ui_launch_done();
+                ui_select_category("cat:game", "running");
+            }
         }
         C.away = false;
         break;
@@ -172,7 +179,9 @@ static void event(const SDL_Event *e)
         C.away = true;
         gamepad_set_active(false, false);
         break;
-    case SDL_EVENT_WINDOW_OCCLUDED:
+    case SDL_EVENT_WINDOW_OCCLUDED: /* may come late, when the menu is in front again */
+        C.hidden = !(SDL_GetWindowFlags(C.window) & SDL_WINDOW_INPUT_FOCUS);
+        break;
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_HIDDEN: C.hidden = true; break;
     case SDL_EVENT_WINDOW_EXPOSED:
@@ -180,6 +189,19 @@ static void event(const SDL_Event *e)
     case SDL_EVENT_WINDOW_SHOWN: C.hidden = false; break;
     default: gamepad_event(e); break;
     }
+}
+
+/* As on the console: from the game to the menu, and back. */
+static void on_guide(void)
+{
+    if (SDL_GetWindowFlags(C.window) & SDL_WINDOW_INPUT_FOCUS) {
+        if (app.running && !boot_locked())
+            app.return_to_app();
+        return;
+    }
+    if (SDL_GetWindowFlags(C.window) & SDL_WINDOW_MINIMIZED)
+        SDL_RestoreWindow(C.window);
+    running_mac_raise_menu();
 }
 
 static gboolean on_signal(void *unused)
@@ -200,6 +222,7 @@ static bool quit_session(void)
 static bool window_start(bool windowed)
 {
     SDL_SetHint(SDL_HINT_MAC_SCROLL_MOMENTUM, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); /* for the PS button */
     SDL_SetAppMetadata("XMB", XMB_VERSION, "ztxmb");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         return false;
@@ -237,6 +260,8 @@ int sdl_run(bool boot, bool windowed)
     app.now = g_get_monotonic_time() / 1e6;
     app.quit_session = quit_session;
     gamepad_init();
+    gamepad_on_guide = on_guide;
+    running_mac_init();
     if (!scene_init(boot))
         return 1;
     gamepad_set_active(true, false);

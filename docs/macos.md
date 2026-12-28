@@ -21,8 +21,12 @@ adds `packHalf2x16()` and `unpackHalf2x16()`. Primitive restart uses the index
 0xffff of OpenGL 3.1 instead of the fixed index of 4.3.
 
 ## Different from Linux
-- It is a program among others: it cannot lie over a running game, and does not
-  know which programs run. Without the keyboard focus it ignores controllers.
+- It is a program among others: it cannot lie over a running game, which goes on
+  behind it. Without the keyboard focus it ignores controllers, except for the PS (or
+  Xbox) button: that brings the menu to the front, and goes back to the program.
+- "Return" and "Quit Game" (`running_mac.m`) are there only for what the menu started. Steam
+  and the emulators start programs of names unknown to us; the first new one counts. If it is
+  still there 10 s after Quit Game, the menu offers to end it by force.
 - Photos, music and videos open with the program set in the Finder
   (`photo_command`, `music_command` and `video_command` change that).
 - Users has Standby Mode and Quit XMB. Network, Bluetooth, brightness and power
