@@ -676,6 +676,7 @@ void ui_draw(int w, int h, float alpha)
             draw_status(a * behind);
         }
         draw_panel(a * behind);
+        nowplaying_draw_mini(W, H, s, a);
         page_draw(a * dialog);
         if (gameboot_running()) {
             if (!gameboot_locked()) /* the original's busy sign */
@@ -691,7 +692,6 @@ void ui_draw(int w, int h, float alpha)
         ui.hits[i].y += oy;
     }
     notify_draw(W, H, s);
-    nowplaying_draw_mini(W, H, s, a);
     gfx_view(0, 0);
 }
 
