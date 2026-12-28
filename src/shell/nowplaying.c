@@ -1,16 +1,12 @@
 #include "nowplaying.h"
 #include "audio.h"
-#include "gfx.h"
-#include "images.h"
 #include "metrics.h"
 #include "notify.h"
 #include "settings.h"
-#include "text.h"
 #include "util.h"
 #include "vis_canyon.h"
 #include <gio/gio.h>
 #include <glib/gstdio.h>
-#include <math.h>
 #include <string.h>
 
 static struct {
@@ -28,6 +24,8 @@ static struct {
     bool active;
     bool initialized;
 } NP;
+
+static void push_card(void);
 
 static void clear_track(void)
 {
@@ -54,6 +52,7 @@ static gboolean art_ready_cb(void *data)
     if (NP.art_url && !g_strcmp0(NP.art_url, j->url)) {
         g_free(NP.art_path);
         NP.art_path = g_strdup(j->dest);
+        push_card();
         ui_rebuild("cat:music");
         if (app.wake)
             app.wake();
@@ -292,12 +291,12 @@ static void refresh_sync(void)
                 char *msg = (NP.artist && *NP.artist)
                             ? g_strdup_printf("%s\n%s", NP.title, NP.artist)
                             : g_strdup(NP.title);
-                notify("music", msg);
-                audio_play(SND_OK);
+                notify_ex("music", msg, SND_OK);
                 g_free(msg);
             }
         }
         g_free(old_art);
+        push_card();
         ui_rebuild("cat:music");
     }
     g_free(best_name);
@@ -470,6 +469,47 @@ void nowplaying_init(void)
         refresh_sync();
 }
 
+static void fmt_time(char *buf, size_t sz, gint64 us)
+{
+    if (us < 0)
+        us = 0;
+    int total = (int)(us / 1000000);
+    g_snprintf(buf, sz, "%d:%02d", total / 60, total % 60);
+}
+
+static void push_card(void)
+{
+    bool playing = !g_strcmp0(NP.status, "Playing");
+    bool paused = !g_strcmp0(NP.status, "Paused");
+    if (!NP.active || !NP.title || !*NP.title || (!playing && !paused)) {
+        notify_card_clear("music");
+        return;
+    }
+    gint64 cur = NP.pos_us;
+    if (playing && NP.pos_at > 0)
+        cur += (gint64)((app.now - NP.pos_at) * 1000000.0);
+    if (NP.length_us > 0 && cur > NP.length_us)
+        cur = NP.length_us;
+    char t_cur[16] = "", t_tot[16] = "";
+    bool has_prog = NP.length_us > 0;
+    if (has_prog) {
+        fmt_time(t_cur, sizeof t_cur, cur);
+        fmt_time(t_tot, sizeof t_tot, NP.length_us);
+    }
+    NotifyCard card = {
+        .id = "music",
+        .title = NP.title,
+        .sub = (NP.artist && *NP.artist) ? NP.artist : (playing ? "Playing" : "Paused"),
+        .art_path = NP.art_path,
+        .fallback = "file-music",
+        .has_progress = has_prog,
+        .progress = has_prog ? (float)((double)cur / (double)NP.length_us) : 0.0f,
+        .time_left = has_prog ? t_cur : NULL,
+        .time_right = has_prog ? t_tot : NULL,
+    };
+    notify_card_set(&card);
+}
+
 void nowplaying_tick(void)
 {
     static int tick;
@@ -477,6 +517,7 @@ void nowplaying_tick(void)
         return;
     if (++tick % 2 == 0)
         refresh_sync();
+    push_card();
 }
 
 bool nowplaying_is_playing(void)
@@ -533,77 +574,4 @@ void nowplaying_add_items(Level *l)
     earth->activate = act_earth;
     earth->options = opt_earth;
     item_icon(earth, IMG_BUILTIN, "music", NULL);
-}
-
-/* ---- PS3-style mini audio player HUD (bottom-right) ---- */
-
-static void fmt_time(char *buf, size_t sz, gint64 us)
-{
-    if (us < 0)
-        us = 0;
-    int total = (int)(us / 1000000);
-    g_snprintf(buf, sz, "%d:%02d", total / 60, total % 60);
-}
-
-void nowplaying_draw_mini(int w, int h, float scale, float alpha)
-{
-    if (!NP.active || !NP.title || !*NP.title || alpha <= 0.01f)
-        return;
-    bool playing = !g_strcmp0(NP.status, "Playing");
-    if (!playing && g_strcmp0(NP.status, "Paused") != 0)
-        return;
-
-    float pw = 460 * scale;
-    float ph = 104 * scale;
-    float pad = 12 * scale;
-    float x = w - pw - 42 * scale;
-    float y = h - ph - 34 * scale;
-
-    /* Translucent glass plate matching the XMB notification/status aesthetic */
-    gfx_rect(x, y, pw, ph, (Color){0.08f, 0.09f, 0.11f, 0.78f * alpha});
-
-    /* Album art thumbnail */
-    float art_sz = ph - 2 * pad;
-    float ax = x + pad, ay = y + pad;
-    if (NP.art_path && g_file_test(NP.art_path, G_FILE_TEST_EXISTS)) {
-        IconRef ref = {IMG_PHOTO, NP.art_path, "file-music", false};
-        image_draw(&ref, ax + art_sz * 0.5f, ay + art_sz * 0.5f, art_sz, WHITE(alpha), 0);
-    } else {
-        gfx_rect(ax, ay, art_sz, art_sz, WHITE(0.10f * alpha));
-        image_draw_builtin("file-music", ax + art_sz * 0.5f, ay + art_sz * 0.5f, art_sz * 0.55f, WHITE(0.8f * alpha), 0);
-    }
-
-    /* Text block */
-    float tx = ax + art_sz + 14 * scale;
-    float tw = pw - (tx - x) - pad;
-    float title_sz = 20 * scale;
-    float sub_sz = 14 * scale;
-
-    text_draw(NP.title, title_sz, tx, y + 22 * scale, tw, ALIGN_LEFT, WHITE(0.96f * alpha));
-    const char *sub = (NP.artist && *NP.artist) ? NP.artist : (playing ? "Playing" : "Paused");
-    text_draw(sub, sub_sz, tx, y + 46 * scale, tw, ALIGN_LEFT, WHITE(0.72f * alpha));
-
-    /* Progress bar + elapsed/total time */
-    gint64 cur = NP.pos_us;
-    if (playing && NP.pos_at > 0) {
-        cur += (gint64)((app.now - NP.pos_at) * 1000000.0);
-    }
-    if (NP.length_us > 0 && cur > NP.length_us)
-        cur = NP.length_us;
-    float frac = NP.length_us > 0 ? (float)((double)cur / (double)NP.length_us) : 0.0f;
-
-    float bar_y = y + ph - 18 * scale;
-    float bar_h = fmaxf(2.0f, 3.0f * scale);
-    gfx_rect(tx, bar_y, tw, bar_h, WHITE(0.22f * alpha));
-    if (frac > 0.0f)
-        gfx_rect(tx, bar_y, tw * frac, bar_h, WHITE(0.92f * alpha));
-
-    if (NP.length_us > 0) {
-        char t_cur[16], t_tot[16];
-        fmt_time(t_cur, sizeof t_cur, cur);
-        fmt_time(t_tot, sizeof t_tot, NP.length_us);
-        float ty = bar_y - 10 * scale;
-        text_draw(t_cur, 12 * scale, tx, ty, tw * 0.45f, ALIGN_LEFT, WHITE(0.65f * alpha));
-        text_draw(t_tot, 12 * scale, tx + tw, ty, tw * 0.45f, ALIGN_RIGHT, WHITE(0.65f * alpha));
-    }
 }

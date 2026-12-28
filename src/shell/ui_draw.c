@@ -5,7 +5,6 @@
 #include "gamescan.h"
 #include "icons.h"
 #include "notify.h"
-#include "nowplaying.h"
 #include "pages.h"
 #include "status.h"
 #include "text.h"
@@ -676,7 +675,7 @@ void ui_draw(int w, int h, float alpha)
             draw_status(a * behind);
         }
         draw_panel(a * behind);
-        nowplaying_draw_mini(W, H, s, a);
+        notify_cards_draw(W, H, s, a);
         page_draw(a * dialog);
         if (gameboot_running()) {
             if (!gameboot_locked()) /* the original's busy sign */
@@ -693,45 +692,4 @@ void ui_draw(int w, int h, float alpha)
     }
     notify_draw(W, H, s);
     gfx_view(0, 0);
-}
-
-/* ---- on-screen messages ----------------------------------------------- */
-
-static struct { char *icon, *text; double at; } note = {.at = -100};
-
-void notify(const char *icon, const char *text)
-{
-    g_free(note.icon);
-    g_free(note.text);
-    note.icon = g_strdup(icon);
-    note.text = g_strdup(text);
-    note.at = app.now;
-    if (app.wake)
-        app.wake();
-}
-
-const char *notify_text(void) { return notify_active() ? note.text : NULL; }
-
-bool notify_active(void) { return note.text && app.now - note.at < M.NOTE_S; }
-
-void notify_draw(int w, int h, float scale)
-{
-    (void)h;
-    if (!notify_active())
-        return;
-    s = scale;
-    float t = (float)(app.now - note.at);
-    float a = smooth01(t / 0.3f) * smooth01((M.NOTE_S - t) / 0.4f);
-    const Text *tx = text_get(note.text, PX(PX_HINT), PX(NOTE_TEXT_W), 5, ALIGN_LEFT);
-    float nw = PX(NOTE_W), nh = fmaxf(PX(NOTE_H), tx->h + 2 * S(M.NOTE_TEXT_Y));
-    float x = roundf(w - S(1920 - M.NOTE_X)), y = roundf(PX(NOTE_Y));
-    const Tex *plate = asset_tex("notification.background");
-    if (plate)
-        draw_nine_patch(plate, x, y, nw, nh, S(plate->w / 3.0f), WHITE(a));
-    else
-        gfx_rect(x, y, nw, nh, (Color){0.10f, 0.11f, 0.13f, 0.82f * a});
-    if (note.icon)
-        image_draw_builtin(note.icon, x + S(55), y + S(55), PX(NOTE_ICON), WHITE(a), 0);
-    gfx_tex(&tx->tex, roundf(x + S(110) - tx->pad), roundf(y + S(M.NOTE_TEXT_Y) - tx->pad), tx->tex.w,
-            tx->tex.h, WHITE(a));
 }

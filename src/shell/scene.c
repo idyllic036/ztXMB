@@ -120,6 +120,7 @@ bool scene_init(bool boot)
     audio_set_muted(!config_int("sounds", 1));
     boot_init(boot);
     drives_init();
+    notify_init();
     nowplaying_init();
     update_init();
     setup_init();
