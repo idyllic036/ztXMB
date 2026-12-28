@@ -142,6 +142,43 @@ void notify_card_clear(const char *id)
         g_ptr_array_remove_index(cards, (unsigned)idx);
 }
 
+static void draw_marquee_text(const char *str, float px, float x, float y, float max_w,
+                              int fb_h, float s, Color col)
+{
+    if (!str || !*str)
+        return;
+    const Text *t = text_get(str, px, 0, 1, ALIGN_LEFT);
+    if (!t || t->w <= max_w) {
+        text_draw(str, px, x, y, max_w, ALIGN_LEFT, col);
+        return;
+    }
+    float gap = S(48);
+    float dist = t->w + gap;
+    float pause_s = 1.8f;
+    float speed = fmaxf(1.0f, S(42));
+    float cycle = pause_s + dist / speed;
+    float phase = fmodf((float)fmax(0.0, app.now), cycle);
+    float off = phase > pause_s ? (phase - pause_s) * speed : 0.0f;
+
+    float clip_top = y - px * 0.9f;
+    float clip_h = px * 1.9f;
+    int sx = (int)floorf(x);
+    int sy = (int)floorf((float)fb_h - (clip_top + clip_h));
+    int sw = (int)ceilf(max_w);
+    int sh = (int)ceilf(clip_h);
+    if (sw <= 0 || sh <= 0)
+        return;
+
+    gfx_flush();
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(sx, sy, sw, sh);
+    text_draw(str, px, x - off, y, 0, ALIGN_LEFT, col);
+    if (x - off + dist < x + max_w)
+        text_draw(str, px, x - off + dist, y, 0, ALIGN_LEFT, col);
+    gfx_flush();
+    glDisable(GL_SCISSOR_TEST);
+}
+
 void notify_cards_draw(int w, int h, float s, float alpha)
 {
     if (!cards || !cards->len || alpha <= 0.01f)
@@ -171,9 +208,9 @@ void notify_cards_draw(int w, int h, float s, float alpha)
 
         float tx = ax + art_sz + S(14);
         float tw = pw - (tx - x) - pad;
-        text_draw(c->title, S(20), tx, y + S(22), tw, ALIGN_LEFT, WHITE(0.96f * alpha));
+        draw_marquee_text(c->title, S(20), tx, y + S(22), tw, h, s, WHITE(0.96f * alpha));
         if (c->sub && *c->sub)
-            text_draw(c->sub, S(14), tx, y + S(46), tw, ALIGN_LEFT, WHITE(0.72f * alpha));
+            draw_marquee_text(c->sub, S(14), tx, y + S(46), tw, h, s, WHITE(0.72f * alpha));
 
         if (c->has_progress) {
             float bar_y = y + ph - S(18);
