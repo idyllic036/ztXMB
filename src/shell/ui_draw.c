@@ -509,7 +509,7 @@ static void draw_panel(float a)
 
 /* ---- dialogs ---------------------------------------------------------- */
 
-void draw_hint(float x, Button b, const char *text, float a)
+void draw_hint_at(float x, float y, Button b, const char *text, float a)
 {
     static const struct { Button b; const char *key, *sony, *letter; } glyphs[] = {
         {B_CROSS, "Enter", "btn-cross", "btn-a"}, {B_CIRCLE, "Esc", "btn-circle", "btn-b"},
@@ -517,8 +517,7 @@ void draw_hint(float x, Button b, const char *text, float a)
     unsigned g = 0;
     while (glyphs[g].b != b)
         g++;
-    float px = PX(PX_HINT), y = PX(HINT_Y);
-    x = W / 2 + S(x - 960);
+    float px = PX(PX_HINT);
     if (app.hints == HINT_KEYS) {
         const char *key = glyphs[g].key;
         if (!key)
@@ -537,7 +536,12 @@ void draw_hint(float x, Button b, const char *text, float a)
         image_draw_builtin(icon, x, y, PX(HINT_ICON), WHITE(a), 0);
         x += PX(HINT_TEXT_DX);
     }
-    text_draw(text, px, x, draw_middle(PX(HINT_TEXT_Y), px), 0, ALIGN_LEFT, WHITE(a));
+    text_draw(text, px, x, y, 0, ALIGN_LEFT, WHITE(a));
+}
+
+void draw_hint(float x, Button b, const char *text, float a)
+{
+    draw_hint_at(W / 2 + S(x - 960), PX(HINT_Y), b, text, a);
 }
 
 void draw_spinner(float cx, float cy, float size, float a)
