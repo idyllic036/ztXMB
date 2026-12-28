@@ -43,6 +43,9 @@ static int64_t parse_time(const char *s)
 
 int main(int argc, char **argv)
 {
+#ifdef __APPLE__
+    mac_environment();
+#endif
     setlocale(LC_ALL, "");
     setlocale(LC_NUMERIC, "C");
     signal(SIGPIPE, SIG_IGN);

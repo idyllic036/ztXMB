@@ -5,7 +5,12 @@ shell_mac = host_machine.system() == 'darwin'
 if shell_mac
   shell_gl = dependency('OpenGL')
   shell_platform = [shell_gl, dependency('sdl3'),
-    dependency('appleframeworks', modules: ['IOKit', 'CoreFoundation', 'SystemConfiguration'])]
+    dependency('appleframeworks', modules: ['IOKit', 'CoreFoundation', 'SystemConfiguration',
+      'AppKit', 'CoreAudio', 'AudioToolbox'])]
+  add_languages('objc', native: false)
+  foreach tool : ['zrn-games', 'zrn_media.py', 'zrn-files'] # found beside the program, see util.c
+    configure_file(input: meson.project_source_root() / 'games' / tool, output: tool, copy: true)
+  endforeach
   shell_inc = include_directories('mac')
   shell_scene_deps = [shell_gl, declare_dependency(compile_args: '-DGL_SILENCE_DEPRECATION')]
   if host_machine.cpu_family() == 'aarch64'
@@ -43,7 +48,7 @@ shell_scene = static_library('zrn-xmb-scene', 'wave_scene.cpp', 'wave_programs.c
 shell_generated = []
 shell_args = ['-D_GNU_SOURCE', '-DXMB_VERSION="' + meson.project_version() + '"']
 if shell_mac
-  shell_args += ['-DGL_SILENCE_DEPRECATION',
+  shell_args += ['-DGL_SILENCE_DEPRECATION', '-DXMB_BUNDLE_ID="org.ztxmb.xmb"',
     '-DXMB_SOURCE_ASSETS="' + meson.project_source_root() / 'assets-extracted' + '"']
 endif
 systemd = dependency('libsystemd', required: false) # own names in the journal for started programs
@@ -69,12 +74,12 @@ endforeach
 endif
 
 executable('zrn-xmb-shell',
-  shell_mac ? ['sdl.c', 'gamepad_sdl.c', 'gfx_mac.c', 'status_mac.c'] : ['wl.c', 'gamepad.c'],
+  shell_mac ? ['sdl.c', 'gamepad_sdl.c', 'gfx_mac.c', 'status_mac.c', 'apps_mac.m', 'sound_mac.c'] : ['wl.c', 'gamepad.c'],
   'main.c', 'offscreen.c', 'scene.c', 'boot.c', 'gameboot.c', 'wave.c', 'ribbon.c', 'gfx.c', 'text.c',
   'images.c', 'icons.c', 'icontheme.c', 'ui.c', 'ui_draw.c', 'audio.c',
   'status.c', 'util.c', 'apps.c', 'media.c', 'games.c', 'stream.c', 'drives.c', 'gamescan.c', 'store.c', 'update.c', 'setup.c', 'files.c', 'pages.c', 'pages_draw.c', 'padmap.c', 'running.c', 'users.c',
   'settings.c', 'set_sound.c', 'set_display.c', 'set_datetime.c', 'set_theme.c',
   'set_system.c', 'set_network.c', 'set_bluetooth.c', 'set_power.c',
   shell_generated,
-  c_args: shell_args, include_directories: shell_inc,
+  c_args: shell_args, objc_args: shell_args + '-fobjc-arc', include_directories: shell_inc,
   link_with: shell_scene, dependencies: shell_deps, install: true)

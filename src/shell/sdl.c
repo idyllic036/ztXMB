@@ -2,9 +2,13 @@
  * so the menu never lies over another program; it is a program like the others. */
 #include "sdl.h"
 #include "app.h"
+#include "apps.h"
 #include "boot.h"
 #include "gamepad.h"
 #include "gamepad_sdl.h"
+#include "games.h"
+#include "media.h"
+#include "settings.h"
 #include "metrics.h"
 #include "scene.h"
 #include "ui.h"
@@ -17,7 +21,7 @@
 static struct {
     SDL_Window *window;
     SDL_GLContext ctx;
-    bool stop, hidden;
+    bool stop, hidden, away;
     unsigned repeat, cursor_timer;
     SDL_Keycode repeat_key;
     float wheel;
@@ -155,9 +159,17 @@ static void event(const SDL_Event *e)
     case SDL_EVENT_MOUSE_WHEEL: wheel(&e->wheel); break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         gamepad_set_active(true, false);
+        if (C.away) { /* what was done elsewhere */
+            apps_scan();
+            games_refresh();
+            media_refresh();
+            sound_refresh();
+        }
+        C.away = false;
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST: /* another program is used now */
         repeat_stop();
+        C.away = true;
         gamepad_set_active(false, false);
         break;
     case SDL_EVENT_WINDOW_OCCLUDED:
