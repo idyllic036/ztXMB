@@ -41,6 +41,7 @@ typedef struct {
     void (*on_mode)(Mode mode);
     void (*wake)(void);          /* something has to be drawn */
     void (*close_active)(void);
+    bool (*return_to_app)(void); /* where the menu is a program beside the others */
     bool (*quit_session)(void);
 } App;
 

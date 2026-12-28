@@ -8,6 +8,7 @@ typedef enum { COL_PHOTO, COL_MUSIC, COL_VIDEO, COL_GAME, COL_NETWORK, COL_SETTI
 typedef struct {
     char *id, *name, *comment, *icon, *exec, *path, *file, *categories;
     bool terminal, browser;
+    bool picture;                /* icon is a file, wide as those of games */
     Column column;
 } DesktopApp;
 

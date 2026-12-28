@@ -1,5 +1,9 @@
 #include "apps.h"
 #include "app.h"
+#ifdef __APPLE__
+#include "apps_mac.h"
+#include "running_mac.h"
+#endif
 #include "util.h"
 #include <signal.h>
 #include <stdlib.h>
@@ -8,6 +12,12 @@
 #ifdef HAVE_SYSTEMD
 #include <syslog.h>
 #include <systemd/sd-journal.h>
+#endif
+
+#ifdef __APPLE__
+#define NATIVE_GAMES "Mac"
+#else
+#define NATIVE_GAMES "Linux"
 #endif
 
 static GPtrArray *apps;
@@ -162,6 +172,9 @@ static bool launch(const char *const *argv, const char *cwd, const char *name, c
         g_error_free(err);
         return false;
     }
+#ifdef __APPLE__
+    running_mac_launched(argv);
+#endif
     ui_launching(name);
     return true;
 }
@@ -393,6 +406,9 @@ static void scan_work(void *p)
     Scan *s = p;
     GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     s->out = g_ptr_array_new_with_free_func(app_free);
+#ifdef __APPLE__
+    apps_mac_scan(s->out);
+#endif
     char *dir = g_build_filename(g_get_user_data_dir(), "applications", NULL);
     scan_dir(dir, NULL, seen, s->out, 0);
     g_free(dir);
@@ -471,7 +487,10 @@ static void add_app(Level *l, const DesktopApp *a)
     it->arg = g_strdup(a->id);
     it->activate = act_start;
     it->options = app_options;
-    if (a->icon && *a->icon)
+    if (a->picture) {
+        item_icon(it, IMG_PHOTO, a->icon, "app");
+        it->icon.wide = true;
+    } else if (a->icon && *a->icon)
         item_icon(it, IMG_THEME, a->icon, a->browser ? "browser" : "app");
     else
         item_icon(it, IMG_BUILTIN, a->browser ? "browser" : "app", NULL);
@@ -519,7 +538,7 @@ void apps_add_folder(Level *l, Column c)
     if (!n)
         return;
     char *sub = g_strdup_printf(n == 1 ? "%d title" : "%d titles", n);
-    Item *it = ui_item(l, "apps", c == COL_GAME ? "Linux" : "Applications", sub);
+    Item *it = ui_item(l, "apps", c == COL_GAME ? NATIVE_GAMES : "Applications", sub);
     g_free(sub);
     it->arg = g_strdup_printf("%d", c);
     it->activate = act_folder;

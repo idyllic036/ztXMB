@@ -121,6 +121,7 @@ static void got_systems(bool ok, const char *out, void *u)
     if (ok) {
         json_free(systems);
         systems = json_records(out);
+        ui_rebuild("cat:settings"); /* Game Settings appears */
         changed();
     }
 }
