@@ -242,7 +242,7 @@ static char **with_terminal(char **argv)
     return (char **)g_ptr_array_free(a, FALSE);
 }
 
-static void start_app(const DesktopApp *a)
+static void start_app_now(const DesktopApp *a)
 {
     char **argv = desktop_exec_argv(a, NULL);
     if (argv && a->terminal) {
@@ -262,6 +262,62 @@ static void start_app(const DesktopApp *a)
     launch((const char *const *)argv, a->path, a->name, ident);
     g_free(ident);
     g_strfreev(argv);
+}
+
+typedef struct { DesktopApp copy; } PendingLaunch;
+
+static void pending_launch_free(PendingLaunch *p)
+{
+    g_free(p->copy.id);
+    g_free(p->copy.name);
+    g_free(p->copy.comment);
+    g_free(p->copy.icon);
+    g_free(p->copy.exec);
+    g_free(p->copy.path);
+    g_free(p->copy.file);
+    g_free(p->copy.categories);
+    g_free(p);
+}
+
+static void on_focus_reply(bool found, void *user)
+{
+    PendingLaunch *p = user;
+    if (found) {
+        ui_launch_done();
+        app_set_mode(MODE_HIDDEN);
+    } else {
+        start_app_now(&p->copy);
+    }
+    pending_launch_free(p);
+}
+
+static void start_app(const DesktopApp *a)
+{
+    if (app.running > 0 && app.focus_matching && !app.dry_run) {
+        char **argv = desktop_exec_argv(a, NULL);
+        char *base = (argv && argv[0]) ? g_path_get_basename(argv[0]) : g_strdup("");
+        g_strfreev(argv);
+        PendingLaunch *p = g_new0(PendingLaunch, 1);
+        p->copy.id = g_strdup(a->id);
+        p->copy.name = g_strdup(a->name);
+        p->copy.comment = g_strdup(a->comment);
+        p->copy.icon = g_strdup(a->icon);
+        p->copy.exec = g_strdup(a->exec);
+        p->copy.path = g_strdup(a->path);
+        p->copy.file = g_strdup(a->file);
+        p->copy.categories = g_strdup(a->categories);
+        p->copy.terminal = a->terminal;
+        p->copy.browser = a->browser;
+        p->copy.picture = a->picture;
+        p->copy.column = a->column;
+        if (app.focus_matching(a->name, base, on_focus_reply, p)) {
+            g_free(base);
+            return;
+        }
+        g_free(base);
+        pending_launch_free(p);
+    }
+    start_app_now(a);
 }
 
 /* ---- scanning (worker thread) ----------------------------------------- */
