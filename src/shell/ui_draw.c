@@ -5,6 +5,7 @@
 #include "gamescan.h"
 #include "icons.h"
 #include "notify.h"
+#include "nowplaying.h"
 #include "pages.h"
 #include "status.h"
 #include "text.h"
@@ -690,6 +691,7 @@ void ui_draw(int w, int h, float alpha)
         ui.hits[i].y += oy;
     }
     notify_draw(W, H, s);
+    nowplaying_draw_mini(W, H, s, a);
     gfx_view(0, 0);
 }
 

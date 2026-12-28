@@ -101,6 +101,12 @@ Item *ui_selected(void)
     return l->items->len ? l->items->pdata[l->sel] : NULL;
 }
 
+const char *ui_selected_key(void)
+{
+    Item *it = ui_selected();
+    return it ? it->key : NULL;
+}
+
 void ui_push(const char *key, const char *title, Populate p, const char *arg)
 {
     /* A column that is still sliding out makes room at once. */

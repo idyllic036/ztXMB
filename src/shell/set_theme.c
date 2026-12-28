@@ -35,6 +35,10 @@ void theme_load(void)
     theme.canyon_preset = config_str("canyon_preset", "Blue02");
     g_free(theme.earth_view);
     theme.earth_view = config_str("earth_view", "0");
+    theme.visualizer_auto = config_int("visualizer_auto", 0) != 0;
+    char *auto_kind = config_str("visualizer_auto_kind", "canyon");
+    theme.visualizer_auto_earth = !g_strcmp0(auto_kind, "earth");
+    g_free(auto_kind);
     theme.background = BG_WAVE;
     const char *env_wave = g_getenv("ZRN_XMB_WAVE");
     if (!g_strcmp0(env_wave, "earth") || !g_strcmp0(bg, "earth"))
@@ -47,9 +51,9 @@ void theme_load(void)
         theme.picture = g_strdup(bg);
     if (theme.picture)
         theme.background = BG_PICTURE;
-    if (theme.background == BG_CANYON)
+    if (theme.background == BG_CANYON || (theme.visualizer_auto && !theme.visualizer_auto_earth))
         vis_canyon_set_preset(theme.canyon_preset);
-    if (theme.background == BG_EARTH)
+    if (theme.background == BG_EARTH || (theme.visualizer_auto && theme.visualizer_auto_earth))
         vis_earth_set_preset(theme.earth_view);
     g_free(c);
     g_free(bg);
@@ -180,6 +184,25 @@ static void set_earth_view(const char *v, int n)
     ui_rebuild("set:theme");
 }
 
+static void set_visualizer_auto(const char *v, int n)
+{
+    config_set_int("visualizer_auto", n);
+    if (v && *v)
+        config_set_str("visualizer_auto_kind", v);
+    theme_load();
+    ui_rebuild("set:theme");
+    ui_rebuild("cat:music");
+}
+
+static void act_visualizer_auto(Item *it)
+{
+    panel_begin(it->title);
+    panel_add("Off", !theme.visualizer_auto, set_visualizer_auto, "", 0);
+    panel_add("Canyon", theme.visualizer_auto && !theme.visualizer_auto_earth, set_visualizer_auto, "canyon", 1);
+    panel_add("Earth", theme.visualizer_auto && theme.visualizer_auto_earth, set_visualizer_auto, "earth", 1);
+    panel_show();
+}
+
 static void act_earth_view(Item *it)
 {
     const char *cur = theme.earth_view ? theme.earth_view : "0";
@@ -219,14 +242,20 @@ void theme_populate(Level *l)
     set_row(l, "background", SYS("msg_background", "Background"),
             SYS("msg_background_explanation", "Sets the background of the menu."),
             bg_val, act_background);
-    if (theme.background == BG_CANYON)
+    if (theme.background == BG_CANYON || (theme.visualizer_auto && !theme.visualizer_auto_earth))
         set_row(l, "canyon_preset", "Canyon Preset",
                 "Selects the landscape preset for the PS3 Canyon visualizer.",
                 theme.canyon_preset ? theme.canyon_preset : "Blue02", act_canyon_preset);
-    if (theme.background == BG_EARTH)
+    if (theme.background == BG_EARTH || (theme.visualizer_auto && theme.visualizer_auto_earth))
         set_row(l, "earth_view", "Earth View",
                 "Selects the camera flight for the PS3 Earth (Gaia) visualizer.",
                 theme.earth_view ? theme.earth_view : "0", act_earth_view);
+    const char *auto_val = !theme.visualizer_auto        ? "Off"
+                           : theme.visualizer_auto_earth ? "Earth"
+                                                         : "Canyon";
+    set_row(l, "visualizer_auto", "Visualizer Auto",
+            "Automatically switch to a music visualizer when music is playing.",
+            auto_val, act_visualizer_auto);
     g_free(base);
     g_free(c);
 }

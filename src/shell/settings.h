@@ -39,6 +39,8 @@ typedef struct {
     char *picture;
     char *canyon_preset;
     char *earth_view;
+    bool visualizer_auto;   /* switch to visualizer whenever MPRIS music is playing */
+    bool visualizer_auto_earth; /* false = Canyon, true = Earth */
 } Theme;
 extern Theme theme;
 void theme_load(void);

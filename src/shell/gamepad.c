@@ -1,7 +1,10 @@
 #include "gamepad.h"
 #include "app.h"
 #include "metrics.h"
+#include "nowplaying.h"
+#include "pages.h"
 #include "scene.h"
+#include "ui.h"
 #include "ui.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -22,7 +25,9 @@ typedef struct {
     unsigned short cross, circle, triangle, square;  /* button codes */
     HintStyle hints;
     struct { int mid, half; } axis[2];       /* left stick */
+    struct { int mid, half; } raxis;         /* right stick X */
     int stick[2], hat[2];                    /* -1, 0, 1 */
+    int rstick_x;                            /* -1, 0, 1 */
     bool dpad[4];
     bool grabbed;
 } Pad;
@@ -102,11 +107,33 @@ static void set_stick(Pad *p, int a, int value)
         p->stick[a] = 0;
 }
 
+static void set_rstick_x(Pad *p, int value)
+{
+    if (!p->raxis.half)
+        return;
+    float v = (float)(value - p->raxis.mid) / p->raxis.half;
+    int prev = p->rstick_x;
+    if (v > 0.55f)
+        p->rstick_x = 1;
+    else if (v < -0.55f)
+        p->rstick_x = -1;
+    else if (v < 0.35f && v > -0.35f)
+        p->rstick_x = 0;
+    if (p->rstick_x != 0 && p->rstick_x != prev && active && !page_open() &&
+        !g_strcmp0(ui_category_key(), "cat:music") &&
+        !g_strcmp0(ui_selected_key(), "nowplaying")) {
+        app.hints = p->hints;
+        nowplaying_skip(p->rstick_x);
+    }
+}
+
 static void pad_event(Pad *p, const struct input_event *e)
 {
     if (e->type == EV_ABS) {
         if (e->code == ABS_X || e->code == ABS_Y)
             set_stick(p, e->code == ABS_Y, e->value);
+        else if (e->code == ABS_RX)
+            set_rstick_x(p, e->value);
         else if (e->code == ABS_HAT0X || e->code == ABS_HAT0Y)
             p->hat[e->code == ABS_HAT0Y] = (e->value > 0) - (e->value < 0);
         return;
@@ -201,6 +228,13 @@ static void pad_open(const char *name)
         if (HAS(abs, ABS_X + a) && ioctl(fd, EVIOCGABS(ABS_X + a), &ai) == 0 && ai.maximum > ai.minimum) {
             p->axis[a].mid = (int)(((long)ai.maximum + ai.minimum) / 2);
             p->axis[a].half = (int)(((long)ai.maximum - ai.minimum) / 2);
+        }
+    }
+    {
+        struct input_absinfo ai;
+        if (HAS(abs, ABS_RX) && ioctl(fd, EVIOCGABS(ABS_RX), &ai) == 0 && ai.maximum > ai.minimum) {
+            p->raxis.mid = (int)(((long)ai.maximum + ai.minimum) / 2);
+            p->raxis.half = (int)(((long)ai.maximum - ai.minimum) / 2);
         }
     }
     p->source = g_unix_fd_add(fd, G_IO_IN | G_IO_HUP | G_IO_ERR, pad_read, p);
