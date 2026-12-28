@@ -561,9 +561,6 @@ void nowplaying_draw_mini(int w, int h, float scale, float alpha)
 
     /* Translucent glass plate matching the XMB notification/status aesthetic */
     gfx_rect(x, y, pw, ph, (Color){0.08f, 0.09f, 0.11f, 0.78f * alpha});
-    gfx_rect(x, y, pw, fmaxf(1, 1.5f * scale), WHITE(0.35f * alpha));
-    gfx_rect(x, y + ph - fmaxf(1, 1.5f * scale), pw, fmaxf(1, 1.5f * scale), WHITE(0.22f * alpha));
-    gfx_rect(x, y, fmaxf(1, 1.5f * scale), ph, WHITE(0.22f * alpha));
 
     /* Album art thumbnail */
     float art_sz = ph - 2 * pad;
