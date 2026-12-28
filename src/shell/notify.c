@@ -23,7 +23,10 @@ void notify_ex(const char *icon, const char *text, Sound sound)
     g_free(note.text);
     note.icon = g_strdup(icon);
     note.text = g_strdup(text);
-    note.at = app.now;
+    double now = g_get_monotonic_time() / 1e6;
+    note.at = now;
+    if (app.now < now)
+        app.now = now;
     if (sound < SND_COUNT)
         audio_play(sound);
     if (app.wake)

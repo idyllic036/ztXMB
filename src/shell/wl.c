@@ -37,6 +37,7 @@ typedef struct {
     int w, h;                /* logical size */
     int set_layer, set_kbd;  /* last values sent, -1 = none */
     bool set_opaque;
+    bool set_passthrough;
 } Out;
 
 static struct {
@@ -123,6 +124,15 @@ static bool apply_state(Out *o)
         if (r)
             wl_region_destroy(r);
         o->set_opaque = opaque;
+        changed = true;
+    }
+    bool passthrough = app.mode == MODE_HIDDEN;
+    if (o->set_passthrough != passthrough) {
+        struct wl_region *r = passthrough ? wl_compositor_create_region(C.compositor) : NULL;
+        wl_surface_set_input_region(o->surface, r);
+        if (r)
+            wl_region_destroy(r);
+        o->set_passthrough = passthrough;
         changed = true;
     }
     return changed;
@@ -312,6 +322,7 @@ static void out_surface(Out *o)
         return;
     o->set_layer = o->set_kbd = -1;
     o->set_opaque = false;
+    o->set_passthrough = false;
     o->surface = wl_compositor_create_surface(C.compositor);
     bool over = menu_out(o) && app.mode == MODE_OVERLAY;
     o->layer = zwlr_layer_shell_v1_get_layer_surface(C.shell, o->surface, o->output,
