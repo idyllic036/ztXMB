@@ -9,6 +9,7 @@
  * from getting the keyboard.
  */
 #include <string.h>
+#include <time.h>
 
 #include "server.h"
 
@@ -125,6 +126,31 @@ static void raise(struct app *a, int depth) {
 	}
 }
 
+static void send_frame_done_cb(struct wlr_surface *surface, int sx, int sy,
+		void *data) {
+	(void)sx;
+	(void)sy;
+	wlr_surface_send_frame_done(surface, data);
+}
+
+/* Unstick clients (notably Chromium/Electron on Wayland) whose frame
+ * callbacks were skipped while occluded behind another fullscreen app. */
+static void wake_app_frames(struct app *a) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (a->type == APP_XDG && a->xdg && a->xdg->base) {
+		wlr_xdg_surface_for_each_surface(a->xdg->base, send_frame_done_cb, &now);
+	} else {
+		struct wlr_surface *surf = app_surface(a);
+		if (surf) {
+			wlr_surface_for_each_surface(surf, send_frame_done_cb, &now);
+		}
+	}
+	if (a->output && a->output->wlr && a->output->wlr->enabled) {
+		wlr_output_schedule_frame(a->output->wlr);
+	}
+}
+
 void focus_app(struct server *s, struct app *a) {
 	if (a && a->mapped) {
 		s->active = a;
@@ -137,6 +163,7 @@ void focus_app(struct server *s, struct app *a) {
 		if (a->output) {
 			s->focused_output = a->output;
 		}
+		wake_app_frames(a);
 	}
 	s->focused_layer = NULL;
 	focus_update(s);
