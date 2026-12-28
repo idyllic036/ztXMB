@@ -319,6 +319,10 @@ def test_keys():
     c.do("key 125 0")
     ev = c.tap(SUPER, TAB)
     check(last(ev, "kb_enter").startswith("kb_enter d"), "order was updated on release")
+    ev = c.do("key 56 1", "key 15 1", "key 15 0", "key 56 0")
+    check(last(ev, "kb_enter").startswith("kb_enter b"), f"Alt+Tab cycles to previous app ({last(ev, 'kb_enter')})")
+    ev = c.do("key 56 1", "key 15 1", "key 15 0", "key 56 0")
+    check(last(ev, "kb_enter").startswith("kb_enter d"), f"Alt+Tab toggles back ({last(ev, 'kb_enter')})")
     ev = c.tap(ALT, F4)
     check(has(ev, "^close d") and not has(ev, "^key 62"), "Alt+F4 closes the active app")
 
