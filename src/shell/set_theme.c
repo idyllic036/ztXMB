@@ -3,6 +3,7 @@
 #include "metrics.h"
 #include "settings.h"
 #include "util.h"
+#include "vis_canyon.h"
 #include "wave.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,13 +31,26 @@ void theme_load(void)
     }
     g_free(theme.picture);
     theme.picture = NULL;
+    g_free(theme.canyon_preset);
+    theme.canyon_preset = config_str("canyon_preset", "Blue02");
+    g_free(theme.earth_view);
+    theme.earth_view = config_str("earth_view", "0");
     theme.background = BG_WAVE;
-    if (g_str_has_prefix(bg, "asset:"))
+    const char *env_wave = g_getenv("ZRN_XMB_WAVE");
+    if (!g_strcmp0(env_wave, "earth") || !g_strcmp0(bg, "earth"))
+        theme.background = BG_EARTH;
+    else if (!g_strcmp0(env_wave, "canyon") || !g_strcmp0(bg, "canyon"))
+        theme.background = BG_CANYON;
+    else if (g_str_has_prefix(bg, "asset:"))
         theme.picture = asset_path(bg + 6);
     else if (g_path_is_absolute(bg) && g_file_test(bg, G_FILE_TEST_EXISTS))
         theme.picture = g_strdup(bg);
     if (theme.picture)
         theme.background = BG_PICTURE;
+    if (theme.background == BG_CANYON)
+        vis_canyon_set_preset(theme.canyon_preset);
+    if (theme.background == BG_EARTH)
+        vis_earth_set_preset(theme.earth_view);
     g_free(c);
     g_free(bg);
 }
@@ -125,10 +139,62 @@ static void act_background(Item *it)
     bool own = g_path_is_absolute(cur);
     panel_begin(it->title);
     panel_add(SYS("msg_original", "Original"), !strcmp(cur, "wave"), set_background, "wave", 0);
+    panel_add("Canyon Visualizer", !strcmp(cur, "canyon"), set_background, "canyon", 0);
+    panel_add("Earth Visualizer", !strcmp(cur, "earth"), set_background, "earth", 0);
     add_assets(cur);
     panel_add(SYS("msg_wallpaper", "Wallpaper"), own, pick_own, NULL, 0);
     panel_show();
     g_free(cur);
+}
+
+static void set_canyon_preset(const char *v, int n)
+{
+    (void)n;
+    config_set_str("canyon_preset", v);
+    theme_load();
+    ui_rebuild("set:theme");
+}
+
+static void act_canyon_preset(Item *it)
+{
+    const char *cur = theme.canyon_preset ? theme.canyon_preset : "Blue02";
+    int count = vis_canyon_preset_count();
+    panel_begin(it->title);
+    if (count > 0) {
+        for (int i = 0; i < count; i++) {
+            const char *name = vis_canyon_preset_name(i);
+            if (name)
+                panel_add(name, !strcmp(cur, name), set_canyon_preset, name, 0);
+        }
+    } else {
+        panel_add(cur, true, set_canyon_preset, cur, 0);
+    }
+    panel_show();
+}
+
+static void set_earth_view(const char *v, int n)
+{
+    (void)n;
+    config_set_str("earth_view", v);
+    theme_load();
+    ui_rebuild("set:theme");
+}
+
+static void act_earth_view(Item *it)
+{
+    const char *cur = theme.earth_view ? theme.earth_view : "0";
+    int count = vis_earth_preset_count();
+    panel_begin(it->title);
+    if (count > 0) {
+        for (int i = 0; i < count; i++) {
+            const char *name = vis_earth_preset_name(i);
+            if (name)
+                panel_add(name, !strcmp(cur, name), set_earth_view, name, 0);
+        }
+    } else {
+        panel_add(cur, true, set_earth_view, cur, 0);
+    }
+    panel_show();
 }
 
 void theme_populate(Level *l)
@@ -146,9 +212,21 @@ void theme_populate(Level *l)
             SYS("msg_color_explanation", "Sets the color of the background and options menu."), name,
             act_colour);
     char *base = theme.picture ? g_filename_display_basename(theme.picture) : NULL;
+    const char *bg_val = theme.background == BG_EARTH    ? "Earth Visualizer"
+                         : theme.background == BG_CANYON ? "Canyon Visualizer"
+                         : base                          ? base
+                                                         : SYS("msg_original", "Original");
     set_row(l, "background", SYS("msg_background", "Background"),
             SYS("msg_background_explanation", "Sets the background of the menu."),
-            base ? base : SYS("msg_original", "Original"), act_background);
+            bg_val, act_background);
+    if (theme.background == BG_CANYON)
+        set_row(l, "canyon_preset", "Canyon Preset",
+                "Selects the landscape preset for the PS3 Canyon visualizer.",
+                theme.canyon_preset ? theme.canyon_preset : "Blue02", act_canyon_preset);
+    if (theme.background == BG_EARTH)
+        set_row(l, "earth_view", "Earth View",
+                "Selects the camera flight for the PS3 Earth (Gaia) visualizer.",
+                theme.earth_view ? theme.earth_view : "0", act_earth_view);
     g_free(base);
     g_free(c);
 }

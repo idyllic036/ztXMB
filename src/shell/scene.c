@@ -83,6 +83,8 @@ static void look_at(WaveLook *k, int w, int h)
     }
     if (theme.background == BG_PICTURE)
         k->picture = image_wallpaper(theme.picture, MAX(w, h));
+    k->earth = theme.background == BG_EARTH;
+    k->canyon = theme.background == BG_CANYON;
 }
 
 bool scene_init(bool boot)
