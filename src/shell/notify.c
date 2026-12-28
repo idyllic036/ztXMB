@@ -6,6 +6,7 @@
 #include "metrics.h"
 #include "text.h"
 #include "ui_draw.h"
+#include <cairo.h>
 #include <gio/gio.h>
 #include <math.h>
 #include <string.h>
@@ -179,21 +180,64 @@ static void draw_marquee_text(const char *str, float px, float x, float y, float
     glDisable(GL_SCISSOR_TEST);
 }
 
+static const Tex *card_box_tex(int bw, int bh)
+{
+    static Tex tex;
+    static int tw, th;
+    if (tex.id && tw == bw && th == bh)
+        return &tex;
+    if (tex.id)
+        gfx_free(&tex);
+    tw = bw;
+    th = bh;
+
+    cairo_surface_t *cs = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, bw, bh);
+    cairo_t *cr = cairo_create(cs);
+    double r = 8.0;
+    double x0 = 0.5, y0 = 0.5, w = bw - 1.0, h = bh - 1.0;
+
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x0 + w - r, y0 + r, r, -M_PI_2, 0);
+    cairo_arc(cr, x0 + w - r, y0 + h - r, r, 0, M_PI_2);
+    cairo_arc(cr, x0 + r, y0 + h - r, r, M_PI_2, M_PI);
+    cairo_arc(cr, x0 + r, y0 + r, r, M_PI, 3 * M_PI_2);
+    cairo_close_path(cr);
+
+    /* Subtle translucent grey rounded panel matching the music player overlay. */
+    cairo_pattern_t *g = cairo_pattern_create_linear(0, y0, 0, y0 + h);
+    cairo_pattern_add_color_stop_rgba(g, 0.0, 0.30, 0.31, 0.33, 0.52);
+    cairo_pattern_add_color_stop_rgba(g, 1.0, 0.16, 0.17, 0.19, 0.60);
+    cairo_set_source(cr, g);
+    cairo_fill_preserve(cr);
+    cairo_pattern_destroy(g);
+
+    cairo_set_line_width(cr, 1.0);
+    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.14);
+    cairo_stroke(cr);
+
+    cairo_destroy(cr);
+    cairo_surface_flush(cs);
+    tex = gfx_upload(cairo_image_surface_get_data(cs), bw, bh,
+                     cairo_image_surface_get_stride(cs), false);
+    cairo_surface_destroy(cs);
+    return &tex;
+}
+
 void notify_cards_draw(int w, int h, float s, float alpha)
 {
     if (!cards || !cards->len || alpha <= 0.01f)
         return;
-    float pw = S(460);
-    float ph = S(104);
+    float pw = roundf(S(460));
+    float ph = roundf(S(104));
     float pad = S(12);
     float gap = S(10);
-    float x = w - pw - S(42);
+    float x = roundf(w - pw - S(42));
     float y = h - S(34);
 
     for (int i = (int)cards->len - 1; i >= 0; i--) {
         const CardEntry *c = cards->pdata[i];
-        y -= ph;
-        gfx_rect(x, y, pw, ph, (Color){0.08f, 0.09f, 0.11f, 0.78f * alpha});
+        y = roundf(y - ph);
+        gfx_tex(card_box_tex((int)pw, (int)ph), x, y, pw, ph, WHITE(alpha));
 
         float art_sz = ph - 2 * pad;
         float ax = x + pad, ay = y + pad;
