@@ -62,13 +62,14 @@
     </request>
 
     <request name="focus_matching" since="3">
-      <description summary="focus an already-running app matching name/id">
-        Searches mapped windows case-insensitively by app_id or title.
+      <description summary="focus an already-running app by its id">
+        Searches mapped windows for one whose whole app_id (X11: class) is
+        one of the two, ignoring case. Empty strings match nothing.
         If found, hides the menu overlay, focuses that window, and replies
         with focus_result(1). Otherwise replies with focus_result(0).
       </description>
-      <arg name="name" type="string" summary="application name"/>
-      <arg name="id" type="string" summary="desktop id or executable basename"/>
+      <arg name="wm_class" type="string" summary="StartupWMClass, or the program's name"/>
+      <arg name="id" type="string" summary="desktop id without .desktop"/>
     </request>
 
     <event name="menu_toggle">

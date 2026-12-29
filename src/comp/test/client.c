@@ -245,7 +245,15 @@ static void on_state(void *d, struct zrn_xmb_manager_v1 *m, uint32_t n, const ch
 		const char *title) {
 	printf("app_state %u '%s' '%.40s' %zu\n", n, id, title, strlen(title));
 }
-static const struct zrn_xmb_manager_v1_listener zrn_l = {on_toggle, on_state};
+NOP(on_info, struct zrn_xmb_manager_v1 *m, const char *n, const char *mk, const char *md,
+	int32_t w, int32_t h, int32_t r, uint32_t rot, const char *modes, uint32_t p)
+NOP(on_infos_done, struct zrn_xmb_manager_v1 *m)
+NOP(on_displays, struct zrn_xmb_manager_v1 *m)
+static void on_focus_result(void *d, struct zrn_xmb_manager_v1 *m, uint32_t found) {
+	printf("focus_result %u\n", found);
+}
+static const struct zrn_xmb_manager_v1_listener zrn_l = {on_toggle, on_state, on_info,
+	on_infos_done, on_displays, on_focus_result};
 
 /* --- outputs and registry --- */
 NOP(o_geo, struct wl_output *o, int32_t a, int32_t b, int32_t c, int32_t e, int32_t f,
@@ -276,7 +284,7 @@ static void on_global(void *d, struct wl_registry *r, uint32_t id, const char *i
 	BIND(vp_mgr, zwlr_virtual_pointer_manager_v1_interface, 2)
 	BIND(constraints, zwp_pointer_constraints_v1_interface, 1)
 	BIND(deco_mgr, zxdg_decoration_manager_v1_interface, 1)
-	BIND(zrn, zrn_xmb_manager_v1_interface, 1)
+	BIND(zrn, zrn_xmb_manager_v1_interface, 3)
 	BIND(seat, wl_seat_interface, 5)
 	if (!strcmp(i, "wl_output")) {
 		for (int n = 0; n < 16; n++) {
@@ -539,6 +547,9 @@ static void run(char *line) {
 		if (!strcmp(a, "close_active")) zrn_xmb_manager_v1_close_active(zrn);
 		if (!strcmp(a, "focus_app")) zrn_xmb_manager_v1_focus_app(zrn);
 		if (!strcmp(a, "quit_session")) zrn_xmb_manager_v1_quit_session(zrn);
+	} else if (!strcmp(c, "match")) { /* match WM_CLASS ID, "-" for none */
+		sscanf(line, "%*s %*s %255s", b);
+		zrn_xmb_manager_v1_focus_matching(zrn, strcmp(a, "-") ? a : "", strcmp(b, "-") ? b : "");
 	} else if (!strcmp(c, "sync")) { /* prints the token when all is processed */
 		wl_display_roundtrip(dpy);
 		wl_display_roundtrip(dpy);

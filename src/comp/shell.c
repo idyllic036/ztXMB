@@ -136,26 +136,18 @@ static void handle_set_display(struct wl_client *c, struct wl_resource *r,
 	}
 }
 
+static bool same_id(const char *a, const char *b) {
+	return a && *a && b && !strcasecmp(a, b);
+}
+
+/* Only whole ids count: a title, or part of one, may name any other app. */
 static void handle_focus_matching(struct wl_client *c, struct wl_resource *r,
-		const char *name, const char *id) {
+		const char *wm_class, const char *id) {
 	(void)c;
 	struct server *s = wl_resource_get_user_data(r);
 	struct app *match = NULL, *a;
 	wl_list_for_each(a, &s->apps, link) {
-		if (!a->mapped)
-			continue;
-		const char *aid = app_id(a);
-		const char *ati = app_title(a);
-		bool hit = false;
-		if (name && *name) {
-			if ((ati && strcasestr(ati, name)) || (aid && strcasestr(aid, name)))
-				hit = true;
-		}
-		if (!hit && id && *id) {
-			if ((aid && strcasestr(aid, id)) || (ati && strcasestr(ati, id)))
-				hit = true;
-		}
-		if (hit) {
+		if (a->mapped && (same_id(app_id(a), wm_class) || same_id(app_id(a), id))) {
 			match = a;
 			break;
 		}

@@ -1,4 +1,5 @@
 #include "apps.h"
+#include "pages.h"
 #include "app.h"
 #ifdef __APPLE__
 #include "apps_mac.h"
@@ -291,12 +292,25 @@ static void on_focus_reply(bool found, void *user)
     pending_launch_free(p);
 }
 
+/* The app_id its windows have when the entry does not say: the program's name.
+ * Not with arguments, which may be all that tells two entries apart ("steam
+ * steam://rungameid/1", "flatpak run ..."), nor in a terminal. */
+static char *guess_class(const DesktopApp *a)
+{
+    if (a->wm_class || a->terminal)
+        return g_strdup(a->wm_class);
+    char **argv = desktop_exec_argv(a, NULL);
+    char *base = argv && argv[0] && !argv[1] ? g_path_get_basename(argv[0]) : NULL;
+    g_strfreev(argv);
+    return base;
+}
+
 static void start_app(const DesktopApp *a)
 {
     if (app.running > 0 && app.focus_matching && !app.dry_run) {
-        char **argv = desktop_exec_argv(a, NULL);
-        char *base = (argv && argv[0]) ? g_path_get_basename(argv[0]) : g_strdup("");
-        g_strfreev(argv);
+        char *wm_class = guess_class(a), *id = g_strdup(a->id);
+        if (id && g_str_has_suffix(id, ".desktop"))
+            id[strlen(id) - strlen(".desktop")] = 0;
         PendingLaunch *p = g_new0(PendingLaunch, 1);
         p->copy.id = g_strdup(a->id);
         p->copy.name = g_strdup(a->name);
@@ -310,11 +324,11 @@ static void start_app(const DesktopApp *a)
         p->copy.browser = a->browser;
         p->copy.picture = a->picture;
         p->copy.column = a->column;
-        if (app.focus_matching(a->name, base, on_focus_reply, p)) {
-            g_free(base);
+        bool asked = app.focus_matching(wm_class, id, on_focus_reply, p);
+        g_free(wm_class);
+        g_free(id);
+        if (asked)
             return;
-        }
-        g_free(base);
         pending_launch_free(p);
     }
     start_app_now(a);
@@ -332,7 +346,7 @@ static void app_free(void *p)
 {
     DesktopApp *a = p;
     g_free(a->id), g_free(a->name), g_free(a->comment), g_free(a->icon);
-    g_free(a->exec), g_free(a->path), g_free(a->file), g_free(a->categories);
+    g_free(a->exec), g_free(a->path), g_free(a->file), g_free(a->categories), g_free(a->wm_class);
     g_free(a);
 }
 
@@ -418,6 +432,7 @@ static DesktopApp *load_entry(const char *file, const char *id)
     a->comment = g_key_file_get_locale_string(kf, G, "Comment", NULL, NULL);
     a->icon = g_key_file_get_locale_string(kf, G, "Icon", NULL, NULL);
     a->path = g_key_file_get_string(kf, G, "Path", NULL);
+    a->wm_class = g_key_file_get_string(kf, G, "StartupWMClass", NULL);
     a->terminal = g_key_file_get_boolean(kf, G, "Terminal", NULL);
     char **cats = g_key_file_get_string_list(kf, G, "Categories", NULL, NULL);
     a->browser = list_has(cats, "WebBrowser");
@@ -486,9 +501,11 @@ static void scan_work(void *p)
 static void scan_done(void *p)
 {
     Scan *s = p;
-    if (apps)
-        g_ptr_array_free(apps, TRUE);
+    GPtrArray *old = apps;
     apps = s->out;
+    search_apps_changed(); /* its results point into the old list */
+    if (old)
+        g_ptr_array_free(old, TRUE);
     g_free(s);
     ui_rebuild("cat:");
     ui_rebuild("apps:");
