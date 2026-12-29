@@ -44,6 +44,7 @@ typedef struct {
     char *earth_view;
     bool visualizer_auto;   /* switch to visualizer whenever MPRIS music is playing */
     bool visualizer_auto_earth; /* false = Canyon, true = Earth */
+    float overlay_alpha;    /* overlay background opacity over a running app */
 } Theme;
 extern Theme theme;
 void theme_load(void);

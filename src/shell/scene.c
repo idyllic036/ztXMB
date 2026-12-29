@@ -226,14 +226,17 @@ void scene_draw(int w, int h, bool menu)
     glClear(GL_COLOR_BUFFER_BIT);
     gfx_begin(w, h);
     float shown = ui.visible.x; /* fades out when an app takes over */
+    float base_alpha = theme.overlay_alpha;
     WaveLook k = {.fade = boot_background()};
-    k.alpha = lerpf(M.OVERLAY_ALPHA * shown, 1, cover.x);
+    k.alpha = lerpf(base_alpha * shown, 1, cover.x);
     if (k.alpha > 0.004f) {
         look_at(&k, w, h);
         gameboot_presets(k.start);
         k.booting = boot_presets(k.boot);
-        if (app.mode != MODE_HOME || cover.x < 1)
-            k.fade *= lerpf(0.55f, 1, cover.x); /* darker, so that text stays readable */
+        if (app.mode != MODE_HOME || cover.x < 1) {
+            float dim = lerpf(0.55f, 1.0f, smooth01((base_alpha - 0.74f) / 0.26f));
+            k.fade *= lerpf(dim, 1, cover.x); /* darker when translucent, so text stays readable */
+        }
         wave_draw(w, h, wave_time, &k);
         if (menu)
             boot_drawn();
