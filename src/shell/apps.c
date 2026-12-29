@@ -320,6 +320,12 @@ static void start_app(const DesktopApp *a)
     start_app_now(a);
 }
 
+void apps_launch(const DesktopApp *a)
+{
+    if (a)
+        start_app(a);
+}
+
 /* ---- scanning (worker thread) ----------------------------------------- */
 
 static void app_free(void *p)
