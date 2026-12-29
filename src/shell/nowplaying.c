@@ -152,14 +152,14 @@ static gint64 dup_meta_i64(GVariant *meta, const char *key)
     return out;
 }
 
-static void query_player(const char *name, char **out_status, char **out_title,
+static void query_player(GDBusConnection *bus, const char *name, char **out_status, char **out_title,
                          char **out_artist, char **out_album, char **out_art,
                          gint64 *out_len, gint64 *out_pos)
 {
     *out_status = *out_title = *out_artist = *out_album = *out_art = NULL;
     *out_len = *out_pos = 0;
     GVariant *res = g_dbus_connection_call_sync(
-        NP.bus, name, "/org/mpris/MediaPlayer2",
+        bus, name, "/org/mpris/MediaPlayer2",
         "org.freedesktop.DBus.Properties", "GetAll",
         g_variant_new("(s)", "org.mpris.MediaPlayer2.Player"),
         G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, 150, NULL, NULL);
@@ -189,12 +189,19 @@ static void query_player(const char *name, char **out_status, char **out_title,
     g_variant_unref(res);
 }
 
-static void refresh_sync(void)
+typedef struct {
+    GDBusConnection *bus;
+    bool ok;
+    char *name, *status, *title, *artist, *album, *art;
+    gint64 len, pos;
+} Refresh;
+
+/* On a worker: a player that hangs must not hold up the menu. */
+static void refresh_work(void *p)
 {
-    if (!NP.bus)
-        return;
+    Refresh *r = p;
     GVariant *names_res = g_dbus_connection_call_sync(
-        NP.bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+        r->bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
         "org.freedesktop.DBus", "ListNames", NULL,
         G_VARIANT_TYPE("(as)"), G_DBUS_CALL_FLAGS_NONE, 150, NULL, NULL);
     if (!names_res)
@@ -213,7 +220,7 @@ static void refresh_sync(void)
             continue;
         char *st = NULL, *ti = NULL, *ar = NULL, *al = NULL, *art = NULL;
         gint64 len = 0, pos = 0;
-        query_player(name, &st, &ti, &ar, &al, &art, &len, &pos);
+        query_player(r->bus, name, &st, &ti, &ar, &al, &art, &len, &pos);
         if (st && ti && *ti) {
             int score = 1;
             if (!g_strcmp0(st, "Playing"))
@@ -249,6 +256,25 @@ static void refresh_sync(void)
     }
     g_variant_iter_free(iter);
     g_variant_unref(names_res);
+    *r = (Refresh){r->bus, true, best_name, best_status, best_title, best_artist, best_album, best_art,
+                   best_len, best_pos};
+}
+
+static void refresh(void);
+static bool refreshing, refresh_again;
+
+static void refresh_done(void *p)
+{
+    Refresh *r = p;
+    refreshing = false;
+    if (!r->ok) {
+        g_free(r);
+        goto out;
+    }
+    char *best_name = r->name, *best_status = r->status, *best_title = r->title;
+    char *best_artist = r->artist, *best_album = r->album, *best_art = r->art;
+    gint64 best_len = r->len, best_pos = r->pos;
+    g_free(r);
 
     bool track_changed = g_strcmp0(best_title, NP.title) != 0 ||
                          g_strcmp0(best_artist, NP.artist) != 0;
@@ -306,6 +332,25 @@ static void refresh_sync(void)
     g_free(best_album);
     g_free(best_art);
     NP.initialized = true;
+out:
+    if (refresh_again) {
+        refresh_again = false;
+        refresh();
+    }
+}
+
+static void refresh(void)
+{
+    if (!NP.bus)
+        return;
+    if (refreshing) { /* what is under way may have asked before the change */
+        refresh_again = true;
+        return;
+    }
+    refreshing = true;
+    Refresh *r = g_new0(Refresh, 1);
+    r->bus = NP.bus;
+    job_run(refresh_work, refresh_done, r);
 }
 
 static void mpris_call(const char *method)
@@ -320,7 +365,7 @@ static void mpris_call(const char *method)
 static gboolean refresh_once_cb(void *unused)
 {
     (void)unused;
-    refresh_sync();
+    refresh();
     return G_SOURCE_REMOVE;
 }
 
@@ -466,7 +511,7 @@ void nowplaying_init(void)
         return;
     NP.bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
     if (NP.bus)
-        refresh_sync();
+        refresh();
 }
 
 static void fmt_time(char *buf, size_t sz, gint64 us)
@@ -515,8 +560,8 @@ void nowplaying_tick(void)
     static int tick;
     if (!NP.bus)
         return;
-    if (++tick % 2 == 0)
-        refresh_sync();
+    if (++tick % 2 == 0 && !refreshing)
+        refresh();
     push_card();
 }
 

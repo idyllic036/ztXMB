@@ -364,8 +364,24 @@ static void search_launch_sel(void)
         apps_launch(a);
 }
 
+void search_apps_changed(void)
+{
+    if (page.search_hits) /* also when closed: it is drawn while it fades out */
+        search_refresh();
+}
+
+void search_toggle(void)
+{
+    if (page_wants_text() && page.search)
+        page_close();
+    else
+        search_show();
+}
+
 void search_show(void)
 {
+    if (!ui_menu_free())
+        return;
     text_show("Search Apps", "", NULL, NULL);
     page.search = true;
     page.search_sel = 0;

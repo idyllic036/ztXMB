@@ -45,7 +45,7 @@ typedef struct {
     bool (*quit_session)(void);
     /* Asks compositor to focus an already-running app; calls cb(found) on reply.
      * Returns false if not supported (caller should launch directly). */
-    bool (*focus_matching)(const char *name, const char *id, void (*cb)(bool found, void *user), void *user);
+    bool (*focus_matching)(const char *wm_class, const char *id, void (*cb)(bool found, void *user), void *user);
 } App;
 
 extern App app;

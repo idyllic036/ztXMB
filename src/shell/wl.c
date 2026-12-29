@@ -811,13 +811,13 @@ static void mgr_focus_result(void *d, struct zrn_xmb_manager_v1 *m, uint32_t fou
     }
 }
 
-static bool focus_matching_req(const char *name, const char *id, void (*cb)(bool found, void *user), void *user)
+static bool focus_matching_req(const char *wm_class, const char *id, void (*cb)(bool found, void *user), void *user)
 {
     if (!C.manager || zrn_xmb_manager_v1_get_version(C.manager) < 3)
         return false;
     focus_req.cb = cb;
     focus_req.user = user;
-    zrn_xmb_manager_v1_focus_matching(C.manager, name ? name : "", id ? id : "");
+    zrn_xmb_manager_v1_focus_matching(C.manager, wm_class ? wm_class : "", id ? id : "");
     return true;
 }
 

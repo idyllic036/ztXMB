@@ -225,10 +225,7 @@ static void pad_event(Pad *p, const struct input_event *e)
         }
     }
     else if (e->code == BTN_THUMBL) {
-        if (page_wants_text())
-            page_close();
-        else
-            search_show();
+        search_toggle();
         if (app.wake)
             app.wake();
     }

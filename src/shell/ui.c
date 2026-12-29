@@ -289,6 +289,12 @@ bool ui_idle(void)
            !ui.depth && !ui.dlg.open && !ui.panel.open && !page_open() && !setup_running();
 }
 
+bool ui_menu_free(void)
+{
+    return app.mode != MODE_HIDDEN && !boot_locked() && !ui.launching && !gameboot_running() && !ui.dlg.open &&
+           !ui.panel.open && !page_open() && !setup_running();
+}
+
 static void slider_set(int v)
 {
     Panel *p = &ui.panel;
