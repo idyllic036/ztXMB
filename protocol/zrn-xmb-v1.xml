@@ -6,7 +6,7 @@
     session. Private to zrn-xmb; both sides are always built together.
   </description>
 
-  <interface name="zrn_xmb_manager_v1" version="2">
+  <interface name="zrn_xmb_manager_v1" version="3">
     <description summary="menu shell control">
       The "active app" is the toplevel that has, or last had, keyboard focus.
 
@@ -61,6 +61,16 @@
       <arg name="primary" type="uint" summary="1 set primary, 2 clear primary, 0 otherwise"/>
     </request>
 
+    <request name="focus_matching" since="3">
+      <description summary="focus an already-running app matching name/id">
+        Searches mapped windows case-insensitively by app_id or title.
+        If found, hides the menu overlay, focuses that window, and replies
+        with focus_result(1). Otherwise replies with focus_result(0).
+      </description>
+      <arg name="name" type="string" summary="application name"/>
+      <arg name="id" type="string" summary="desktop id or executable basename"/>
+    </request>
+
     <event name="menu_toggle">
       <description summary="the user asked for the menu">
         Super was pressed and released alone, or the gamepad Guide button was
@@ -103,6 +113,13 @@
         Sent after set_display has been applied. The shell re-reads its
         preferred output and refreshes the Displays column.
       </description>
+    </event>
+
+    <event name="focus_result" since="3">
+      <description summary="reply to focus_matching">
+        found is 1 if an existing window was raised and focused, else 0.
+      </description>
+      <arg name="found" type="uint"/>
     </event>
   </interface>
 </protocol>

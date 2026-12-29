@@ -772,8 +772,32 @@ static void mgr_display_changed(void *d, struct zrn_xmb_manager_v1 *m)
     }
 }
 
+static struct { void (*cb)(bool found, void *user); void *user; } focus_req;
+
+static void mgr_focus_result(void *d, struct zrn_xmb_manager_v1 *m, uint32_t found)
+{
+    (void)d, (void)m;
+    if (focus_req.cb) {
+        void (*cb)(bool, void *) = focus_req.cb;
+        void *user = focus_req.user;
+        focus_req.cb = NULL;
+        focus_req.user = NULL;
+        cb(found != 0, user);
+    }
+}
+
+static bool focus_matching_req(const char *name, const char *id, void (*cb)(bool found, void *user), void *user)
+{
+    if (!C.manager || zrn_xmb_manager_v1_get_version(C.manager) < 3)
+        return false;
+    focus_req.cb = cb;
+    focus_req.user = user;
+    zrn_xmb_manager_v1_focus_matching(C.manager, name ? name : "", id ? id : "");
+    return true;
+}
+
 static const struct zrn_xmb_manager_v1_listener mgr_listener =
-    {mgr_toggle, mgr_state, mgr_output_info, mgr_outputs_done, mgr_display_changed};
+    {mgr_toggle, mgr_state, mgr_output_info, mgr_outputs_done, mgr_display_changed, mgr_focus_result};
 
 static void close_active(void)
 {
@@ -802,7 +826,7 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
         C.shell_version = MIN(v, 4);
         C.shell = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, C.shell_version);
     } else if (!strcmp(iface, zrn_xmb_manager_v1_interface.name)) {
-        C.manager = wl_registry_bind(r, name, &zrn_xmb_manager_v1_interface, MIN(v, 2));
+        C.manager = wl_registry_bind(r, name, &zrn_xmb_manager_v1_interface, MIN(v, 3));
         C.manager_name = name;
         app.have_manager = true;
         zrn_xmb_manager_v1_add_listener(C.manager, &mgr_listener, NULL);
@@ -938,6 +962,7 @@ int wl_run(bool boot)
     app.wake = wake_soon;
     app.close_active = close_active;
     app.quit_session = quit_session;
+    app.focus_matching = focus_matching_req;
     gamepad_init();
     if (!scene_init(boot))
         return 1;

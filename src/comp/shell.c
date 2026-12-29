@@ -136,6 +136,40 @@ static void handle_set_display(struct wl_client *c, struct wl_resource *r,
 	}
 }
 
+static void handle_focus_matching(struct wl_client *c, struct wl_resource *r,
+		const char *name, const char *id) {
+	(void)c;
+	struct server *s = wl_resource_get_user_data(r);
+	struct app *match = NULL, *a;
+	wl_list_for_each(a, &s->apps, link) {
+		if (!a->mapped)
+			continue;
+		const char *aid = app_id(a);
+		const char *ati = app_title(a);
+		bool hit = false;
+		if (name && *name) {
+			if ((ati && strcasestr(ati, name)) || (aid && strcasestr(aid, name)))
+				hit = true;
+		}
+		if (!hit && id && *id) {
+			if ((aid && strcasestr(aid, id)) || (ati && strcasestr(ati, id)))
+				hit = true;
+		}
+		if (hit) {
+			match = a;
+			break;
+		}
+	}
+	if (match) {
+		if (s->menu_shown)
+			shell_menu_toggle(s);
+		focus_app(s, match);
+		zrn_xmb_manager_v1_send_focus_result(r, 1);
+	} else {
+		zrn_xmb_manager_v1_send_focus_result(r, 0);
+	}
+}
+
 static const struct zrn_xmb_manager_v1_interface impl = {
 	.destroy = handle_destroy,
 	.close_active = handle_close_active,
@@ -143,6 +177,7 @@ static const struct zrn_xmb_manager_v1_interface impl = {
 	.quit_session = handle_quit,
 	.get_outputs = handle_get_outputs,
 	.set_display = handle_set_display,
+	.focus_matching = handle_focus_matching,
 };
 
 static void on_resource_destroy(struct wl_resource *r) {
@@ -213,7 +248,7 @@ void shell_init(struct server *s) {
 	s->sent_title = strdup("");
 	s->shell_timer = wl_event_loop_add_timer(s->loop, on_restart, s);
 	s->shell_global = wl_global_create(s->display,
-		&zrn_xmb_manager_v1_interface, 2, s, on_bind);
+		&zrn_xmb_manager_v1_interface, 3, s, on_bind);
 }
 
 void shell_finish(struct server *s) {
