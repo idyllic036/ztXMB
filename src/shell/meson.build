@@ -45,6 +45,16 @@ shell_scene = static_library('zrn-xmb-scene', 'wave_scene.cpp', 'wave_programs.c
     meson.get_compiler('cpp').get_supported_arguments('-fPIC', '-mno-direct-extern-access'),
   dependencies: shell_scene_deps + [dependency('Qt6Core', method: 'pkg-config'), dependency('threads')])
 
+# PS3 "canyon" and "earth" (Gaia) music visualizers (MIT, ported from ps3-visualiser).
+shell_canyon = static_library('zrn-xmb-canyon', 'vis_bridge.cpp',
+  'vis/canyon.cpp', 'vis/earth.cpp', 'vis/cg.cpp', 'vis/firmware.cpp', 'vis/dither.cpp',
+  'vis/albumart.cpp', 'vis/gl.cpp',
+  include_directories: [shell_inc, include_directories('.', 'vis')],
+  override_options: ['cpp_std=c++20', 'optimization=2'],
+  cpp_args: ['-Wno-unused-parameter', '-Wno-missing-field-initializers'],
+  pic: true,
+  dependencies: shell_scene_deps + [meson.get_compiler('cpp').find_library('dl', required: false)])
+
 shell_generated = []
 shell_args = ['-D_GNU_SOURCE', '-DXMB_VERSION="' + meson.project_version() + '"']
 if shell_mac
@@ -75,11 +85,11 @@ endif
 
 executable('zrn-xmb-shell',
   shell_mac ? ['sdl.c', 'gamepad_sdl.c', 'gfx_mac.c', 'status_mac.c', 'apps_mac.m', 'running_mac.m', 'sound_mac.c'] : ['wl.c', 'gamepad.c'],
-  'main.c', 'offscreen.c', 'scene.c', 'boot.c', 'gameboot.c', 'wave.c', 'ribbon.c', 'gfx.c', 'text.c',
+  'main.c', 'offscreen.c', 'scene.c', 'boot.c', 'gameboot.c', 'wave.c', 'ribbon.c', 'vis_audio.c', 'gfx.c', 'text.c',
   'images.c', 'icons.c', 'icontheme.c', 'ui.c', 'ui_draw.c', 'audio.c',
-  'status.c', 'util.c', 'apps.c', 'media.c', 'games.c', 'stream.c', 'drives.c', 'gamescan.c', 'store.c', 'update.c', 'setup.c', 'files.c', 'pages.c', 'pages_draw.c', 'padmap.c', 'running.c', 'users.c',
+  'status.c', 'util.c', 'apps.c', 'media.c', 'notify.c', 'nowplaying.c', 'games.c', 'stream.c', 'drives.c', 'gamescan.c', 'store.c', 'update.c', 'setup.c', 'files.c', 'pages.c', 'pages_draw.c', 'padmap.c', 'running.c', 'users.c',
   'settings.c', 'set_sound.c', 'set_display.c', 'set_datetime.c', 'set_theme.c',
   'set_system.c', 'set_network.c', 'set_bluetooth.c', 'set_power.c',
   shell_generated,
   c_args: shell_args, objc_args: shell_args + '-fobjc-arc', include_directories: shell_inc,
-  link_with: shell_scene, dependencies: shell_deps, install: true)
+  link_with: [shell_scene, shell_canyon], dependencies: shell_deps, install: true)

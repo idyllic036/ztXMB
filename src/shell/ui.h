@@ -53,6 +53,7 @@ bool ui_idle(void);
 void ui_rebuild(const char *prefix);
 void ui_select_category(const char *key, const char *item_key);
 const char *ui_category_key(void);
+const char *ui_selected_key(void);
 
 /* ---- side panel ---- */
 typedef void (*PanelFn)(const char *arg, int num);

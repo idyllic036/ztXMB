@@ -119,7 +119,7 @@ static void tone(Clip *c, float at, float freq, float decay, float gain, float p
 /* Original sounds, used when there are no assets. */
 static void synth(Sound s, Clip *c)
 {
-    static const float len[SND_COUNT] = {0.06f, 0.08f, 0.35f, 0.25f, 0.2f, 7.0f, 7.0f, 0.01f};
+    static const float len[SND_COUNT] = {0.06f, 0.08f, 0.35f, 0.25f, 0.2f, 0.2f, 0.5f, 7.0f, 7.0f, 0.01f};
     c->frames = (int)(len[s] * RATE);
     c->data = g_new0(float, (gsize)c->frames * 2 + 2);
     switch (s) {
@@ -128,6 +128,8 @@ static void synth(Sound s, Clip *c)
     case SND_DECIDE: tone(c, 0, 880, 0.05f, 0.09f, 0); tone(c, 0.045f, 1318, 0.09f, 0.09f, 0); break;
     case SND_CANCEL: tone(c, 0, 988, 0.04f, 0.08f, 0); tone(c, 0.04f, 659, 0.07f, 0.08f, 0); break;
     case SND_OPTION: tone(c, 0, 1175, 0.05f, 0.08f, 0); break;
+    case SND_OK: tone(c, 0, 988, 0.04f, 0.07f, 0); tone(c, 0.05f, 1318, 0.08f, 0.07f, 0); break;
+    case SND_TROPHY: tone(c, 0, 1046, 0.08f, 0.08f, 0); tone(c, 0.08f, 1318, 0.08f, 0.08f, 0); tone(c, 0.16f, 1568, 0.18f, 0.08f, 0); break;
     case SND_BOOT:
     case SND_BOOT_OLD: {
         /* A slow open chord that blooms and fades. */
@@ -158,7 +160,8 @@ static void clips_work(void *unused)
 {
     (void)unused;
     static const char *const role[SND_COUNT] = {"sound.cursor", "sound.cursor", "sound.decide",
-                                                "sound.cancel", "sound.option", "sound.boot",
+                                                "sound.cancel", "sound.option", "sound.system_ok",
+                                                "sound.trophy", "sound.boot",
                                                 "sound.boot_old", "sound.gameboot"};
     for (int i = 0; i < SND_COUNT; i++) {
         char *p = asset_role(role[i]);
