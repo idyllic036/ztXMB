@@ -198,7 +198,7 @@ void app_state_changed(unsigned running, const char *id, const char *title)
 
 bool scene_visible(void)
 {
-    return app.mode != MODE_HIDDEN || !spring_done(&ui.visible) || ui.visible.x > 0.004f || notify_active();
+    return app.mode != MODE_HIDDEN || !spring_done(&ui.visible) || ui.visible.x > 0.004f || notify_active() || sound_volume_active();
 }
 
 void scene_step(double now)

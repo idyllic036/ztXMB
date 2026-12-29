@@ -6,6 +6,7 @@
 #include "icons.h"
 #include "notify.h"
 #include "pages.h"
+#include "settings.h"
 #include "status.h"
 #include "text.h"
 #include "ui_draw.h"
@@ -695,5 +696,6 @@ void ui_draw(int w, int h, float alpha)
         ui.hits[i].y += oy;
     }
     notify_draw(W, H, s);
+    sound_volume_draw(W, H, s);
     gfx_view(0, 0);
 }

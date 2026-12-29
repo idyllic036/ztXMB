@@ -4,6 +4,7 @@
 #include "nowplaying.h"
 #include "pages.h"
 #include "scene.h"
+#include "settings.h"
 #include "ui.h"
 #include "ui.h"
 #include <errno.h>
@@ -132,6 +133,14 @@ static void set_rstick_x(Pad *p, int value)
     }
 }
 
+static void rstick_action(int dir)
+{
+    if (page_wants_text())
+        search_move(dir);
+    else
+        sound_step_volume(dir < 0 ? 5 : -5);
+}
+
 static gboolean rrepeat(void *unused)
 {
     (void)unused;
@@ -139,7 +148,7 @@ static gboolean rrepeat(void *unused)
         rrepeat_timer = 0;
         return G_SOURCE_REMOVE;
     }
-    search_move(rheld);
+    rstick_action(rheld);
     rrepeat_timer = g_timeout_add(ui_repeat_ms(), rrepeat, NULL);
     return G_SOURCE_REMOVE;
 }
@@ -164,7 +173,7 @@ static void update_rstick(void)
         g_source_remove(rrepeat_timer);
     rrepeat_timer = 0;
     if (dir) {
-        search_move(dir);
+        rstick_action(dir);
         rrepeat_timer = g_timeout_add((unsigned)M.KEY_DELAY_MS, rrepeat, NULL);
     }
 }
