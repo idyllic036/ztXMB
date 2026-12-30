@@ -7,6 +7,7 @@
 #include "notify.h"
 #include "settings.h"
 #include "text.h"
+#include "util.h"
 #include "ui.h"
 #include "ui_draw.h"
 #include "vis_canyon.h"
@@ -75,6 +76,11 @@ static struct {
     float hud_alpha;
     double vis_toast_at;
     char *vis_toast;
+    double vol_at;    /* last volume change (for visual volume popup) */
+    bool icons_loaded;
+    IconRef ic_play, ic_pause, ic_shuffle, ic_repeat, ic_repeat1, ic_vol;
+    IconRef ic_cp[CTRL_COUNT], ic_cp_focus[CTRL_COUNT], ic_cp_shadow[CTRL_COUNT];
+    IconRef ic_cp_pause, ic_cp_pause_focus, ic_cp_pause_shadow;
     int vis_mode;     /* 0 = Earth, 1 = Canyon (includes Volcano presets) */
     int vis_slot;     /* 0 = Earth, 1 = Canyon, 2 = Volcano */
     int earth_idx;
@@ -874,9 +880,7 @@ void musicplayer_volume(int delta)
     char cmd[64];
     g_snprintf(cmd, sizeof cmd, "[\"set_property\",\"volume\",%d]", MP.volume);
     ipc_cmd(cmd);
-    g_free(MP.vis_toast);
-    MP.vis_toast = g_strdup_printf("Volume: %d%%", MP.volume);
-    MP.vis_toast_at = g_get_monotonic_time() / 1e6;
+    MP.vol_at = g_get_monotonic_time() / 1e6;
     hud_wake();
 }
 
@@ -1023,12 +1027,37 @@ void musicplayer_button(int b, bool repeat)
         return;
     hud_wake();
 
+    /* Authentic 3-row PS3 control_panel_page order (row 0 = top, row 1 = transport, row 2 = modes) */
+    static const int cp_row_len[3] = {1, 6, 2};
+    static const int cp_rows[3][6] = {
+        {CTRL_VIS},
+        {CTRL_PREV, CTRL_NEXT, CTRL_BACK10, CTRL_FWD10, CTRL_PLAY, CTRL_STOP},
+        {CTRL_REPEAT, CTRL_SHUFFLE},
+    };
     if (MP.panel_open) {
+        int cur_r = 1, cur_c = 0;
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < cp_row_len[r]; c++) {
+                if (cp_rows[r][c] == MP.panel_sel) {
+                    cur_r = r;
+                    cur_c = c;
+                }
+            }
+        }
         if (b == B_LEFT && !repeat) {
-            MP.panel_sel = (MP.panel_sel + CTRL_COUNT - 1) % CTRL_COUNT;
+            cur_c = (cur_c + cp_row_len[cur_r] - 1) % cp_row_len[cur_r];
+            MP.panel_sel = cp_rows[cur_r][cur_c];
             audio_play(SND_CURSOR);
         } else if (b == B_RIGHT && !repeat) {
-            MP.panel_sel = (MP.panel_sel + 1) % CTRL_COUNT;
+            cur_c = (cur_c + 1) % cp_row_len[cur_r];
+            MP.panel_sel = cp_rows[cur_r][cur_c];
+            audio_play(SND_CURSOR);
+        } else if ((b == B_UP || b == B_DOWN) && !repeat) {
+            int nr = (cur_r + (b == B_UP ? 2 : 1)) % 3;
+            int nc = cur_c;
+            if (nc >= cp_row_len[nr])
+                nc = cp_row_len[nr] - 1;
+            MP.panel_sel = cp_rows[nr][nc];
             audio_play(SND_CURSOR);
         } else if (b == B_CROSS && !repeat) {
             run_ctrl(MP.panel_sel);
@@ -1169,8 +1198,116 @@ static const Tex *hint_box_tex(int bw, int bh)
     return &tex;
 }
 
+static IconRef load_ap_icon(const char *file)
+{
+    char *rel = g_strdup_printf("icons/%s", file);
+    char *path = asset_path(rel);
+    g_free(rel);
+    return (IconRef){.kind = path ? IMG_THEME : IMG_NONE, .name = path};
+}
+
+static void ensure_ap_icons(void)
+{
+    if (MP.icons_loaded)
+        return;
+    MP.icons_loaded = true;
+    MP.ic_play = load_ap_icon("audioplayer_plugin.tex_play_status.png");
+    MP.ic_pause = load_ap_icon("audioplayer_plugin.tex_pause_status.png");
+    MP.ic_shuffle = load_ap_icon("audioplayer_plugin.tex_shuffle_status.png");
+    MP.ic_repeat = load_ap_icon("audioplayer_plugin.tex_repeat_status.png");
+    MP.ic_repeat1 = load_ap_icon("audioplayer_plugin.tex_1repeat_status.png");
+    MP.ic_vol = load_ap_icon("audioplayer_plugin.tex_cp_volume.png");
+
+    static const char *const base[CTRL_COUNT] = {
+        [CTRL_PREV] = "prev",
+        [CTRL_PLAY] = "play",
+        [CTRL_NEXT] = "next",
+        [CTRL_SHUFFLE] = "shuffle",
+        [CTRL_REPEAT] = "repeat",
+        [CTRL_BACK10] = "searchb",
+        [CTRL_FWD10] = "searchf",
+        [CTRL_VIS] = "vislizer",
+        [CTRL_STOP] = "stop",
+    };
+    for (int i = 0; i < CTRL_COUNT; i++) {
+        char *n1 = g_strdup_printf("audioplayer_plugin.tex_cp_%s.png", base[i]);
+        char *n2 = g_strdup_printf("audioplayer_plugin.tex_cp_%s_focus.png", base[i]);
+        char *n3 = g_strdup_printf("audioplayer_plugin.tex_cp_%s_shadow.png", base[i]);
+        MP.ic_cp[i] = load_ap_icon(n1);
+        MP.ic_cp_focus[i] = load_ap_icon(n2);
+        MP.ic_cp_shadow[i] = load_ap_icon(n3);
+        g_free(n1), g_free(n2), g_free(n3);
+    }
+    MP.ic_cp_pause = load_ap_icon("audioplayer_plugin.tex_cp_pause.png");
+    MP.ic_cp_pause_focus = load_ap_icon("audioplayer_plugin.tex_cp_pause_focus.png");
+    MP.ic_cp_pause_shadow = load_ap_icon("audioplayer_plugin.tex_cp_pause_shadow.png");
+}
+
+/* 9-slice cache for explore_category_music.tex_cp_panel.png (72x72). */
+static const Tex *cp_panel_tex(int w, int h)
+{
+    static Tex cached;
+    static int cw, ch;
+    static bool tried;
+    if (cached.id && cw == w && ch == h)
+        return &cached;
+    if (tried && !cached.id)
+        return NULL;
+    tried = true;
+    char *path = asset_path("icons/explore_category_music.tex_cp_panel.png");
+    if (!path)
+        return NULL;
+    cairo_surface_t *src = cairo_image_surface_create_from_png(path);
+    g_free(path);
+    if (cairo_surface_status(src) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(src);
+        return NULL;
+    }
+    int sw = cairo_image_surface_get_width(src);
+    int sh = cairo_image_surface_get_height(src);
+    int b = 20; /* 9-slice corner inset */
+    cairo_surface_t *dst = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    cairo_t *cr = cairo_create(dst);
+    int sx[4] = {0, b, sw - b, sw};
+    int sy[4] = {0, b, sh - b, sh};
+    int dx[4] = {0, b, w - b, w};
+    int dy[4] = {0, b, h - b, h};
+    for (int ry = 0; ry < 3; ry++) {
+        for (int rx = 0; rx < 3; rx++) {
+            int rsw = sx[rx + 1] - sx[rx], rsh = sy[ry + 1] - sy[ry];
+            int rdw = dx[rx + 1] - dx[rx], rdh = dy[ry + 1] - dy[ry];
+            if (rsw <= 0 || rsh <= 0 || rdw <= 0 || rdh <= 0)
+                continue;
+            cairo_save(cr);
+            cairo_rectangle(cr, dx[rx], dy[ry], rdw, rdh);
+            cairo_clip(cr);
+            cairo_translate(cr, dx[rx], dy[ry]);
+            cairo_scale(cr, (double)rdw / rsw, (double)rdh / rsh);
+            cairo_set_source_surface(cr, src, -sx[rx], -sy[ry]);
+            cairo_paint(cr);
+            cairo_restore(cr);
+        }
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(src);
+    cairo_surface_flush(dst);
+    if (cached.id)
+        gfx_free(&cached);
+    cached = gfx_upload(cairo_image_surface_get_data(dst), w, h,
+                        cairo_image_surface_get_stride(dst), false);
+    cairo_surface_destroy(dst);
+    cw = w;
+    ch = h;
+    return &cached;
+}
+
 static void draw_play_glyph(float x, float y, float sz, bool paused, Color c)
 {
+    const IconRef *ic = paused ? &MP.ic_pause : &MP.ic_play;
+    if (ic->name) {
+        image_draw_in(ic, x + sz * 0.5f, y + sz * 0.5f, sz, sz, c, 0);
+        return;
+    }
     if (paused) {
         float bw = sz * 0.28f;
         float gap = sz * 0.20f;
@@ -1187,6 +1324,7 @@ void musicplayer_draw(int w, int h, float s, float alpha)
         return;
 
     double now = g_get_monotonic_time() / 1e6;
+    ensure_ap_icons();
     /* Native fade from black into the visualizer when a track starts (7 s). */
     float fade_in = 1.0f - smooth01((float)(now - MP.open_at) / 7.0f);
     float fade_out = 0.0f;
@@ -1224,7 +1362,7 @@ void musicplayer_draw(int w, int h, float s, float alpha)
     MP.hud_alpha += (target - MP.hud_alpha) * 0.14f;
     float hud_a = alpha * MP.hud_alpha;
 
-    /* Preset name toast at top-center after pressing Square */
+    /* Preset / mode toast at top-center */
     if (MP.vis_toast && now - MP.vis_toast_at < 2.2) {
         float ta = alpha * smooth01((float)(2.2 - (now - MP.vis_toast_at)) / 0.4f);
         const Text *vt = text_get(MP.vis_toast, S(20), 0, 1, ALIGN_CENTER);
@@ -1232,6 +1370,32 @@ void musicplayer_draw(int w, int h, float s, float alpha)
         float bx = (w - bw) * 0.5f, by = S(44);
         gfx_rect(bx, by, bw, bh, (Color){0.06f, 0.07f, 0.09f, 0.72f * ta});
         text_draw(MP.vis_toast, S(20), w * 0.5f, by + bh * 0.5f, 0, ALIGN_CENTER, WHITE(0.95f * ta));
+    }
+
+    /* Native audioplayer_volume_page-style popup at top-center */
+    if (MP.vol_at > 0.0 && now - MP.vol_at < 2.2) {
+        float va = alpha * smooth01((float)(2.2 - (now - MP.vol_at)) / 0.4f);
+        float vw = S(340), vh = S(58);
+        float vx = (w - vw) * 0.5f;
+        float vy = (MP.vis_toast && now - MP.vis_toast_at < 2.2) ? S(100) : S(44);
+        gfx_rect(vx, vy, vw, vh, (Color){0.06f, 0.07f, 0.09f, 0.80f * va});
+        gfx_rect(vx, vy, vw, 1.0f, WHITE(0.18f * va));
+        gfx_rect(vx, vy + vh - 1.0f, vw, 1.0f, WHITE(0.18f * va));
+        if (MP.ic_vol.name)
+            image_draw_in(&MP.ic_vol, vx + S(28), vy + vh * 0.5f, S(28), S(28), WHITE(0.95f * va), 0);
+        float bx = vx + S(56), bw = vw - S(122), bh = S(6);
+        float by = vy + vh * 0.5f - bh * 0.5f;
+        int segs = 10;
+        float gap = S(4);
+        float seg_w = (bw - gap * (segs - 1)) / segs;
+        int lit = (MP.volume + 5) / 10;
+        for (int i = 0; i < segs; i++) {
+            float sx = bx + i * (seg_w + gap);
+            gfx_rect(sx, by, seg_w, bh, WHITE((i < lit ? 0.95f : 0.22f) * va));
+        }
+        char vp[16];
+        g_snprintf(vp, sizeof vp, "%d%%", MP.volume);
+        text_draw(vp, S(18), vx + vw - S(18), vy + vh * 0.5f, 0, ALIGN_RIGHT, WHITE(0.95f * va));
     }
 
     /* Bottom-left: album art + Title + Artist/Album always stay visible;
@@ -1242,8 +1406,22 @@ void musicplayer_draw(int w, int h, float s, float alpha)
     float art_x = margin_x;
     float art_y = h - margin_b - art_sz;
 
-    if (hud_a > 0.01f)
-        draw_play_glyph(art_x + S(12), art_y - S(38), S(24), MP.paused, WHITE(0.92f * hud_a));
+    if (hud_a > 0.01f) {
+        float gx = art_x + S(12), gy = art_y - S(38), gsz = S(24);
+        draw_play_glyph(gx, gy, gsz, MP.paused, WHITE(0.92f * hud_a));
+        float sx = gx + gsz + S(14);
+        if (MP.shuffle && MP.ic_shuffle.name) {
+            image_draw_in(&MP.ic_shuffle, sx + S(12), gy + gsz * 0.5f, S(24), S(24),
+                          WHITE(0.88f * hud_a), 0);
+            sx += S(34);
+        }
+        if (MP.repeat_mode == 1 && MP.ic_repeat.name)
+            image_draw_in(&MP.ic_repeat, sx + S(12), gy + gsz * 0.5f, S(24), S(24),
+                          WHITE(0.88f * hud_a), 0);
+        else if (MP.repeat_mode == 2 && MP.ic_repeat1.name)
+            image_draw_in(&MP.ic_repeat1, sx + S(12), gy + gsz * 0.5f, S(24), S(24),
+                          WHITE(0.88f * hud_a), 0);
+    }
 
     if (MP.art_path && g_file_test(MP.art_path, G_FILE_TEST_EXISTS)) {
         IconRef ref = {IMG_PHOTO, MP.art_path, "file-music", false};
@@ -1315,26 +1493,63 @@ void musicplayer_draw(int w, int h, float s, float alpha)
                       ALIGN_LEFT, WHITE(0.94f * hud_a));
         }
     } else {
-        /* Triangle Control Panel */
+        /* Authentic 3-row PS3 control_panel_page with native 9-sliced tex_cp_panel.png */
         static const char *labels[CTRL_COUNT] = {
-            "Prev", "Play / Pause", "Next", "Shuffle", "Repeat", "-10s", "+10s", "Visualizer", "Stop"
+            "Previous", "Play / Pause", "Next", "Shuffle", "Repeat",
+            "Fast Reverse", "Fast Forward", "Visual Player", "Stop"
         };
-        float pw = S(860), ph = S(62);
-        float px = (w - pw) * 0.5f, py = h - S(190);
-        gfx_rect(px, py, pw, ph, (Color){0.08f, 0.09f, 0.11f, 0.86f * hud_a});
-        float cw = pw / (float)CTRL_COUNT;
-        for (int i = 0; i < CTRL_COUNT; i++) {
-            float cx = px + i * cw;
-            if (i == MP.panel_sel)
-                gfx_rect(cx + S(4), py + S(4), cw - S(8), ph - S(8), WHITE(0.22f * hud_a));
-            const char *lbl = (i == CTRL_PLAY) ? (MP.paused ? "Play" : "Pause")
-                            : (i == CTRL_SHUFFLE) ? (MP.shuffle ? "Shuffle: On" : "Shuffle")
-                            : (i == CTRL_REPEAT) ? (MP.repeat_mode == 1 ? "Repeat: All"
-                                                    : MP.repeat_mode == 2 ? "Repeat: One"
-                                                                          : "Repeat: Off")
-                            : labels[i];
-            text_draw(lbl, S(16), cx + cw * 0.5f, py + ph * 0.5f, cw - S(8), ALIGN_CENTER,
-                      WHITE((i == MP.panel_sel ? 1.0f : 0.70f) * hud_a));
+        static const int cp_row_len[3] = {1, 6, 2};
+        static const int cp_rows[3][6] = {
+            {CTRL_VIS},
+            {CTRL_PREV, CTRL_NEXT, CTRL_BACK10, CTRL_FWD10, CTRL_PLAY, CTRL_STOP},
+            {CTRL_REPEAT, CTRL_SHUFFLE},
+        };
+        float icon_sz = S(54);
+        float cell_w = S(68);
+        float row_h = S(64);
+        float pw = roundf(cell_w * 6.0f + S(64));
+        float ph = roundf(row_h * 3.0f + S(74));
+        float px = roundf((w - pw) * 0.5f);
+        float py = roundf(h - ph - S(162));
+        const Tex *panel = cp_panel_tex((int)pw, (int)ph);
+        if (panel) {
+            gfx_tex(panel, px, py, pw, ph, WHITE(0.95f * hud_a));
+        } else {
+            gfx_rect(px, py, pw, ph, (Color){0.06f, 0.07f, 0.09f, 0.78f * hud_a});
         }
+        float mid_x = px + pw * 0.5f;
+        float top_cy = py + S(52);
+        for (int r = 0; r < 3; r++) {
+            int n = cp_row_len[r];
+            float gap = (r == 2) ? S(86) : cell_w;
+            float start_x = mid_x - (n - 1) * gap * 0.5f;
+            float icy = top_cy + r * row_h;
+            for (int c = 0; c < n; c++) {
+                int i = cp_rows[r][c];
+                float icx = start_x + c * gap;
+                bool sel = (i == MP.panel_sel);
+                bool show_pause = (i == CTRL_PLAY && !MP.paused);
+                const IconRef *sh = show_pause ? &MP.ic_cp_pause_shadow : &MP.ic_cp_shadow[i];
+                const IconRef *ic = show_pause ? &MP.ic_cp_pause : &MP.ic_cp[i];
+                const IconRef *fc = show_pause ? &MP.ic_cp_pause_focus : &MP.ic_cp_focus[i];
+                float draw_sz = sel ? icon_sz * 1.12f : icon_sz;
+                if (sh->name)
+                    image_draw_in(sh, icx, icy + S(2), draw_sz, draw_sz, WHITE(0.55f * hud_a), 0);
+                if (ic->name)
+                    image_draw_in(ic, icx, icy, draw_sz, draw_sz,
+                                  WHITE((sel ? 1.0f : 0.78f) * hud_a), 0);
+                if (sel && fc->name)
+                    image_draw_in(fc, icx, icy, draw_sz, draw_sz, WHITE(hud_a), 0);
+            }
+        }
+        int sel = MP.panel_sel;
+        const char *lbl = (sel == CTRL_PLAY) ? (MP.paused ? "Play" : "Pause")
+                        : (sel == CTRL_SHUFFLE) ? (MP.shuffle ? "Shuffle (On)" : "Shuffle (Off)")
+                        : (sel == CTRL_REPEAT) ? (MP.repeat_mode == 1 ? "Repeat: All"
+                                                : MP.repeat_mode == 2 ? "Repeat: One"
+                                                                      : "Repeat: Off")
+                        : labels[sel];
+        text_draw(lbl, S(19), mid_x, py + ph - S(28), pw - S(40), ALIGN_CENTER,
+                  WHITE(0.96f * hud_a));
     }
 }
