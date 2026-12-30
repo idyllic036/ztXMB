@@ -1244,16 +1244,13 @@ static void ensure_ap_icons(void)
 }
 
 /* 9-slice cache for explore_category_music.tex_cp_panel.png (72x72). */
-static const Tex *cp_panel_tex(int w, int h)
+static const Tex *nine_slice_cp_panel(Tex *cached, int *cw, int *ch, bool *tried, int w, int h)
 {
-    static Tex cached;
-    static int cw, ch;
-    static bool tried;
-    if (cached.id && cw == w && ch == h)
-        return &cached;
-    if (tried && !cached.id)
+    if (cached->id && *cw == w && *ch == h)
+        return cached;
+    if (*tried && !cached->id)
         return NULL;
-    tried = true;
+    *tried = true;
     char *path = asset_path("icons/explore_category_music.tex_cp_panel.png");
     if (!path)
         return NULL;
@@ -1291,14 +1288,30 @@ static const Tex *cp_panel_tex(int w, int h)
     cairo_destroy(cr);
     cairo_surface_destroy(src);
     cairo_surface_flush(dst);
-    if (cached.id)
-        gfx_free(&cached);
-    cached = gfx_upload(cairo_image_surface_get_data(dst), w, h,
-                        cairo_image_surface_get_stride(dst), false);
+    if (cached->id)
+        gfx_free(cached);
+    *cached = gfx_upload(cairo_image_surface_get_data(dst), w, h,
+                         cairo_image_surface_get_stride(dst), false);
     cairo_surface_destroy(dst);
-    cw = w;
-    ch = h;
-    return &cached;
+    *cw = w;
+    *ch = h;
+    return cached;
+}
+
+static const Tex *cp_panel_tex(int w, int h)
+{
+    static Tex cached;
+    static int cw, ch;
+    static bool tried;
+    return nine_slice_cp_panel(&cached, &cw, &ch, &tried, w, h);
+}
+
+static const Tex *vol_panel_tex(int w, int h)
+{
+    static Tex cached;
+    static int cw, ch;
+    static bool tried;
+    return nine_slice_cp_panel(&cached, &cw, &ch, &tried, w, h);
 }
 
 static void draw_play_glyph(float x, float y, float sz, bool paused, Color c)
@@ -1372,18 +1385,21 @@ void musicplayer_draw(int w, int h, float s, float alpha)
         text_draw(MP.vis_toast, S(20), w * 0.5f, by + bh * 0.5f, 0, ALIGN_CENTER, WHITE(0.95f * ta));
     }
 
-    /* Native audioplayer_volume_page-style popup at top-center */
+    /* Native audioplayer_volume_page-style popup with 9-sliced tex_cp_panel.png */
     if (MP.vol_at > 0.0 && now - MP.vol_at < 2.2) {
         float va = alpha * smooth01((float)(2.2 - (now - MP.vol_at)) / 0.4f);
-        float vw = S(340), vh = S(58);
-        float vx = (w - vw) * 0.5f;
-        float vy = (MP.vis_toast && now - MP.vis_toast_at < 2.2) ? S(100) : S(44);
-        gfx_rect(vx, vy, vw, vh, (Color){0.06f, 0.07f, 0.09f, 0.80f * va});
-        gfx_rect(vx, vy, vw, 1.0f, WHITE(0.18f * va));
-        gfx_rect(vx, vy + vh - 1.0f, vw, 1.0f, WHITE(0.18f * va));
+        float vw = roundf(S(364)), vh = roundf(S(74));
+        float vx = roundf((w - vw) * 0.5f);
+        float vy = roundf((MP.vis_toast && now - MP.vis_toast_at < 2.2) ? S(100) : S(42));
+        const Tex *vp_tex = vol_panel_tex((int)vw, (int)vh);
+        if (vp_tex) {
+            gfx_tex(vp_tex, vx, vy, vw, vh, WHITE(0.95f * va));
+        } else {
+            gfx_rect(vx, vy, vw, vh, (Color){0.06f, 0.07f, 0.09f, 0.80f * va});
+        }
         if (MP.ic_vol.name)
-            image_draw_in(&MP.ic_vol, vx + S(28), vy + vh * 0.5f, S(28), S(28), WHITE(0.95f * va), 0);
-        float bx = vx + S(56), bw = vw - S(122), bh = S(6);
+            image_draw_in(&MP.ic_vol, vx + S(38), vy + vh * 0.5f, S(30), S(30), WHITE(0.95f * va), 0);
+        float bx = vx + S(68), bw = vw - S(142), bh = S(6);
         float by = vy + vh * 0.5f - bh * 0.5f;
         int segs = 10;
         float gap = S(4);
@@ -1391,11 +1407,11 @@ void musicplayer_draw(int w, int h, float s, float alpha)
         int lit = (MP.volume + 5) / 10;
         for (int i = 0; i < segs; i++) {
             float sx = bx + i * (seg_w + gap);
-            gfx_rect(sx, by, seg_w, bh, WHITE((i < lit ? 0.95f : 0.22f) * va));
+            gfx_rect(sx, by, seg_w, bh, WHITE((i < lit ? 0.95f : 0.24f) * va));
         }
         char vp[16];
         g_snprintf(vp, sizeof vp, "%d%%", MP.volume);
-        text_draw(vp, S(18), vx + vw - S(18), vy + vh * 0.5f, 0, ALIGN_RIGHT, WHITE(0.95f * va));
+        text_draw(vp, S(18), vx + vw - S(28), vy + vh * 0.5f, 0, ALIGN_RIGHT, WHITE(0.95f * va));
     }
 
     /* Bottom-left: album art + Title + Artist/Album always stay visible;
