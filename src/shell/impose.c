@@ -413,42 +413,17 @@ static void draw_led_status(float cx, float cy, float s, float a)
     float num_cx = num_x + 82.0f * s;
     float num_cy = num_y + 27.0f * s;
 
-    /* Native 1 2 3 4 + dark/black box strip (164x54), or crisp built-in fallback */
-    if (IM.ic_numbers.name) {
+    /* Native 1 2 3 4 + dark/black box strip (164x54) */
+    if (IM.ic_numbers.name)
         image_draw_in(&IM.ic_numbers, num_cx, num_cy, 164.0f * s, 54.0f * s, WHITE(a), 0.0f);
-    } else {
-        static const float led_xs[4] = {-819.0f, -775.0f, -731.0f, -687.0f};
-        float num_label_y = cy + 271.0f * s;
-        float led_y = cy + 297.0f * s;
-        float bw = 18.0f * s, bh = 17.0f * s;
-        for (int i = 0; i < 4; i++) {
-            float lx = cx + led_xs[i] * s;
-            char nbuf[4];
-            g_snprintf(nbuf, sizeof nbuf, "%d", i + 1);
-            text_draw(nbuf, 17.0f * s, lx, num_label_y, 0, ALIGN_CENTER,
-                      WHITE((i < pads ? 0.95f : 0.45f) * a));
-            gfx_rect(lx - bw * 0.5f, led_y - bh * 0.5f, bw, bh,
-                     (Color){0.10f, 0.10f, 0.12f, 0.90f * a});
-            gfx_rect(lx - bw * 0.5f, led_y - bh * 0.5f, bw, 1.0f * s, WHITE(0.28f * a));
-            gfx_rect(lx - bw * 0.5f, led_y + bh * 0.5f - 1.0f * s, bw, 1.0f * s, WHITE(0.18f * a));
-            gfx_rect(lx - bw * 0.5f, led_y - bh * 0.5f, 1.0f * s, bh, WHITE(0.22f * a));
-            gfx_rect(lx + bw * 0.5f - 1.0f * s, led_y - bh * 0.5f, 1.0f * s, bh, WHITE(0.18f * a));
-        }
-    }
 
-    /* Overlay native red LED (18x17) over active slots, or fallback red box */
-    {
+    /* Overlay native red LED (18x17) over active slots */
+    if (IM.ic_red.name) {
         static const float led_xs[4] = {-819.0f, -775.0f, -731.0f, -687.0f};
         float led_y = cy + 297.0f * s;
         for (int i = 0; i < 4 && i < pads; i++) {
             float lx = cx + led_xs[i] * s;
-            if (IM.ic_red.name) {
-                image_draw_in(&IM.ic_red, lx, led_y, 18.0f * s, 17.0f * s, WHITE(a), 0.0f);
-            } else {
-                float bw = 18.0f * s, bh = 17.0f * s;
-                gfx_rect(lx - bw * 0.5f, led_y - bh * 0.5f, bw, bh,
-                         (Color){0.92f, 0.14f, 0.10f, 0.95f * a});
-            }
+            image_draw_in(&IM.ic_red, lx, led_y, 18.0f * s, 17.0f * s, WHITE(a), 0.0f);
         }
     }
 
@@ -463,8 +438,6 @@ static void draw_led_status(float cx, float cy, float s, float a)
     float pad_x = info_x + tc->w + 30.0f * s;
     if (IM.ic_pad.name)
         image_draw_in(&IM.ic_pad, pad_x, row1_y, 34.0f * s, 25.0f * s, WHITE(0.95f * a), 0.0f);
-    else
-        image_draw_builtin("game", pad_x, row1_y, 26.0f * s, WHITE(0.90f * a), 0.0f);
     if (pads > 0)
         text_draw("1", 21.0f * s, pad_x + 26.0f * s, row1_y, 0, ALIGN_LEFT, WHITE(0.95f * a));
     else
@@ -487,24 +460,9 @@ static void draw_led_status(float cx, float cy, float s, float a)
             int step = (int)fmod(app.now * 1.5, 4.0);
             frame = 3 - step;
         }
-        if (IM.ic_batt[frame].name) {
+        if (IM.ic_batt[frame].name)
             image_draw_in(&IM.ic_batt[frame], batt_x, row2_y, 45.0f * s, 26.0f * s,
                           WHITE(0.95f * a), 0.0f);
-        } else {
-            /* Procedural 3-bar battery outline fallback */
-            float bw = 36.0f * s, bh = 18.0f * s;
-            float bx = batt_x - bw * 0.5f, by = row2_y - bh * 0.5f;
-            gfx_rect(bx, by, bw, 1.5f * s, WHITE(0.90f * a));
-            gfx_rect(bx, by + bh - 1.5f * s, bw, 1.5f * s, WHITE(0.90f * a));
-            gfx_rect(bx, by, 1.5f * s, bh, WHITE(0.90f * a));
-            gfx_rect(bx + bw - 1.5f * s, by, 1.5f * s, bh, WHITE(0.90f * a));
-            gfx_rect(bx - 3.5f * s, by + 5.0f * s, 3.5f * s, 8.0f * s, WHITE(0.90f * a));
-            int bars = 3 - frame;
-            for (int b = 0; b < bars; b++) {
-                float sx = bx + bw - (9.0f + b * 10.5f) * s;
-                gfx_rect(sx, by + 3.5f * s, 7.0f * s, bh - 7.0f * s, WHITE(0.92f * a));
-            }
-        }
         if (IM.batt_charging && IM.ic_charge.name)
             image_draw_in(&IM.ic_charge, batt_x - 36.0f * s, row2_y, 24.0f * s, 28.0f * s,
                           WHITE(0.95f * a), 0.0f);
