@@ -635,7 +635,7 @@ static void draw_dialog(float a)
             float x = W / 2 + (i ? both - bw[1] : bw[0] - both) / 2;
             bool on = d->sel == i;
             text_draw_ex(label[i], PX(PX_DIALOG), 1, x, by, 0, ALIGN_CENTER, WHITE(on ? a : 0.55f * a),
-                         on ? draw_glow(d->opened) : 0);
+                         on ? draw_glow(d->moved) : 0);
             draw_hit(HIT_DIALOG, i, x - S(90), by - S(30), S(180), S(60));
         }
         draw_hint(M.HINT_X1, B_CROSS, enter, a);
