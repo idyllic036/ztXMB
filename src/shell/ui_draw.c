@@ -4,6 +4,7 @@
 #include "games.h"
 #include "gamescan.h"
 #include "icons.h"
+#include "impose.h"
 #include "notify.h"
 #include "pages.h"
 #include "settings.h"
@@ -697,5 +698,6 @@ void ui_draw(int w, int h, float alpha)
     }
     notify_draw(W, H, s);
     sound_volume_draw(W, H, s);
+    impose_draw(W, H, s);
     gfx_view(0, 0);
 }

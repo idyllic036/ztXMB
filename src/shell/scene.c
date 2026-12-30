@@ -8,6 +8,7 @@
 #include "gameboot.h"
 #include "games.h"
 #include "gamepad.h"
+#include "impose.h"
 #include "media.h"
 #include "metrics.h"
 #include "notify.h"
@@ -146,6 +147,8 @@ void app_set_mode(Mode mode)
     app.mode = mode;
     if (mode != MODE_HIDDEN)
         status_poll();
+    if (mode == MODE_HIDDEN)
+        impose_close();
     if (mode == MODE_OVERLAY && old == MODE_HIDDEN) {
         padmap_pause(true);
         /* The running program is at the top of the Game column; an open folder stays open. */
@@ -198,7 +201,7 @@ void app_state_changed(unsigned running, const char *id, const char *title)
 
 bool scene_visible(void)
 {
-    return app.mode != MODE_HIDDEN || !spring_done(&ui.visible) || ui.visible.x > 0.004f || notify_active() || sound_volume_active();
+    return app.mode != MODE_HIDDEN || !spring_done(&ui.visible) || ui.visible.x > 0.004f || notify_active() || sound_volume_active() || impose_active();
 }
 
 void scene_step(double now)
@@ -260,6 +263,10 @@ void scene_button(int b, bool repeat)
         swallowed = boot_locked();
     if (swallowed || boot_locked())
         return;
+    if (impose_active()) {
+        impose_button(b);
+        return;
+    }
     ui_button(b, repeat);
 }
 

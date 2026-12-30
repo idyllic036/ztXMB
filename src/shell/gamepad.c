@@ -1,5 +1,6 @@
 #include "gamepad.h"
 #include "app.h"
+#include "impose.h"
 #include "metrics.h"
 #include "nowplaying.h"
 #include "pages.h"
@@ -36,9 +37,35 @@ typedef struct {
 static GPtrArray *pads;
 static bool active, want_grab;
 static int watch_fd = -1;
-static unsigned watch_source, repeat_timer, rrepeat_timer;
+static unsigned watch_source, repeat_timer, rrepeat_timer, mode_timer;
+static bool mode_long, mode_down;
+static HintStyle mode_hints;
 static Button held;
 static int rheld;
+
+#define MODE_HOLD_MS 1200
+
+static gboolean on_mode_hold(void *unused)
+{
+    (void)unused;
+    mode_timer = 0;
+    if (!active)
+        return G_SOURCE_REMOVE;
+    mode_long = true;
+    app.hints = mode_hints;
+    impose_open();
+    return G_SOURCE_REMOVE;
+}
+
+static void mode_cancel(void)
+{
+    if (mode_timer) {
+        g_source_remove(mode_timer);
+        mode_timer = 0;
+    }
+    mode_long = false;
+    mode_down = false;
+}
 
 /* ---- movement with auto-repeat ---- */
 
@@ -209,6 +236,24 @@ static void pad_event(Pad *p, const struct input_event *e)
         return;
     if (e->code >= BTN_DPAD_UP && e->code <= BTN_DPAD_RIGHT)
         p->dpad[e->code - BTN_DPAD_UP] = e->value;
+    if (e->code == BTN_MODE && active) {
+        if (e->value == 1) {
+            mode_cancel();
+            mode_down = true;
+            mode_hints = p->hints;
+            mode_timer = g_timeout_add(MODE_HOLD_MS, on_mode_hold, NULL);
+        } else if (e->value == 0 && mode_down) {
+            bool was_long = mode_long;
+            mode_cancel();
+            if (!was_long) {
+                if (impose_active())
+                    impose_close();
+                else if (p->grabbed)
+                    app_menu_toggle(); /* the compositor cannot see a grabbed pad */
+            }
+        }
+        return;
+    }
     if (!active || !e->value)
         return;
     app.hints = p->hints;
@@ -238,8 +283,6 @@ static void pad_event(Pad *p, const struct input_event *e)
         if (app.wake)
             app.wake();
     }
-    else if (e->code == BTN_MODE && p->grabbed)
-        app_menu_toggle(); /* the compositor cannot see a grabbed pad */
 }
 
 static gboolean pad_read(int fd, GIOCondition cond, void *v)
@@ -372,14 +415,21 @@ void gamepad_set_active(bool on, bool grab)
         held = direction();
     if (!on) {
         held = B_NONE;
+        mode_cancel();
         if (repeat_timer)
             g_source_remove(repeat_timer);
         repeat_timer = 0;
     }
 }
 
+int gamepad_count(void)
+{
+    return pads ? (int)pads->len : 0;
+}
+
 void gamepad_shutdown(void)
 {
+    mode_cancel();
     if (!pads)
         return;
     if (watch_source)
