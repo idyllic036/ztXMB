@@ -75,6 +75,24 @@ void mac_environment(void)
 }
 #endif
 
+static int boot_theme_id; /* 0 = 4.92, 1 = 0.90-hybrid, 2 = 0.90-classic */
+
+static int parse_xmb_theme(const char *s)
+{
+    if (!g_strcmp0(s, "0.90-hybrid"))
+        return 1;
+    if (!g_strcmp0(s, "0.90-classic"))
+        return 2;
+    return 0;
+}
+
+const char *xmb_theme_active(void)
+{
+    return boot_theme_id == 1 ? "0.90-hybrid" : boot_theme_id == 2 ? "0.90-classic" : "4.92";
+}
+
+bool xmb_theme_is_090(void) { return boot_theme_id != 0; }
+
 char *asset_path(const char *rel)
 {
     if (asset_dir) {
@@ -84,11 +102,15 @@ char *asset_path(const char *rel)
         g_free(p);
         return NULL;
     }
-    char *user = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "assets", NULL);
+    char *theme_dir = boot_theme_id == 1
+                          ? g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", NULL)
+                      : boot_theme_id == 2
+                          ? g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", NULL)
+                          : NULL;
 #ifdef __APPLE__
-    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), user, bundle_assets(), XMB_SOURCE_ASSETS};
+    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), theme_dir, bundle_assets(), XMB_SOURCE_ASSETS};
 #else
-    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), user, "/usr/share/zrn-xmb/assets"};
+    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), theme_dir, "/usr/share/zrn-xmb/assets"};
 #endif
     char *hit = NULL;
     for (unsigned i = 0; i < G_N_ELEMENTS(dirs) && !hit; i++) {
@@ -100,7 +122,7 @@ char *asset_path(const char *rel)
         else
             g_free(p);
     }
-    g_free(user);
+    g_free(theme_dir);
     return hit;
 }
 
@@ -132,6 +154,14 @@ void config_load(void)
     conf = g_key_file_new();
     conf_path = g_build_filename(g_get_user_config_dir(), "zrn-xmb", "shell.conf", NULL);
     g_key_file_load_from_file(conf, conf_path, G_KEY_FILE_KEEP_COMMENTS, NULL);
+    const char *env_theme = g_getenv("ZRN_XMB_THEME");
+    if (env_theme && *env_theme) {
+        boot_theme_id = parse_xmb_theme(env_theme);
+    } else {
+        char *t = config_str("xmb_theme", "4.92");
+        boot_theme_id = parse_xmb_theme(t);
+        g_free(t);
+    }
 }
 
 char *config_str(const char *key, const char *def)

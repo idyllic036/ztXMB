@@ -131,7 +131,8 @@ static void synth(Sound s, Clip *c)
     case SND_OK: tone(c, 0, 988, 0.04f, 0.07f, 0); tone(c, 0.05f, 1318, 0.08f, 0.07f, 0); break;
     case SND_TROPHY: tone(c, 0, 1046, 0.08f, 0.08f, 0); tone(c, 0.08f, 1318, 0.08f, 0.08f, 0); tone(c, 0.16f, 1568, 0.18f, 0.08f, 0); break;
     case SND_BOOT:
-    case SND_BOOT_OLD: {
+    case SND_BOOT_OLD:
+    case SND_BOOT_090: {
         /* A slow open chord that blooms and fades. */
         static const float f[] = {146.8f, 220, 293.7f, 440, 554.4f, 659.3f, 880};
         for (int k = 0; k < 7; k++)
@@ -162,9 +163,33 @@ static void clips_work(void *unused)
     static const char *const role[SND_COUNT] = {"sound.cursor", "sound.cursor", "sound.decide",
                                                 "sound.cancel", "sound.option", "sound.system_ok",
                                                 "sound.trophy", "sound.boot",
-                                                "sound.boot_old", "sound.gameboot"};
+                                                "sound.boot_old", "sound.boot", "sound.gameboot"};
     for (int i = 0; i < SND_COUNT; i++) {
-        char *p = asset_role(role[i]);
+        char *p = NULL;
+        if (i == SND_BOOT) {
+            /* Always keep retail 4.92 chime available even when a 0.90 theme overlay is active. */
+            const char *retail = "/usr/share/zrn-xmb/assets/sounds/boot.wav";
+            p = g_file_test(retail, G_FILE_TEST_EXISTS) ? g_strdup(retail) : asset_role(role[i]);
+        } else if (i == SND_BOOT_OLD) {
+            const char *old = "/usr/share/zrn-xmb/assets/sounds/boot_old.wav";
+            p = g_file_test(old, G_FILE_TEST_EXISTS) ? g_strdup(old) : asset_role(role[i]);
+        } else if (i == SND_BOOT_090) {
+            char *p1 = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", "boot.wav", NULL);
+            char *p2 = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", "boot.wav", NULL);
+            if (g_file_test(p1, G_FILE_TEST_EXISTS)) {
+                p = p1;
+                g_free(p2);
+            } else if (g_file_test(p2, G_FILE_TEST_EXISTS)) {
+                p = p2;
+                g_free(p1);
+            } else {
+                g_free(p1);
+                g_free(p2);
+                p = asset_role("sound.boot");
+            }
+        } else {
+            p = asset_role(role[i]);
+        }
         if (!load_wav(p, &A.clips[i]))
             synth(i, &A.clips[i]);
         g_free(p);
