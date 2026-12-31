@@ -1,0 +1,48 @@
+# Builds ztXMB for each distribution, installs each build in a fresh container and tests it, and puts
+# them into the pre-release bin-VERSION, where install.sh looks for them.
+name: Build
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+concurrency: {group: "build-${{ github.ref }}", cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  build:
+    strategy:
+      matrix:
+        image: ["archlinux:latest", "ubuntu:24.04", "ubuntu:26.04", "debian:13", "fedora:43", "fedora:44"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with: {fetch-depth: 0}
+      - name: Build
+        run: |
+          mkdir bin log; chmod 777 bin log
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/bin:/out" -e PACK=1 ${{ matrix.image }} bash /src/install/test-distro.sh
+      - name: Install and test it
+        run: |
+          v=bin-$(sed -n 's/^pkgver=//p' install/PKGBUILD); mkdir -p "try/$v"; cp bin/* "try/$v/"
+          (cd "try/$v"; sha256sum -- * > SHA256SUMS; echo "$GITHUB_SHA" > COMMIT)
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/log:/out" -e BIN=file:///src/try ${{ matrix.image }} bash /src/install/test-distro.sh
+      - id: n
+        run: echo "n=$(echo '${{ matrix.image }}' | tr ':.' '--')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: {name: "bin-${{ steps.n.outputs.n }}", path: bin, retention-days: 3}
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    env: {GH_TOKEN: "${{ github.token }}"}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: {pattern: "bin-*", path: bin, merge-multiple: true}
+      - run: |
+          v=$(sed -n 's/^pkgver=//p' install/PKGBUILD); tag=bin-$v
+          cd bin; sha256sum -- * > SHA256SUMS; echo "$GITHUB_SHA" > COMMIT; cat SHA256SUMS
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --latest=false --title "ztXMB $v, finished builds" \
+            --notes "What install.sh installs. Made again with each change of main; COMMIT says from which one." --target "$GITHUB_SHA"
+          gh release upload "$tag" --clobber -- *

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Runs as root in a fresh container: install.sh as a user, then the menu
 # without a screen and the whole session in a compositor without a screen.
+# PACK=1: only makes the finished build in /out. BIN=URL: installs the finished build from there
+# instead of building it.
 set -e
 if command -v apt-get >/dev/null; then apt-get update -q >/dev/null; apt-get install -qy sudo git >/dev/null
 elif command -v dnf >/dev/null; then dnf install -qy sudo git >/dev/null
@@ -10,7 +12,9 @@ git config --system --add safe.directory '*'
 as() { runuser -u t -- env HOME=/home/t XDG_RUNTIME_DIR=/tmp/run "$@"; }
 install -d -o t -m 700 /tmp/run
 as git clone -q file:///src /home/t/ztXMB
+if [ -n "$PACK" ]; then as bash /home/t/ztXMB/install.sh --pack /out; ls -l /out; exit; fi
 o=(); [ -n "$GAMES" ] || o=(--no-games)
+if [ -n "$BIN" ]; then export ZTXMB_BIN=$BIN; else o+=(--build); fi
 time as bash /home/t/ztXMB/install.sh "${o[@]}"
 echo "== check"
 for f in zrn-xmb-comp zrn-xmb-shell zrn-xmb-log zrn-padmap; do

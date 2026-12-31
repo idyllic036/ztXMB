@@ -1,4 +1,5 @@
-project('zrn-xmb', 'c', version: '0.1.0',
+project('zrn-xmb', 'c',
+  version: run_command('sed', '-n', 's/^pkgver=//p', files('install/PKGBUILD'), check: true).stdout().strip(),
   default_options: ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 fs = import('fs')
 if host_machine.system() == 'darwin' # only the menu, as a program with a window

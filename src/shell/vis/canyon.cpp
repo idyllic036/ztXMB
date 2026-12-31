@@ -498,8 +498,12 @@ void Canyon::dumpState(std::string &out) const
 {
     char buf[512];
     auto line = [&](const char *fmt, auto... args) {
-        std::snprintf(buf, sizeof buf, fmt, args...);
-        out += buf;
+        if constexpr (sizeof...(args) == 0) {
+            out += fmt;
+        } else {
+            std::snprintf(buf, sizeof buf, fmt, args...);
+            out += buf;
+        }
         out += '\n';
     };
     line("[visualizer]");
