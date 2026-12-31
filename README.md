@@ -14,7 +14,9 @@ On Arch, Ubuntu 24.04, Debian 13, Fedora 43 and newer:
 
     curl -fsSL https://raw.githubusercontent.com/z3r0n3br4instorm/ztXMB/main/install.sh | bash
 
-It builds ztXMB and adds "XMB" to the login screen, next to the desktop you have.
+It installs the build GitHub made of this version and adds "XMB" to the login screen,
+next to the desktop you have. If there is none for your system, or it does not work there,
+it asks whether to build it on your computer. `--build` always builds it there.
 `--no-games` leaves out Proton and the emulators, `--uninstall` removes it:
 
     curl -fsSL https://raw.githubusercontent.com/z3r0n3br4instorm/ztXMB/main/install.sh | bash -s -- --uninstall

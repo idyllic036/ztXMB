@@ -328,14 +328,8 @@ static void notif_method_call(GDBusConnection *conn, const char *sender,
         g_variant_builder_add(&b, "s", "body");
         g_dbus_method_invocation_return_value(inv, g_variant_new("(as)", &b));
     } else if (!g_strcmp0(method, "GetServerInformation")) {
-        const char *ver =
-#ifdef XMB_VERSION
-            XMB_VERSION;
-#else
-            "0.1.0";
-#endif
         g_dbus_method_invocation_return_value(
-            inv, g_variant_new("(ssss)", "zrn-xmb-shell", "ztXMB", ver, "1.2"));
+            inv, g_variant_new("(ssss)", "zrn-xmb-shell", "ztXMB", XMB_VERSION, "1.2"));
     } else if (!g_strcmp0(method, "CloseNotification")) {
         guint32 id = 0;
         g_variant_get(params, "(u)", &id);

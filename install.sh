@@ -1,13 +1,17 @@
 #!/bin/bash
-# Builds ztXMB and adds it to the login screen, next to the desktop that is there:
+# Installs ztXMB and adds it to the login screen, next to the desktop that is there:
 #   curl -fsSL https://raw.githubusercontent.com/z3r0n3br4instorm/ztXMB/main/install.sh | bash
 # Options (after "| bash -s --"):
 #   --no-games    without Proton and the emulators
+#   --build       builds it here, without looking for the finished build
+#   --pack DIR    only builds it and puts the finished build into DIR (.github/workflows/build.yml)
 #   --uninstall   removes it again; games and settings stay
 # For Arch, Debian 13, Ubuntu 24.04, Fedora 43, newer ones, and their relatives.
+# GitHub builds each version for them; it is built here only when that does not work and you say yes.
 set -euo pipefail
 
 REPO=${ZTXMB_REPO:-https://github.com/z3r0n3br4instorm/ztXMB.git}
+BIN=${ZTXMB_BIN:-https://github.com/z3r0n3br4instorm/ztXMB/releases/download}  # finished builds: BIN/bin-VERSION/
 WORK=${ZTXMB_WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/ztxmb}
 OWN=/opt/ztxmb                     # libraries the distribution has too old or not at all
 LIST=/usr/share/zrn-xmb/installed-files
@@ -41,23 +45,35 @@ uninstall() {
     echo "ztXMB is removed. Games in ~/Games and settings in ~/.config/zrn-xmb are still there."
 }
 
-packages() {
+# What the menu and the session start or read; the libraries come with the build.
+basics() {
     step "Packages of $NAME"
     case $FAMILY in
     apt)
         export DEBIAN_FRONTEND=noninteractive
         root apt-get update -q
-        root apt-get install -qy --no-install-recommends build-essential git curl ca-certificates meson ninja-build pkg-config bison \
-            hwdata xwayland libwayland-dev wayland-protocols libdrm-dev libgbm-dev libegl-dev libgles-dev libgl-dev libinput-dev \
+        root apt-get install -qy --no-install-recommends git curl ca-certificates hwdata xwayland python3 python3-pil udisks2 \
+            brightnessctl pipewire wireplumber pipewire-pulse fonts-dejavu-core xdg-user-dirs libgl1-mesa-dri;;
+    dnf)
+        root dnf install -qy git curl hwdata util-linux xorg-x11-server-Xwayland python3 python3-pillow udisks2 brightnessctl \
+            pipewire wireplumber dejavu-sans-fonts dejavu-sans-mono-fonts xdg-user-dirs mesa-dri-drivers;;
+    pacman) root pacman -S --needed --noconfirm --noprogressbar git curl;;
+    esac
+}
+
+build_packages() {
+    step "Packages to build it"
+    case $FAMILY in
+    apt)
+        root apt-get install -qy --no-install-recommends build-essential meson ninja-build pkg-config bison \
+            libwayland-dev wayland-protocols libdrm-dev libgbm-dev libegl-dev libgles-dev libgl-dev libinput-dev \
             libudev-dev libseat-dev libxkbcommon-dev libpixman-1-dev libliftoff-dev libdisplay-info-dev liblcms2-dev libevdev-dev \
             libxcb1-dev libxcb-composite0-dev libxcb-dri3-dev libxcb-ewmh-dev libxcb-icccm4-dev libxcb-present-dev libxcb-render0-dev \
             libxcb-render-util0-dev libxcb-res0-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev \
             libexpat1-dev libffi-dev libxml2-dev libglib2.0-dev libpango1.0-dev libcairo2-dev librsvg2-dev libjpeg-dev \
-            libfreetype-dev libfontconfig-dev libpipewire-0.3-dev libsystemd-dev qt6-base-dev \
-            python3 python3-pil udisks2 brightnessctl pipewire wireplumber pipewire-pulse fonts-dejavu-core xdg-user-dirs libgl1-mesa-dri
-        MORE="libsdl3-0 network-manager bluez mpv imv icoutils libarchive-tools transmission-cli gamemode mesa-vulkan-drivers dolphin-emu";;
+            libfreetype-dev libfontconfig-dev libpipewire-0.3-dev libsystemd-dev qt6-base-dev;;
     dnf)
-        root dnf install -qy gcc gcc-c++ git curl meson ninja-build pkgconf-pkg-config bison hwdata-devel util-linux \
+        root dnf install -qy gcc gcc-c++ meson ninja-build pkgconf-pkg-config bison hwdata-devel \
             xorg-x11-server-Xwayland-devel 'pkgconfig(wayland-server)' 'pkgconfig(wayland-client)' 'pkgconfig(wayland-egl)' \
             'pkgconfig(wayland-protocols)' 'pkgconfig(libdrm)' 'pkgconfig(gbm)' 'pkgconfig(egl)' 'pkgconfig(glesv2)' 'pkgconfig(gl)' \
             'pkgconfig(libinput)' 'pkgconfig(libudev)' 'pkgconfig(libseat)' 'pkgconfig(xkbcommon)' 'pkgconfig(pixman-1)' \
@@ -65,16 +81,21 @@ packages() {
             'pkgconfig(xcb-icccm)' 'pkgconfig(xcb-ewmh)' 'pkgconfig(xcb-renderutil)' 'pkgconfig(expat)' 'pkgconfig(libffi)' \
             'pkgconfig(libxml-2.0)' 'pkgconfig(glib-2.0)' 'pkgconfig(pangocairo)' 'pkgconfig(cairo)' 'pkgconfig(librsvg-2.0)' \
             'pkgconfig(libjpeg)' 'pkgconfig(freetype2)' 'pkgconfig(fontconfig)' 'pkgconfig(libpipewire-0.3)' 'pkgconfig(libsystemd)' \
-            'pkgconfig(Qt6Core)' python3 python3-pillow udisks2 brightnessctl pipewire wireplumber dejavu-sans-fonts \
-            dejavu-sans-mono-fonts xdg-user-dirs mesa-dri-drivers
-        MORE="SDL3 NetworkManager bluez mpv imv icoutils bsdtar transmission-cli gamemode mesa-vulkan-drivers dolphin-emu";;
-    pacman)
-        root pacman -S --needed --noconfirm --noprogressbar base-devel git curl
-        MORE="networkmanager bluez-utils mpv imv icoutils transmission-cli gamemode dolphin-emu xorg-xwayland";;
+            'pkgconfig(Qt6Core)';;
+    pacman) root pacman -S --needed --noconfirm --noprogressbar base-devel;;
+    esac
+}
+
+extras() {
+    step "More programs"
+    local p more
+    case $FAMILY in
+    apt) more="libsdl3-0 network-manager bluez mpv imv icoutils libarchive-tools transmission-cli gamemode mesa-vulkan-drivers dolphin-emu";;
+    dnf) more="SDL3 NetworkManager bluez mpv imv icoutils bsdtar transmission-cli gamemode mesa-vulkan-drivers dolphin-emu";;
+    pacman) more="networkmanager bluez-utils mpv imv icoutils transmission-cli gamemode dolphin-emu xorg-xwayland";;
     esac
     # Each on its own: what a distribution does not have is left out.
-    local p
-    for p in $MORE; do
+    for p in $more; do
         case $FAMILY in
         apt) root apt-get install -qy --no-install-recommends "$p" >/dev/null 2>&1;;
         dnf) root dnf install -qy "$p" >/dev/null 2>&1;;
@@ -129,7 +150,78 @@ source_code() {
         SRC=$WORK/src
         if [ -d "$SRC/.git" ]; then git -C "$SRC" pull -q --ff-only; else git clone -q --depth 1 "$REPO" "$SRC"; fi
     fi
-    echo "$SRC, version $(sed -n 's/^pkgver=//p' "$SRC/install/PKGBUILD")"
+    VERSION=$(sed -n 's/^pkgver=//p' "$SRC/install/PKGBUILD")
+    echo "$SRC, version $VERSION"
+}
+
+# The name of the finished build for this system. Relatives use the one of the system they are made from.
+system() {
+    case $FAMILY-${UBUNTU_CODENAME:-${DEBIAN_CODENAME:-${VERSION_CODENAME:-}}} in
+    pacman-*) echo arch;;
+    apt-noble) echo ubuntu-24.04;;
+    apt-resolute) echo ubuntu-26.04;;
+    apt-trixie) echo debian-13;;
+    dnf-*) echo "fedora-$VERSION_ID";;
+    *) echo "$ID-$VERSION_ID";;
+    esac
+}
+
+# starts DIR: do the programs in it find their libraries here, and is it this version?
+# Asked before anything of an older ztXMB is replaced.
+starts() {
+    local f out
+    local -x LD_LIBRARY_PATH=$1/opt/ztxmb/lib
+    for f in zrn-xmb-comp zrn-xmb-shell zrn-xmb-log zrn-padmap; do
+        out=$(ldd "$1/usr/bin/$f" 2>&1) || { echo "$f: $out"; return 1; }
+        if grep "not found" <<<"$out"; then return 1; fi
+    done
+    out=$("$1/usr/bin/zrn-xmb-shell" --version 2>&1) || { echo "zrn-xmb-shell: $out"; return 1; }
+    [ "$out" = "zrn-xmb-shell $VERSION" ] || { echo "it is another version: $out"; return 1; }
+}
+
+# Installs the build GitHub made. Called in a condition, where set -e does nothing: each step says "or return".
+finished() {
+    local name url=$BIN/bin-$VERSION d=$WORK/bin commit here p
+    name=$(system)
+    step "Finished build of ztXMB $VERSION for $name"
+    rm -rf "${d:?}"; mkdir -p "$d/root" || return 1
+    curl -fsSL --retry 3 -o "$d/sums" "$url/SHA256SUMS" || { echo "There is none of this version."; return 1; }
+    name=$(awk '{print $2}' "$d/sums" | grep -xE "zrn-xmb-$VERSION-$name\.(tar\.gz|pkg\.tar\.zst)") || { echo "There is none for this system."; return 1; }
+    curl -fL --retry 5 --progress-bar -o "$d/$name" "$url/$name" || return 1
+    (cd "$d" && grep "  $name\$" sums | sha256sum -c --quiet) || return 1
+    commit=$(curl -fsSL --retry 3 "$url/COMMIT") || commit=
+    here=$(git -C "$SRC" rev-parse HEAD 2>/dev/null) || here=
+    if [ -n "$commit" ] && [ "$commit" != "$here" ]; then
+        echo "It was made from ${commit:0:7}, this copy of the source is ${here:0:7}. --build builds this copy."
+    fi
+    tar -C "$d/root" -xf "$d/$name" || return 1
+    if [ "$FAMILY" = pacman ]; then
+        mapfile -t p < <(sed -n 's/^depend = //p' "$d/root/.PKGINFO")
+        root pacman -S --needed --asdeps --noconfirm --noprogressbar "${p[@]}" || return 1
+        starts "$d/root" || return 1
+        root pacman -U --noconfirm --noprogressbar "$d/$name" || return 1
+        root install -Dm644 /dev/null "$LIST"
+        return
+    fi
+    mapfile -t p < "$d/root/packages"
+    case $FAMILY in
+    apt) root apt-get install -qy --no-install-recommends "${p[@]}" || return 1;;
+    dnf) root dnf install -qy "${p[@]}" || return 1;;
+    esac
+    starts "$d/root" || return 1
+    if [ -d "$d/root/opt/ztxmb" ]; then
+        root rm -rf "$OWN" && root cp -r --no-preserve=ownership "$d/root/opt/ztxmb" "$OWN" || return 1
+    fi
+    put "$d/root"
+}
+
+# The script itself may come in on the standard input, so the answer is read from the terminal.
+may_build() {
+    local a=
+    if ! { : </dev/tty; } 2>/dev/null; then stop "the finished build could not be installed; --build builds it here"; fi
+    printf '\nThe finished build could not be installed. Build ztXMB on this computer? It takes some minutes. [y/N] ' >/dev/tty
+    read -r a </dev/tty || true
+    case $a in [yY]*) ;; *) stop "not installed";; esac
 }
 
 menu_arch() {
@@ -138,7 +230,7 @@ menu_arch() {
     mkdir "$WORK/pkg"
     git -C "$SRC" archive --format=tar.gz --prefix=zrn-xmb/ -o "$WORK/pkg/zrn-xmb-src.tar.gz" HEAD
     cp "$SRC/install/PKGBUILD" "$WORK/pkg/"
-    (cd "$WORK/pkg" && makepkg -si --needed --noconfirm --noprogressbar)
+    (cd "$WORK/pkg" && PKGDEST=$WORK/pkg PKGEXT=.pkg.tar.zst makepkg -s --noconfirm --noprogressbar)
 }
 
 menu() {
@@ -153,12 +245,41 @@ menu() {
         # shellcheck disable=SC1091
         source "$SRC/install/PKGBUILD"
         cd "$WORK/menu"; pkgdir=$stage; package) >/dev/null
-    (cd "$stage" && find . ! -type d | sed 's|^\./||') > "$WORK/all"
+}
+
+# put DIR: copies the menu in DIR into the system
+put() {
+    local stage=$1
+    (cd "$stage" && find usr etc ! -type d) > "$WORK/all" || return 1
     # Not here: the updates of the console image, and a changed configuration is kept.
     grep -vE '^usr/lib/zrn-xmb/|zrn-update\.service$' "$WORK/all" > "$WORK/files"
     if [ -e /etc/zrn-xmb/comp.conf ]; then grep -vx etc/zrn-xmb/comp.conf "$WORK/files" > "$WORK/put"; else cp "$WORK/files" "$WORK/put"; fi
-    tar -C "$stage" -cf - --owner=0 --group=0 -T "$WORK/put" | root tar -C / -xf - --no-overwrite-dir
+    tar -C "$stage" -cf - --owner=0 --group=0 -T "$WORK/put" | root tar -C / -xf - --no-overwrite-dir || return 1
     root install -Dm644 "$WORK/files" "$LIST"
+}
+
+build() {
+    build_packages
+    if [ "$FAMILY" = pacman ]; then menu_arch; else libraries; menu; fi
+}
+
+# pack DIR: the finished build for the release
+pack() {
+    local f name
+    name=zrn-xmb-$VERSION-$(system)
+    if [ "$FAMILY" = pacman ]; then cp "$WORK/pkg/zrn-xmb-$VERSION"-*.pkg.tar.zst "$1/$name.pkg.tar.zst"; return; fi
+    # The packages the libraries are from, by the names they have in this distribution.
+    { find "$WORK/stage/usr/bin" "$OWN/lib" -type f -exec ldd {} + 2>/dev/null || true; } | awk '$2 == "=>" && $3 ~ "^/" {print $3}' | sort -u |
+        while IFS= read -r f; do
+            case $f in "$OWN"/*) continue;; esac
+            case $FAMILY in
+            apt) dpkg -S "$f" 2>/dev/null || dpkg -S "$(readlink -f "$f")" 2>/dev/null || dpkg -S "/usr$f";;
+            dnf) rpm -qf --qf '%{NAME}\n' "$f";;
+            esac
+        done | sed 's/:.*//' | sort -u > "$WORK/stage/packages"
+    [ -s "$WORK/stage/packages" ] || stop "the packages of the libraries were not found"
+    if [ -d "$OWN" ]; then mkdir -p "$WORK/stage/opt"; cp -r "$OWN" "$WORK/stage/opt/ztxmb"; fi
+    tar -C "$WORK/stage" --owner=0 --group=0 -czf "$1/$name.tar.gz" .
 }
 
 pictures() {
@@ -225,13 +346,16 @@ main() {
     # shellcheck disable=SC1091
     . /etc/os-release
     NAME=${PRETTY_NAME:-$ID} VERSION_ID=${VERSION_ID:-}
-    local with_games=1 a need=8 free
-    for a in "$@"; do
-        case $a in
+    local with_games=1 build='' pack='' need=8 free
+    while [ $# -gt 0 ]; do
+        case $1 in
         --no-games) with_games='' need=2;;
+        --build) build=1;;
+        --pack) pack=$(cd "${2:?--pack needs a folder}" && pwd) need=2; shift;;
         --uninstall) uninstall; exit;;
-        *) stop "unknown option $a";;
+        *) stop "unknown option $1";;
         esac
+        shift
     done
     [ "$(id -u)" != 0 ] || stop "start it as your own user; it asks for the password when it needs it"
     if command -v pacman >/dev/null; then FAMILY=pacman
@@ -241,14 +365,21 @@ main() {
     mkdir -p "$WORK"
     free=$(df -Pk "$WORK" | awk 'NR==2{print int($4 / 1048576)}')
     [ "$free" -ge $need ] || stop "$need GB of free space are needed in $WORK, there are $free"
-    packages
+    basics
     source_code
-    if [ $FAMILY = pacman ]; then
-        menu_arch
-        root install -Dm644 /dev/null "$LIST"
-    else
-        libraries
-        menu
+    if [ -n "$pack" ]; then build; pack "$pack"; exit; fi
+    if [ -n "$build" ] || ! finished; then
+        [ -n "$build" ] || may_build
+        build
+        if [ $FAMILY = pacman ]; then
+            root pacman -U --noconfirm --noprogressbar "$WORK/pkg/zrn-xmb-$VERSION"-*.pkg.tar.zst
+            root install -Dm644 /dev/null "$LIST"
+        else
+            put "$WORK/stage"
+        fi
+    fi
+    extras
+    if [ $FAMILY != pacman ]; then
         [ ! -d "$OWN" ] || root chown -R 0:0 "$OWN"
         if command -v restorecon >/dev/null; then root restorecon -R "$OWN" /usr/share/zrn-xmb /usr/bin >/dev/null 2>&1 || true; fi
     fi
