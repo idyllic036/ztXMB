@@ -66,7 +66,7 @@ static gboolean every_second(void *unused)
 
 static void look_at(WaveLook *k, int w, int h)
 {
-    GDateTime *t = g_date_time_new_from_unix_local(app_walltime());
+    GDateTime *t = status_now();
     int month = theme.month ? theme.month : g_date_time_get_month(t);
     k->month = wave_month(month, theme.month ? 1 : g_date_time_get_day_of_month(t));
     int hour = g_date_time_get_hour(t), minute = g_date_time_get_minute(t);

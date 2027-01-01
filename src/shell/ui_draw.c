@@ -174,7 +174,7 @@ static void draw_status(float a)
         float t = fmaxf(1, roundf(S(1.5f)));
         gfx_grad(x, roundf(y + h), PX(STATUS_W) + OX, t, WHITE(0), WHITE(0.6f * a), WHITE(0), WHITE(0.6f * a));
     }
-    GDateTime *now = g_date_time_new_from_unix_local(app_walltime());
+    GDateTime *now = status_now();
     char *day = status_format_date(now), *clock = status_format_clock(now);
     char *year = strstr(day, "/20"); /* the XMB shows day and month only */
     if (year)
@@ -667,7 +667,7 @@ void ui_draw(int w, int h, float alpha)
     image_set_sizes(sizes, G_N_ELEMENTS(sizes));
     ui.n_hits = 0;
     gfx_view(ox, oy);
-    GDateTime *now = g_date_time_new_from_unix_local(app_walltime());
+    GDateTime *now = status_now();
     dial_step(now);
     g_date_time_unref(now);
 
