@@ -207,33 +207,17 @@ static void set_flag(const char *key, int v)
 {
     config_set_int(key, v);
     if (!strcmp(key, "sounds"))
-        audio_set_muted(!v);
+        audio_set_key_mode(v);
     ui_rebuild("set:sound");
 }
 
-static void act_flag(Item *it)
-{
-    bool on = config_int(it->arg, 1);
-    panel_begin(it->title);
-    panel_add(SYS("msg_on", "On"), on, set_flag, it->arg, 1);
-    panel_add(SYS("msg_off", "Off"), !on, set_flag, it->arg, 0);
-    panel_show();
-}
-
-static void flag_row(Level *l, const char *key, const char *title, const char *info)
-{
-    set_row(l, key, title, info, config_int(key, 1) ? SYS("msg_on", "On") : SYS("msg_off", "Off"),
-            act_flag)->arg = g_strdup(key);
-}
-
-/* Chimes available in all themes: 4.92 (Standard), 1.00 (Original), and 0.90. */
-static bool chime_090_available(void)
+static bool theme_090_has_sound(const char *file)
 {
     char *paths[] = {
-        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", "boot.wav", NULL),
-        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", "boot.wav", NULL),
-        g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-hybrid/assets/sounds/boot.wav"),
-        g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-classic/assets/sounds/boot.wav"),
+        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", file, NULL),
+        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", file, NULL),
+        g_build_filename("/usr/share/zrn-xmb/assets/themes/0.90-hybrid/assets/sounds", file, NULL),
+        g_build_filename("/usr/share/zrn-xmb/assets/themes/0.90-classic/assets/sounds", file, NULL),
     };
     bool ok = false;
     for (unsigned k = 0; k < G_N_ELEMENTS(paths); k++) {
@@ -242,6 +226,51 @@ static bool chime_090_available(void)
         g_free(paths[k]);
     }
     return ok;
+}
+
+static bool key_090_available(void)
+{
+    return theme_090_has_sound("system_plugin.snd_cursor.wav");
+}
+
+static const char *key_tone_label(int v)
+{
+    bool is090 = xmb_theme_is_090();
+    if (v == 0)
+        return SYS("msg_off", "Off");
+    if (is090) {
+        if (v == 2)
+            return "Standard (4.92)";
+        return "Default (0.90)";
+    }
+    if (v == 3 && key_090_available())
+        return "OG (0.90)";
+    return "Default (4.92)";
+}
+
+static void act_key_tone(Item *it)
+{
+    int now = config_int("sounds", 1);
+    bool is090 = xmb_theme_is_090();
+    panel_begin(it->title);
+    if (is090) {
+        /* 0.90 Classic & 0.90 Hybrid: Default (0.90), Standard (4.92), Off */
+        panel_add("Default (0.90)", now == 1 || now == 3, set_flag, "sounds", 1);
+        panel_add("Standard (4.92)", now == 2, set_flag, "sounds", 2);
+    } else {
+        /* 4.92 Retail: Default (4.92), OG (0.90), Off */
+        panel_add("Default (4.92)", now == 1 || now == 2, set_flag, "sounds", 1);
+        if (key_090_available())
+            panel_add("OG (0.90)", now == 3, set_flag, "sounds", 3);
+    }
+    panel_add(SYS("msg_off", "Off"), now == 0, set_flag, "sounds", 0);
+    panel_show();
+}
+
+/* Chimes available in all themes: 4.92 (Standard), 1.00 (Original), and 0.90. */
+static bool chime_090_available(void)
+{
+    return theme_090_has_sound("boot.wav");
 }
 
 static bool old_chime(void)
@@ -314,8 +343,10 @@ void sound_populate(Level *l)
         set_row(l, "sink", SYS("msg_sound_output_setting", "Audio Output Settings"),
                 SYS("msg_sound_output_setting_explanation", "Sets the audio output device."),
                 cur ? cur->name : NULL, act_sink);
-    flag_row(l, "sounds", SYS("msg_sound_key", "Key Tone"),
-             SYS("msg_sound_key_explanation", "Sets whether or not to use key tones on the menu."));
+    int sounds = config_int("sounds", 1);
+    set_row(l, "sounds", SYS("msg_sound_key", "Key Tone"),
+            SYS("msg_sound_key_explanation", "Sets whether or not to use key tones on the menu."),
+            key_tone_label(sounds), act_key_tone);
     int boot = config_int("boot_sound", 1);
     set_row(l, "boot_sound", "Start-up Sound", "Sets the sound played when the system or a game starts.",
             boot_sound_label(boot), act_boot);

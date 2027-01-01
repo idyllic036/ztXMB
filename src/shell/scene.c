@@ -117,7 +117,7 @@ bool scene_init(bool boot)
     apps_scan();
     games_refresh();
     power_refresh();
-    audio_set_muted(!config_int("sounds", 1));
+    audio_set_key_mode(config_int("sounds", 1));
     boot_init(boot);
     drives_init();
     notify_init();

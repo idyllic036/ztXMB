@@ -19,6 +19,8 @@ typedef struct { float *data; int frames; } Clip;   /* interleaved stereo */
 static struct {
     bool enabled, muted;
     Clip clips[SND_COUNT];
+    Clip clips_090[SND_OK + 1];
+    int use_090;                          /* atomic: prefer clips_090 for key/system tones */
     int clips_ready;                      /* atomic: set once by the worker */
     /* Requests from the main thread: one bit per sound, atomic. */
     int requests;
@@ -26,7 +28,7 @@ static struct {
     int streaming;                        /* atomic */
     int hold;                             /* atomic: no sleep */
     /* Only touched by the thread that plays. */
-    struct { int sound, at; } voice[VOICES];
+    struct { int sound, at; const Clip *clip; } voice[VOICES];
     float boot_gain, boot_step;
     int quiet;                            /* frames of silence sent */
 #ifdef __APPLE__
@@ -157,6 +159,23 @@ static void synth(Sound s, Clip *c)
 /* Long sounds: they fade when skipped and are not key tones. */
 static bool chime(int s) { return s >= SND_BOOT && s < SND_COUNT; }
 
+static char *theme_090_sound(const char *file)
+{
+    char *paths[] = {
+        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", file, NULL),
+        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", file, NULL),
+        g_build_filename("/usr/share/zrn-xmb/assets/themes/0.90-hybrid/assets/sounds", file, NULL),
+        g_build_filename("/usr/share/zrn-xmb/assets/themes/0.90-classic/assets/sounds", file, NULL),
+    };
+    char *hit = NULL;
+    for (unsigned k = 0; k < G_N_ELEMENTS(paths); k++) {
+        if (!hit && g_file_test(paths[k], G_FILE_TEST_EXISTS))
+            hit = g_strdup(paths[k]);
+        g_free(paths[k]);
+    }
+    return hit;
+}
+
 static void clips_work(void *unused)
 {
     (void)unused;
@@ -164,9 +183,30 @@ static void clips_work(void *unused)
                                                 "sound.cancel", "sound.option", "sound.system_ok",
                                                 "sound.trophy", "sound.boot",
                                                 "sound.boot_old", "sound.boot", "sound.gameboot"};
+    static const char *const key_file[SND_OK + 1] = {
+        [SND_CURSOR] = "system_plugin.snd_cursor.wav",
+        [SND_CATEGORY] = "system_plugin.snd_cursor.wav",
+        [SND_DECIDE] = "system_plugin.snd_decide.wav",
+        [SND_CANCEL] = "system_plugin.snd_cancel.wav",
+        [SND_OPTION] = "system_plugin.snd_option.wav",
+        [SND_OK] = "system_plugin.snd_system_ok.wav",
+    };
+    const char *env_assets = g_getenv("ZRN_XMB_ASSETS");
     for (int i = 0; i < SND_COUNT; i++) {
         char *p = NULL;
-        if (i == SND_BOOT) {
+        if (i <= SND_OK) {
+            /* Always keep retail 4.92 key tones available even when a 0.90 theme overlay is active. */
+            char *retail = g_build_filename("/usr/share/zrn-xmb/assets/sounds", key_file[i], NULL);
+            if ((!env_assets || !*env_assets) && g_file_test(retail, G_FILE_TEST_EXISTS))
+                p = retail;
+            else {
+                g_free(retail);
+                p = asset_role(role[i]);
+            }
+            char *p090 = theme_090_sound(key_file[i]);
+            load_wav(p090, &A.clips_090[i]);
+            g_free(p090);
+        } else if (i == SND_BOOT) {
             /* Always keep retail 4.92 chime available even when a 0.90 theme overlay is active. */
             const char *retail = "/usr/share/zrn-xmb/assets/sounds/boot.wav";
             p = g_file_test(retail, G_FILE_TEST_EXISTS) ? g_strdup(retail) : asset_role(role[i]);
@@ -174,17 +214,7 @@ static void clips_work(void *unused)
             const char *old = "/usr/share/zrn-xmb/assets/sounds/boot_old.wav";
             p = g_file_test(old, G_FILE_TEST_EXISTS) ? g_strdup(old) : asset_role(role[i]);
         } else if (i == SND_BOOT_090) {
-            char *paths[] = {
-                g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", "boot.wav", NULL),
-                g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", "boot.wav", NULL),
-                g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-hybrid/assets/sounds/boot.wav"),
-                g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-classic/assets/sounds/boot.wav"),
-            };
-            for (unsigned k = 0; k < G_N_ELEMENTS(paths); k++) {
-                if (!p && g_file_test(paths[k], G_FILE_TEST_EXISTS))
-                    p = g_strdup(paths[k]);
-                g_free(paths[k]);
-            }
+            p = theme_090_sound("boot.wav");
             if (!p)
                 p = asset_role("sound.boot");
         } else {
@@ -206,8 +236,14 @@ static bool mix(float *out, int n)
 {
     memset(out, 0, n * 2 * sizeof(float));
     int req = g_atomic_int_and((guint *)&A.requests, 0);
+    bool use_090 = g_atomic_int_get(&A.use_090) != 0;
     for (int s = 0; s < SND_COUNT; s++) {
-        if (!(req >> s & 1) || !A.clips[s].data)
+        if (!(req >> s & 1))
+            continue;
+        const Clip *clip = (s <= SND_OK && use_090 && A.clips_090[s].data)
+                               ? &A.clips_090[s]
+                               : &A.clips[s];
+        if (!clip->data)
             continue;
         int slot = 0;
         for (int v = 0; v < VOICES; v++) {
@@ -219,6 +255,7 @@ static bool mix(float *out, int n)
                 slot = v;
         }
         A.voice[slot].sound = s;
+        A.voice[slot].clip = clip;
         A.voice[slot].at = 0;
         if (chime(s))
             A.boot_gain = 1, A.boot_step = 0;
@@ -231,8 +268,12 @@ static bool mix(float *out, int n)
         int s = A.voice[v].sound;
         if (s < 0)
             continue;
+        const Clip *c = A.voice[v].clip;
+        if (!c || !c->data) {
+            A.voice[v].sound = -1;
+            continue;
+        }
         any = true;
-        const Clip *c = &A.clips[s];
         int m = MIN(n, c->frames - A.voice[v].at);
         const float *in = c->data + A.voice[v].at * 2;
         for (int i = 0; i < m; i++) {
@@ -386,6 +427,7 @@ static void sound_open(void)
 void audio_init(bool enabled)
 {
     A.enabled = enabled;
+    g_atomic_int_set(&A.use_090, xmb_theme_is_090() ? 1 : 0);
     for (int i = 0; i < VOICES; i++)
         A.voice[i].sound = -1;
     if (!enabled)
@@ -406,6 +448,12 @@ void audio_init(bool enabled)
 }
 
 void audio_set_muted(bool muted) { A.muted = muted; }
+void audio_set_key_mode(int mode)
+{
+    A.muted = (mode == 0);
+    bool want_090 = mode == 3 ? true : mode == 2 ? false : xmb_theme_is_090();
+    g_atomic_int_set(&A.use_090, want_090 ? 1 : 0);
+}
 bool audio_ready(void) { return g_atomic_int_get(&A.streaming) && g_atomic_int_get(&A.clips_ready); }
 
 void audio_play(Sound s)
