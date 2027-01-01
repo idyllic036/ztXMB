@@ -1,3 +1,4 @@
+#include "audio.h"
 #include "vis_audio.h"
 #include <string.h>
 
@@ -165,6 +166,13 @@ static void run_pulse(void)
 static void *vis_worker(void *unused)
 {
     (void)unused;
+#ifdef HAVE_PULSE
+    if (audio_is_standalone_pulse()) {
+        if (!g_atomic_int_get(&cap.stop))
+            run_pulse();
+        return NULL;
+    }
+#endif
     if (try_pipewire()) {
         g_mutex_lock(&cap.lock);
         while (!g_atomic_int_get(&cap.stop))

@@ -257,7 +257,7 @@ static void got_status(bool ok, const char *out, void *u)
 
 void sound_refresh(void)
 {
-    if (A.use_pactl || (!have_program("wpctl") && have_program("pactl"))) {
+    if (A.use_pactl || audio_is_standalone_pulse() || (!have_program("wpctl") && have_program("pactl"))) {
         if (!have_program("pactl"))
             return;
         A.use_pactl = true;

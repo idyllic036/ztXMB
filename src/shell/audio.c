@@ -346,10 +346,53 @@ static bool try_pulse(void)
 }
 #endif
 
+bool audio_is_standalone_pulse(void)
+{
+#ifdef __APPLE__
+    return false;
+#else
+    static gsize once;
+    static bool standalone;
+    if (g_once_init_enter(&once)) {
+        bool hit = false;
+        if (have_program("pactl")) {
+            char **env = g_environ_setenv(g_get_environ(), "LC_ALL", "C.UTF-8", TRUE);
+            char *argv[] = {"pactl", "info", NULL};
+            char *out = NULL;
+            int status = 0;
+            if (g_spawn_sync(NULL, argv, env,
+                             G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
+                             NULL, NULL, &out, NULL, &status, NULL) &&
+                g_spawn_check_wait_status(status, NULL) && out) {
+                char **lines = g_strsplit(out, "\n", -1);
+                for (char **l = lines; *l; l++) {
+                    if (g_str_has_prefix(*l, "Server Name:")) {
+                        char *val = g_strstrip(g_strdup(*l + 12));
+                        hit = g_ascii_strcasecmp(val, "pulseaudio") == 0;
+                        g_free(val);
+                        break;
+                    }
+                }
+                g_strfreev(lines);
+            }
+            g_free(out);
+            g_strfreev(env);
+        }
+        standalone = hit;
+        g_once_init_leave(&once, 1);
+    }
+    return standalone;
+#endif
+}
+
 /* Connecting may block for a moment, so it has a thread of its own. */
 static void *connect_thread(void *unused)
 {
     (void)unused;
+#ifdef HAVE_PULSE
+    if (audio_is_standalone_pulse() && try_pulse())
+        return NULL;
+#endif
     pw_init(NULL, NULL);
     A.loop = pw_thread_loop_new("zrn-xmb-audio", NULL);
     if (A.loop && pw_thread_loop_start(A.loop) >= 0) {
