@@ -102,15 +102,23 @@ char *asset_path(const char *rel)
         g_free(p);
         return NULL;
     }
-    char *theme_dir = boot_theme_id == 1
-                          ? g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", NULL)
-                      : boot_theme_id == 2
-                          ? g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", NULL)
+    const char *theme_name = boot_theme_id == 1 ? "0.90-hybrid"
+                           : boot_theme_id == 2 ? "0.90-classic"
+                                                : NULL;
+    char *theme_dir = theme_name
+                          ? g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", theme_name, "assets", NULL)
                           : NULL;
 #ifdef __APPLE__
-    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), theme_dir, bundle_assets(), XMB_SOURCE_ASSETS};
+    char *sys_theme_dir = theme_name
+                              ? g_build_filename(bundle_assets() ? bundle_assets() : XMB_SOURCE_ASSETS,
+                                                 "themes", theme_name, "assets", NULL)
+                              : NULL;
+    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), theme_dir, sys_theme_dir, bundle_assets(), XMB_SOURCE_ASSETS};
 #else
-    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), theme_dir, "/usr/share/zrn-xmb/assets"};
+    char *sys_theme_dir = theme_name
+                              ? g_build_filename("/usr/share/zrn-xmb/assets", "themes", theme_name, "assets", NULL)
+                              : NULL;
+    const char *dirs[] = {g_getenv("ZRN_XMB_ASSETS"), theme_dir, sys_theme_dir, "/usr/share/zrn-xmb/assets"};
 #endif
     char *hit = NULL;
     for (unsigned i = 0; i < G_N_ELEMENTS(dirs) && !hit; i++) {
@@ -123,6 +131,7 @@ char *asset_path(const char *rel)
             g_free(p);
     }
     g_free(theme_dir);
+    g_free(sys_theme_dir);
     return hit;
 }
 

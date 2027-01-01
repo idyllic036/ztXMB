@@ -174,19 +174,19 @@ static void clips_work(void *unused)
             const char *old = "/usr/share/zrn-xmb/assets/sounds/boot_old.wav";
             p = g_file_test(old, G_FILE_TEST_EXISTS) ? g_strdup(old) : asset_role(role[i]);
         } else if (i == SND_BOOT_090) {
-            char *p1 = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", "boot.wav", NULL);
-            char *p2 = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", "boot.wav", NULL);
-            if (g_file_test(p1, G_FILE_TEST_EXISTS)) {
-                p = p1;
-                g_free(p2);
-            } else if (g_file_test(p2, G_FILE_TEST_EXISTS)) {
-                p = p2;
-                g_free(p1);
-            } else {
-                g_free(p1);
-                g_free(p2);
-                p = asset_role("sound.boot");
+            char *paths[] = {
+                g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", "boot.wav", NULL),
+                g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", "boot.wav", NULL),
+                g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-hybrid/assets/sounds/boot.wav"),
+                g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-classic/assets/sounds/boot.wav"),
+            };
+            for (unsigned k = 0; k < G_N_ELEMENTS(paths); k++) {
+                if (!p && g_file_test(paths[k], G_FILE_TEST_EXISTS))
+                    p = g_strdup(paths[k]);
+                g_free(paths[k]);
             }
+            if (!p)
+                p = asset_role("sound.boot");
         } else {
             p = asset_role(role[i]);
         }

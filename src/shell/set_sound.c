@@ -229,11 +229,18 @@ static void flag_row(Level *l, const char *key, const char *title, const char *i
 /* Chimes available in all themes: 4.92 (Standard), 1.00 (Original), and 0.90. */
 static bool chime_090_available(void)
 {
-    char *p1 = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", "boot.wav", NULL);
-    char *p2 = g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", "boot.wav", NULL);
-    bool ok = g_file_test(p1, G_FILE_TEST_EXISTS) || g_file_test(p2, G_FILE_TEST_EXISTS);
-    g_free(p1);
-    g_free(p2);
+    char *paths[] = {
+        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-hybrid", "assets", "sounds", "boot.wav", NULL),
+        g_build_filename(g_get_user_data_dir(), "zrn-xmb", "themes", "0.90-classic", "assets", "sounds", "boot.wav", NULL),
+        g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-hybrid/assets/sounds/boot.wav"),
+        g_strdup("/usr/share/zrn-xmb/assets/themes/0.90-classic/assets/sounds/boot.wav"),
+    };
+    bool ok = false;
+    for (unsigned k = 0; k < G_N_ELEMENTS(paths); k++) {
+        if (!ok && g_file_test(paths[k], G_FILE_TEST_EXISTS))
+            ok = true;
+        g_free(paths[k]);
+    }
     return ok;
 }
 
