@@ -8,12 +8,13 @@
 
 static const struct { const char *key, *def; } commands[CMD_COUNT] = {
 	[CMD_VOLUME_UP] = {"volume_up",
-		"wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"},
+		"wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ 2>/dev/null || pactl set-sink-volume @DEFAULT_SINK@ +5%"},
 	[CMD_VOLUME_DOWN] = {"volume_down",
-		"wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"},
-	[CMD_MUTE] = {"mute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"},
+		"wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- 2>/dev/null || pactl set-sink-volume @DEFAULT_SINK@ -5%"},
+	[CMD_MUTE] = {"mute",
+		"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle 2>/dev/null || pactl set-sink-mute @DEFAULT_SINK@ toggle"},
 	[CMD_MIC_MUTE] = {"mic_mute",
-		"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"},
+		"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle 2>/dev/null || pactl set-source-mute @DEFAULT_SOURCE@ toggle"},
 	[CMD_BRIGHTNESS_UP] = {"brightness_up", "brightnessctl set 5%+"},
 	[CMD_BRIGHTNESS_DOWN] = {"brightness_down",
 		"brightnessctl --min-value=1 set 5%-"},
